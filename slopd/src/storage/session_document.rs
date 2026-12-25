@@ -2,7 +2,7 @@
 //! fields are discarded on write. One nested schema governs decode and retention.
 
 use super::document::{preserve, retain_known};
-use crate::config::SessionCfg;
+use crate::config::{AgentPermissions, SessionCfg};
 use anyhow::{Context, Result};
 
 pub(super) const HOST: &[&str] = &[
@@ -143,6 +143,7 @@ pub(super) fn decode(raw: &toml::Value) -> Result<SessionCfg> {
     for field in NESTED_FIELDS {
         field.retain_modeled(&mut modeled);
     }
+    AgentPermissions::state_in_record(&mut modeled);
     Ok(modeled.try_into()?)
 }
 

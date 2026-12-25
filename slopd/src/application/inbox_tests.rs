@@ -1061,7 +1061,7 @@ async fn a_card_write_failing_during_a_replay_is_retried_on_the_next_tick() {
 
 #[tokio::test]
 async fn a_flow_or_run_an_agent_may_not_read_answers_like_a_missing_one() {
-    use crate::config::{AgentPermissions, FlowAccess};
+    use crate::config::{AgentPermissions, ProjectScope};
     const OTHER: &str = "fedcba9876543210";
     let app = crate::application::test_application(Config {
         projects: vec![
@@ -1120,7 +1120,7 @@ async fn a_flow_or_run_an_agent_may_not_read_answers_like_a_missing_one() {
         flows,
         ..Default::default()
     };
-    let (deny, allow) = (with(FlowAccess::Deny), with(FlowAccess::Project));
+    let (deny, allow) = (with(ProjectScope::Deny), with(ProjectScope::Project));
     let agent = |permissions, project| Viewer::Agent {
         identity: "a",
         permissions,

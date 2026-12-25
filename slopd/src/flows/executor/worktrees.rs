@@ -131,7 +131,7 @@ struct CreateArgs {
 pub(super) fn authorize(ctx: &RunContext, call: &Call) -> Result<()> {
     match call.name.as_str() {
         "worktree.create" => {
-            require(ctx.permissions.worktrees, "worktrees")?;
+            require(ctx.permissions.worktrees.allowed(), "worktrees")?;
             let cards = call.args.get("cards").unwrap_or(&Json::Null);
             if !refs::cards(cards)?.is_empty() {
                 super::board::require_access(ctx, BoardAccess::Write)?;
@@ -139,11 +139,11 @@ pub(super) fn authorize(ctx: &RunContext, call: &Call) -> Result<()> {
             Ok(())
         }
         "worktree.rebase" | "worktree.remove" | "checks.run" => {
-            require(ctx.permissions.worktrees, "worktrees")
+            require(ctx.permissions.worktrees.allowed(), "worktrees")
         }
         "worktree.land" => {
-            require(ctx.permissions.worktrees, "worktrees")?;
-            require(ctx.permissions.land, "land")
+            require(ctx.permissions.worktrees.allowed(), "worktrees")?;
+            require(ctx.permissions.land.allowed(), "land")
         }
         _ => Ok(()),
     }
@@ -364,7 +364,7 @@ pub(super) async fn check_runs(
         if ctx.wait_deadline_ms.is_some_and(|at| ctx.now_ms >= at) {
             return Ok(Checked::Pending);
         }
-        if let Err(error) = require(ctx.permissions.worktrees, "worktrees") {
+        if let Err(error) = require(ctx.permissions.worktrees.allowed(), "worktrees") {
             return Ok(Checked::Ready(Outcome::Error(error.to_string())));
         }
         match checks

@@ -10,12 +10,20 @@ collaboration](../docs/src/agents/agent-collaboration.md) documents the permissi
 - The root credential has administrative authority. An agent credential grants access to the
   agent itself, and its permissions decide the rest. No other flag or manual grant can
   authorize another target.
-- "Own workers" compares stable parent identity. "Project" compares the accepted projects of
-  caller and target, never the terminal headers. Host terminals are excluded.
+- "Own workers" compares stable parent identity. "Project" adds the agents of the caller's
+  accepted project, never the terminal headers. "All" adds every other agent. Host terminals
+  are excluded.
 - Deletion excludes the caller itself.
-- Changing a worktree needs both the permission and the caller's own project, and the same
-  policy covers checkouts created by a worker spawn. Registering an external checkout is
-  root-only.
+- A worktree or flow action resolves the project it names within the caller's scope and
+  rechecks both before it commits. Landing takes the narrower of `worktrees` and `land`.
+  Registering an external checkout is root-only.
+- Spawning stays in the caller's project whatever its scopes. The checkout it creates needs
+  `worktrees` too.
+
+`AgentPermissions::default` is what a new agent gets. A record or request that states some
+permissions takes the missing ones from `AgentPermissions::unstated`, so an omission, or a
+client that does not know a field, never grants. The client's editor mirrors both in
+`views/agents/agentPermissions.ts` and always states every permission.
 
 A policy change applies at the next admission or protected stream publication, without
 restarting the agent. An effect that was already admitted keeps its operation guards and

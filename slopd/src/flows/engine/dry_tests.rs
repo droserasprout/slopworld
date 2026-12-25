@@ -147,7 +147,7 @@ async fn only_the_user_dry_runs_a_flow_awaiting_approval() {
         let mut asked = request("waiter", None);
         asked.starter = Starter::Agent {
             project: Some(PROJECT.to_owned()),
-            access: crate::config::FlowAccess::Project,
+            access: crate::config::ProjectScope::Project,
         };
         asked
     };

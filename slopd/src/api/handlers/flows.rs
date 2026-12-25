@@ -11,7 +11,7 @@ use super::{ApiResult, App, err};
 use crate::api::protobuf::{ApiError, Proto};
 use crate::application::flows::{FlowError, FlowView, Flows, SaveRequest, StillAdmitted};
 use crate::application::inbox::{Inbox, Viewer};
-use crate::config::{FlowAccess, ProjectCfg, valid_flow_name};
+use crate::config::{ProjectCfg, valid_flow_name};
 use crate::credentials::Cap;
 use crate::digest::sha256_hex;
 use crate::flows::access::{Caller, Refusal, SettingsChange};
@@ -244,7 +244,7 @@ pub(crate) async fn check_flow(
             .await
             .map(|session| session.permissions.flows)
             .unwrap_or_default();
-        if access == FlowAccess::Deny {
+        if !access.allowed() {
             return Err(err(
                 StatusCode::FORBIDDEN,
                 "Checking flows needs the flows permission.",
@@ -540,7 +540,7 @@ pub(crate) struct RunsQuery {
 }
 
 /// Runs newest first, filtered by project, flow and liveness. Agents see the runs of their
-/// own project when their `flows` permission is not `deny`. Unknown filter values match
+/// own project, or of every project, as their `flows` permission says. Unknown filter values match
 /// nothing.
 pub(crate) async fn list_runs(
     State(m): State<App>,

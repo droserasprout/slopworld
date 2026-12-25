@@ -4,10 +4,10 @@
 //!
 //! Permissions: the user (root, as `host`) may do everything. An agent's `flows` permission
 //! decides: `deny` nothing; `project` reads the runs of its project, and starts and acts on
-//! them.
+//! them; `all` does so in every project.
 use super::{App, err};
 use crate::api::protobuf::ApiError;
-use crate::config::FlowAccess;
+use crate::config::ProjectScope;
 use crate::flows::engine::actions::ActError;
 use crate::flows::engine::daemon::DaemonEngine;
 use crate::flows::engine::runs::JournalEntry;
@@ -27,7 +27,7 @@ pub(super) enum FlowCaller {
         identity: String,
         /// ID of the session's project, when it has one.
         project: Option<String>,
-        access: FlowAccess,
+        access: ProjectScope,
     },
 }
 
@@ -40,7 +40,7 @@ impl FlowCaller {
                 project: own,
                 access,
                 ..
-            } => *access != FlowAccess::Deny && own.as_deref() == Some(project),
+            } => access.reaches(own.as_deref() == Some(project)),
         }
     }
 
@@ -55,20 +55,24 @@ impl FlowCaller {
             return Ok(());
         };
         let forbidden = |message: &str| Err(err(StatusCode::FORBIDDEN, message.to_owned()));
-        if own.as_deref() != Some(project) {
-            return forbidden("Agents act only on flows of their own project.");
+        if !access.allowed() {
+            return forbidden("Running flows needs the flows permission.");
         }
-        match access {
-            FlowAccess::Deny => forbidden("Running flows needs the flows permission."),
-            FlowAccess::Project => Ok(()),
+        if !access.reaches(own.as_deref() == Some(project)) {
+            return forbidden("This agent acts only on flows of its own project.");
         }
+        Ok(())
     }
 
-    /// The project filter for a run list asked for `asked`: the host's as asked; an agent's
-    /// always its own project. `None`: nothing to list (another project, or no `flows`).
+    /// The project filter for a run list asked for `asked`: as asked for the host and an agent
+    /// whose `flows` reaches every project; another agent's is always its own project. `None`: nothing to list (another project, or no `flows`).
     pub(super) fn run_scope(&self, asked: Option<String>) -> Option<Option<String>> {
         match self {
-            FlowCaller::Host => Some(asked),
+            FlowCaller::Host
+            | FlowCaller::Agent {
+                access: ProjectScope::All,
+                ..
+            } => Some(asked),
             FlowCaller::Agent { project, .. } => {
                 let own = project.clone().filter(|own| self.reads(own))?;
                 asked.is_none_or(|asked| asked == own).then_some(Some(own))

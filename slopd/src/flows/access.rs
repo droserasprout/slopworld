@@ -9,7 +9,7 @@
 //!
 //! - The user (root, `host`) reads and changes every flow, and alone approves.
 //! - An agent's `AgentPermissions.flows`: `deny` nothing; `project` reads, changes, starts and
-//!   cancels every flow of its project. Agents never reach another project's flows.
+//!   cancels every flow of its project; `all` those of every project.
 //! - An agent's save leaves the saved flow, and every flow that loads the file, Off and
 //!   awaiting approval ([`FlowApproval::Pending`]). The user's save keeps the approval as it
 //!   was: it shows them only the flow's own file, not an agent's code it loads.
@@ -25,7 +25,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::config::{
-    AgentPermissions, BoardAccess, FlowAccess, FlowApproval, FlowSettingsCfg, PermissionScope,
+    AgentPermissions, BoardAccess, FlowApproval, FlowSettingsCfg, PermissionScope, ProjectScope,
     WorkerPolicy,
 };
 use crate::flows::api::decl::LimitsSpec;
@@ -48,7 +48,7 @@ pub(crate) struct AgentCaller {
     pub(crate) name: String,
     /// ID of the agent's project, when it has one.
     pub(crate) project: Option<String>,
-    pub(crate) access: FlowAccess,
+    pub(crate) access: ProjectScope,
 }
 
 /// Why a request is refused.
@@ -78,12 +78,12 @@ impl Caller {
         match self {
             Caller::Host => Ok(()),
             Caller::Agent(agent) => {
-                if agent.access == FlowAccess::Deny {
+                if !agent.access.allowed() {
                     return Err(Refusal::Forbidden(
                         "Reading flows needs the flows permission.".to_owned(),
                     ));
                 }
-                agent.in_project(project)
+                agent.reaches(project)
             }
         }
     }
@@ -94,13 +94,12 @@ impl Caller {
         let Caller::Agent(agent) = self else {
             return Ok(());
         };
-        agent.in_project(project)?;
-        match agent.access {
-            FlowAccess::Deny => Err(Refusal::Forbidden(
+        if !agent.access.allowed() {
+            return Err(Refusal::Forbidden(
                 "Changing flows needs the flows permission.".to_owned(),
-            )),
-            FlowAccess::Project => Ok(()),
+            ));
         }
+        agent.reaches(project)
     }
 
     /// The caller as the author of what it changes.
@@ -116,12 +115,15 @@ impl Caller {
 }
 
 impl AgentCaller {
-    fn in_project(&self, project: &str) -> Result<(), Refusal> {
-        if self.project.as_deref() == Some(project) {
+    fn reaches(&self, project: &str) -> Result<(), Refusal> {
+        if self
+            .access
+            .reaches(self.project.as_deref() == Some(project))
+        {
             Ok(())
         } else {
             Err(Refusal::Forbidden(
-                "Agents reach only the flows of their own project.".to_owned(),
+                "This agent reaches only the flows of its own project.".to_owned(),
             ))
         }
     }
@@ -332,9 +334,9 @@ pub(crate) fn run_grant(limits: &LimitsSpec) -> Grant {
                 .map_or(BoardAccess::Admin, board_limit),
             own_project_board: true,
             visible_boards: BTreeSet::new(),
-            worktrees: true,
-            land: true,
-            flows: FlowAccess::Project,
+            worktrees: ProjectScope::Project,
+            land: ProjectScope::Project,
+            flows: ProjectScope::Project,
         },
         host_commands: limits.host_commands.clone(),
     }

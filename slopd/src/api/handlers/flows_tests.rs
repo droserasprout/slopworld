@@ -11,6 +11,10 @@ fn app() -> App {
         name: name.into(),
         project: "own".into(),
         state_id: state.into(),
+        permissions: crate::config::AgentPermissions {
+            flows: crate::config::ProjectScope::Deny,
+            ..Default::default()
+        },
         ..Default::default()
     };
     crate::application::test_application(Config {
@@ -540,12 +544,12 @@ async fn checking_needs_the_flows_permission_for_agents() {
             session(
                 "denied",
                 "aaaaaaaaaaaaaaaa",
-                crate::config::FlowAccess::Deny,
+                crate::config::ProjectScope::Deny,
             ),
             session(
                 "writer",
                 "bbbbbbbbbbbbbbbb",
-                crate::config::FlowAccess::Project,
+                crate::config::ProjectScope::Project,
             ),
         ],
         ..Default::default()
@@ -1011,7 +1015,7 @@ async fn flow_settings_tests_and_deletes_answer_with_statuses() {
     .expect_err("mode");
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // An agent with `own` may not change the user's flow; one with `deny` may not read.
+    // An agent whose `flows` permission is `deny` may not delete it.
     let (agent_cap, agent_headers) = scoped("alice");
     let (status, _) = delete_flow(
         State(m.clone()),

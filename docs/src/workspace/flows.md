@@ -332,8 +332,9 @@ access, and `host.run` may execute only the programs `host_commands=` lists, non
 A run reads its own tasks and the project's. Board activity, task senders and worker parents
 show the run's name, and the agent tree shows a run's workers under it.
 
-**Edit agent > Permissions > Flows** is **Deny** (default) or **Allow**: the agent may write,
-change, start and cancel every flow of its project. A flow can do more than the agent that
+**Edit agent > Permissions > Flows** says whose flows the agent may write, change, start and
+cancel: **Deny** none, **Project** (default) every flow of its project, **All** those of every
+project. A flow can do more than the agent that
 wrote it, so read what you approve, its `limits()` first.
 
 ### Approval

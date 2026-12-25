@@ -6,7 +6,7 @@ use super::worktrees::WorktreeRequest;
 use crate::agent_templates::AgentTemplate;
 use crate::application::worktrees::Worktrees;
 use crate::config::transactions::ConfigMutation;
-use crate::config::{Config, NetworkMode, SessionCfg};
+use crate::config::{Config, NetworkMode, ProjectScope, SessionCfg};
 use crate::session::SessionRuntime;
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
@@ -170,12 +170,16 @@ pub(crate) struct PreparedWorker {
     pub checkout: WorkerCheckout,
 }
 
+/// The project a request names, blank for the caller's own. An agent's `scope` decides whether
+/// it may name another; whether the action itself is allowed there is the caller's to check.
 pub(crate) fn project(
     cfg: &Config,
     caller: &str,
     context: &Caller,
     requested: &str,
+    scope: ProjectScope,
 ) -> Result<String> {
+    let requested = requested.trim();
     let caller_project = match context {
         Caller::Root => None,
         Caller::Missing => bail!("no such caller session: {caller}"),
@@ -184,13 +188,12 @@ pub(crate) fn project(
         }
         Caller::Agent { project, .. } => {
             let project = project.trim();
-            if project.is_empty() {
+            if project.is_empty() && (requested.is_empty() || scope != ProjectScope::All) {
                 bail!("caller {caller} has no project context");
             }
             Some(project)
         }
     };
-    let requested = requested.trim();
     let project = if requested.is_empty() {
         caller_project.ok_or_else(|| anyhow!("a worker needs a project context"))?
     } else {
@@ -201,8 +204,9 @@ pub(crate) fn project(
     }
     if let Some(own) = caller_project
         && own != project
+        && scope != ProjectScope::All
     {
-        bail!("caller {caller} may spawn workers only in project {own}");
+        bail!("caller {caller} may act only in project {own}");
     }
     Ok(project.to_owned())
 }
@@ -377,7 +381,8 @@ pub(crate) fn prepare(
     if caller.is_empty() {
         bail!("a worker needs a caller identity");
     }
-    let project = project(cfg, &caller, context, &requested)?;
+    // Spawning stays in the caller's project, whatever else it may reach.
+    let project = project(cfg, &caller, context, &requested, ProjectScope::Project)?;
     let template = template(&caller, context, &project, name.trim(), templates)?;
     let mut session =
         worker_session_from_template(&template, "worker-validation".into(), &project, &caller);
@@ -448,7 +453,7 @@ pub(crate) fn worker_session_from_template(
     session.daemon_token = None;
     // Land is never inherited, not even from template defaults on a root spawn, so a
     // worker starts without it whether or not it waited in the queue.
-    session.permissions.land = false;
+    session.permissions.land = ProjectScope::Deny;
     session
 }
 
@@ -947,12 +952,25 @@ impl Workers {
             .await
     }
 
+    /// The project `caller` spawns workers in: its own, or the one the user names.
     pub(crate) async fn worker_project(&self, caller: &str, requested: &str) -> Result<String> {
+        self.project_in_scope(caller, requested, ProjectScope::Project)
+            .await
+    }
+
+    /// The project a request names, for an action `caller` may take in `scope`.
+    pub(crate) async fn project_in_scope(
+        &self,
+        caller: &str,
+        requested: &str,
+        scope: ProjectScope,
+    ) -> Result<String> {
         project(
             &*self.configuration().config().await,
             caller,
             &self.app.sessions.worker_caller(caller).await,
             requested,
+            scope,
         )
     }
 }

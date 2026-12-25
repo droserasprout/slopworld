@@ -108,12 +108,12 @@ async fn a_conflicting_or_dirty_rebase_is_a_value() {
 async fn worktree_changes_need_the_worktrees_permission_and_a_land_also_land() {
     let fixture = Fixture::new(&["true"]).await;
     let mut ctx = fixture.ctx();
-    ctx.permissions.land = false;
+    ctx.permissions.land = crate::config::ProjectScope::Deny;
     let land = fixture
         .error(&ctx, "worktree.land", json!({"worktree": TREE}))
         .await;
     assert!(land.contains("`land`"), "{land}");
-    ctx.permissions.worktrees = false;
+    ctx.permissions.worktrees = crate::config::ProjectScope::Deny;
     for (name, args) in [
         ("worktree.rebase", json!({"worktree": TREE})),
         ("worktree.remove", json!({"worktree": TREE})),
@@ -426,7 +426,7 @@ async fn an_interrupted_check_stays_interrupted_after_permission_revocation() {
     let fixture = Fixture::new(&["true"]).await;
     let spec = interrupt(&fixture, "cut", "check0").await;
     let mut ctx = fixture.ctx();
-    ctx.permissions.worktrees = false;
+    ctx.permissions.worktrees = crate::config::ProjectScope::Deny;
     let checked = fixture.check(&ctx, "checks.run", Json::Null, &spec).await;
     assert!(
         matches!(checked, Checked::Ready(Outcome::Error(ref error)) if error.contains("worktrees")),

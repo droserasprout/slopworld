@@ -12,6 +12,14 @@ struct TemplateIndex {
     generation: String,
 }
 
+fn saved_template(text: &str) -> Result<AgentTemplate> {
+    let mut record: toml::Value = toml::from_str(text)?;
+    if let Some(defaults) = record.get_mut("defaults") {
+        crate::config::AgentPermissions::state_in_record(defaults);
+    }
+    Ok(record.try_into()?)
+}
+
 impl AgentTemplateStore {
     pub(crate) async fn load(path: &Path) -> Result<Self> {
         let index_path = path.join(INDEX_FILE);
@@ -58,8 +66,8 @@ impl AgentTemplateStore {
             let text = tokio::fs::read_to_string(&file)
                 .await
                 .with_context(|| format!("reading {}", file.display()))?;
-            let template: AgentTemplate =
-                toml::from_str(&text).with_context(|| format!("parsing {}", file.display()))?;
+            let template =
+                saved_template(&text).with_context(|| format!("parsing {}", file.display()))?;
             let expected = file
                 .file_stem()
                 .and_then(|name| name.to_str())

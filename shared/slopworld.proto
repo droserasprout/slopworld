@@ -133,21 +133,26 @@ message ProjectCheck {
   optional bool network = 5;
 }
 
+// Absent as a whole, a new agent gets the defaults. In a message that states some
+// permissions, an absent one is narrow (`own_workers` or `deny`), never the default.
 message AgentPermissions {
+  // Agents these actions reach: `deny`, `own_workers`, `project_agents` or `all_agents`.
   optional string followup = 1;
   optional string cancel = 2;
   optional string terminal = 3;
   optional string lifecycle = 4;
   optional string delete = 5;
-  reserved 7, 8, 9;
+  reserved 6, 7, 8, 9, 13;
   optional string board_access = 10;
   optional bool own_project_board = 11;
   repeated string visible_boards = 12;
-  optional bool worktrees = 6;
+  // `deny`, `project` (the agent's own project) or `all` (every project), here and in `land`
+  // and `flows`.
+  optional string worktrees = 16;
   // Land worktrees: move the project's base branch. Never inherited by spawned workers.
-  optional bool land = 13;
-  // Write, change, start and cancel flows: `deny` (default), `project` (every flow of the
-  // agent's project). What an agent writes runs only once the user approves it.
+  optional string land = 17;
+  // Write, change, start and cancel flows. What an agent writes runs only once the user
+  // approves it.
   optional string flows = 14;
   reserved 15;
 }

@@ -33,7 +33,7 @@ enum Access {
 impl Reader<'_> {
     fn worktrees(&self) -> Access {
         match self {
-            Self::Agent { permissions, .. } if !permissions.worktrees => Access::Without,
+            Self::Agent { permissions, .. } if !permissions.worktrees.allowed() => Access::Without,
             _ => Access::Granted,
         }
     }

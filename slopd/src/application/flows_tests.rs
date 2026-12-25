@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::{FlowAccess, ProjectCfg, SessionCfg};
+use crate::config::{ProjectCfg, ProjectScope, SessionCfg};
 use crate::flows::access::Refusal;
 use crate::flows::api::decl::LimitsSpec;
 use crate::flows::engine::host::Grant;
@@ -40,9 +40,9 @@ pub(super) fn app_with(edit: impl FnOnce(&mut Config)) -> Application {
             ProjectCfg::at("other", "/tmp").with_id(OTHER),
         ],
         sessions: vec![
-            agent("alice", ALICE, FlowAccess::Project),
-            agent("bob", BOB, FlowAccess::Project),
-            agent("dan", "dddddddddddddddd", FlowAccess::Deny),
+            agent("alice", ALICE, ProjectScope::Project),
+            agent("bob", BOB, ProjectScope::Project),
+            agent("dan", "dddddddddddddddd", ProjectScope::Deny),
         ],
         ..Default::default()
     };
@@ -1506,7 +1506,7 @@ async fn runs_act_with_the_projects_grant_whoever_wrote_the_flow() {
             grant.permissions.board_access,
             crate::config::BoardAccess::Read
         );
-        assert!(grant.permissions.land);
+        assert!(grant.permissions.land.allowed());
     }
 }
 

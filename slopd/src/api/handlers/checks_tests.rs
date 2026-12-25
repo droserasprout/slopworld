@@ -1,5 +1,5 @@
 use super::*;
-use crate::config::{AgentPermissions, Config, ProjectCfg, SessionCfg};
+use crate::config::{AgentPermissions, Config, ProjectCfg, ProjectScope, SessionCfg};
 
 fn scoped(grantor: &str) -> (Cap, HeaderMap) {
     let mut headers = HeaderMap::new();
@@ -16,7 +16,7 @@ fn scoped(grantor: &str) -> (Cap, HeaderMap) {
 
 #[tokio::test]
 async fn starting_checks_needs_worktree_management_and_logs_need_a_known_run() {
-    let agent = |name: &str, worktrees: bool| SessionCfg {
+    let agent = |name: &str, worktrees: ProjectScope| SessionCfg {
         name: name.into(),
         project: "own".into(),
         permissions: AgentPermissions {
@@ -27,7 +27,10 @@ async fn starting_checks_needs_worktree_management_and_logs_need_a_known_run() {
     };
     let manager = crate::application::test_application(Config {
         projects: vec![ProjectCfg::at("own", "/tmp")],
-        sessions: vec![agent("plain", false), agent("manager", true)],
+        sessions: vec![
+            agent("plain", ProjectScope::Deny),
+            agent("manager", ProjectScope::Project),
+        ],
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;

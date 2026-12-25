@@ -1,6 +1,7 @@
 //! Session identity validation and operation guards for application credentials.
 
 use super::*;
+use crate::config::ProjectScope;
 
 impl SessionRuntime {
     pub async fn cap_ok(&self, cap: &crate::credentials::Cap, session: &str) -> bool {
@@ -80,41 +81,45 @@ impl SessionRuntime {
         let Some(target) = self.session_cfg(name).await else {
             return false;
         };
-        caller.permissions.delete.allows(
-            target.worker && !target.parent_id.is_empty() && target.parent_id == caller.state_id,
-            principal != name && !caller.project.is_empty() && caller.project == target.project,
-        )
+        // No scope reaches the caller itself.
+        principal != name
+            && caller.permissions.delete.allows(
+                target.worker
+                    && !target.parent_id.is_empty()
+                    && target.parent_id == caller.state_id,
+                !caller.project.is_empty() && caller.project == target.project,
+            )
     }
 
-    pub(crate) async fn manage_worktrees_ok(&self, cap: &crate::credentials::Cap) -> bool {
-        self.permitted(cap, |permissions| permissions.worktrees)
+    /// Whose worktrees the caller may manage.
+    pub(crate) async fn worktree_scope(&self, cap: &crate::credentials::Cap) -> ProjectScope {
+        self.scope(cap, |permissions| permissions.worktrees).await
+    }
+
+    /// Whose worktrees the caller may land, which moves the base branch.
+    pub(crate) async fn land_scope(&self, cap: &crate::credentials::Cap) -> ProjectScope {
+        self.scope(cap, crate::config::AgentPermissions::landing)
             .await
     }
 
-    /// Landing moves the base branch: root, or an agent whose permissions grant `land`.
-    /// Worktree management is checked separately.
-    pub(crate) async fn land_worktrees_ok(&self, cap: &crate::credentials::Cap) -> bool {
-        self.permitted(cap, |permissions| permissions.land).await
-    }
-
-    /// Root, or a live grant whose own session `allows` it.
-    async fn permitted(
+    /// Everything for root; for a live grant, what its own session's permissions say now.
+    async fn scope(
         &self,
         cap: &crate::credentials::Cap,
-        allows: impl FnOnce(&crate::config::AgentPermissions) -> bool,
-    ) -> bool {
+        granted: impl FnOnce(&crate::config::AgentPermissions) -> ProjectScope,
+    ) -> ProjectScope {
         if cap.may_create() {
-            return true;
+            return ProjectScope::All;
         }
         if !cap.is_valid() {
-            return false;
+            return ProjectScope::Deny;
         }
         let Some(principal) = cap.principal() else {
-            return false;
+            return ProjectScope::Deny;
         };
         self.session_cfg(principal)
             .await
-            .is_some_and(|s| allows(&s.permissions))
+            .map_or(ProjectScope::Deny, |s| granted(&s.permissions))
     }
 
     pub(crate) async fn worker_diagnostics_ok(

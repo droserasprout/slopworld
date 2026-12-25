@@ -198,8 +198,8 @@ impl Viewer<'_> {
     }
 
     /// Whether the viewer may read the flows and runs of `project` (an ID): the flow and
-    /// run routes' read check (`flows::access::Caller::may_read`): an agent needs a `flows`
-    /// permission other than `deny`, and reads only its own project's.
+    /// run routes' read check (`flows::access::Caller::may_read`): an agent reads
+    /// those its `flows` permission reaches.
     fn reads_flows(&self, project: &str) -> bool {
         match self {
             Viewer::Any => true,
@@ -207,7 +207,7 @@ impl Viewer<'_> {
                 permissions,
                 project: own,
                 ..
-            } => permissions.flows != crate::config::FlowAccess::Deny && *own == project,
+            } => permissions.flows.reaches(*own == project),
         }
     }
 }

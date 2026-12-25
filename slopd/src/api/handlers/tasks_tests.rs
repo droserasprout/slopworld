@@ -1123,7 +1123,7 @@ async fn relationship_edits_persist_without_changing_parent_policy_and_reject_le
             "child",
             "child-task",
             AgentPermissions {
-                worktrees: true,
+                worktrees: crate::config::ProjectScope::Project,
                 ..Default::default()
             },
             None,
@@ -1133,7 +1133,13 @@ async fn relationship_edits_persist_without_changing_parent_policy_and_reject_le
     let cfg = crate::config::Config::load(manager.sessions.cfg_path())
         .await
         .unwrap();
-    assert!(cfg.session("child").unwrap().permissions.worktrees);
+    assert!(
+        cfg.session("child")
+            .unwrap()
+            .permissions
+            .worktrees
+            .allowed()
+    );
     assert_eq!(
         cfg.session("parent").unwrap().permissions,
         AgentPermissions::default()

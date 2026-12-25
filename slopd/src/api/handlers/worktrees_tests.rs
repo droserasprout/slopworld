@@ -238,14 +238,14 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
 
 #[tokio::test]
 async fn only_root_may_delete_external_files_or_force_a_removal() {
-    use crate::config::{AgentPermissions, Config, ProjectCfg, SessionCfg};
+    use crate::config::{AgentPermissions, Config, ProjectCfg, ProjectScope, SessionCfg};
     let manager = crate::application::test_application(Config {
         projects: vec![ProjectCfg::at("own", "/tmp")],
         sessions: vec![SessionCfg {
             name: "caller".into(),
             project: "own".into(),
             permissions: AgentPermissions {
-                worktrees: true,
+                worktrees: ProjectScope::Project,
                 ..Default::default()
             },
             ..Default::default()
@@ -292,12 +292,12 @@ async fn only_root_may_delete_external_files_or_force_a_removal() {
 
 #[tokio::test]
 async fn land_needs_the_land_permission_and_overrides_need_root() {
-    use crate::config::{AgentPermissions, Config, ProjectCfg, SessionCfg};
-    let agent = |name: &str, land: bool| SessionCfg {
+    use crate::config::{AgentPermissions, Config, ProjectCfg, ProjectScope, SessionCfg};
+    let agent = |name: &str, land: ProjectScope| SessionCfg {
         name: name.into(),
         project: "own".into(),
         permissions: AgentPermissions {
-            worktrees: true,
+            worktrees: ProjectScope::Project,
             land,
             ..Default::default()
         },
@@ -305,7 +305,10 @@ async fn land_needs_the_land_permission_and_overrides_need_root() {
     };
     let manager = crate::application::test_application(Config {
         projects: vec![ProjectCfg::at("own", "/tmp")],
-        sessions: vec![agent("plain", false), agent("lander", true)],
+        sessions: vec![
+            agent("plain", ProjectScope::Deny),
+            agent("lander", ProjectScope::Project),
+        ],
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;
@@ -361,11 +364,94 @@ async fn land_needs_the_land_permission_and_overrides_need_root() {
             .find(|session| session.name == "lander")
             .unwrap()
             .permissions
-            .land = false;
+            .land = ProjectScope::Deny;
         drop(config);
         drop(turn);
     };
     let (revoked, ()) = tokio::join!(land("lander", wire::LandReq::default()), revoke);
     let revoked = revoked.unwrap_err().1.0;
     assert!(revoked.error.contains("Landing is denied"), "{revoked:?}");
+}
+
+#[tokio::test]
+async fn worktree_and_land_scopes_decide_which_projects_an_agent_reaches() {
+    use crate::config::{AgentPermissions, Config, ProjectCfg, ProjectScope, SessionCfg};
+    use ProjectScope::{All, Deny, Project};
+    let manager = crate::application::test_application(Config {
+        projects: vec![
+            ProjectCfg::at("own", "/tmp"),
+            ProjectCfg::at("other", "/tmp"),
+        ],
+        sessions: vec![SessionCfg {
+            name: "caller".into(),
+            project: "own".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    manager.sessions.sync_from_config().await;
+    let cap = Cap::Scoped(crate::credentials::AgentCredential {
+        grantor: "caller".into(),
+        revoked: Default::default(),
+    });
+    // Admitted requests reach the catalog, which has no such worktree.
+    let admitted = |error: &str| error.contains("missing");
+    for (worktrees, land, project, removes, lands) in [
+        (Project, Project, "own", true, true),
+        (Project, All, "other", false, false),
+        (All, Project, "other", true, false),
+        (All, All, "other", true, true),
+        (Deny, All, "own", false, false),
+    ] {
+        manager.config_authority.write().await.sessions[0].permissions = AgentPermissions {
+            worktrees,
+            land,
+            ..Default::default()
+        };
+        let case = format!("{worktrees:?} {land:?} {project}");
+        let removed = remove_worktree(
+            State(manager.clone()),
+            Extension(cap.clone()),
+            None,
+            HeaderMap::new(),
+            Path("missing".into()),
+            Query(RemoveWorktreeQuery {
+                project: project.into(),
+                delete_files: false,
+                delete_branch: false,
+                force: false,
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(admitted(&removed.1.0.error), removes, "remove {case}");
+        let landed = Box::pin(land_worktree(
+            State(manager.clone()),
+            Extension(cap.clone()),
+            None,
+            HeaderMap::new(),
+            Path("missing".into()),
+            Proto(wire::LandReq {
+                project: project.into(),
+                ..Default::default()
+            }),
+        ))
+        .await
+        .unwrap_err();
+        assert_eq!(admitted(&landed.1.0.error), lands, "land {case}");
+
+        // What the request was admitted with is asked again before anything changes.
+        let recheck = manage_admission(&manager, &cap, None, "caller", project);
+        assert_eq!(recheck().await.is_ok(), removes, "recheck {case}");
+        let recheck = land_admission(&manager, &cap, None, "caller", project);
+        assert_eq!(recheck().await.is_ok(), lands, "land recheck {case}");
+        // Reading stays open in the agent's own project.
+        assert_eq!(
+            readable_project(&manager, &cap, "caller", project)
+                .await
+                .is_ok(),
+            project == "own" || worktrees == All,
+            "read {case}"
+        );
+    }
 }

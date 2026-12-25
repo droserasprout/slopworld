@@ -78,6 +78,10 @@ async function pick(page: Page, scope: Locator, label: string, option: string | 
   await item.click();
 }
 
+/** A row of segments; every choice is one click. */
+const segment = (scope: Locator, label: string, option: string) =>
+  scope.getByRole("radiogroup", { name: label, exact: true }).getByRole("radio", { name: option, exact: true });
+
 async function savedSession(page: Page, name: string) {
   const reply = fromBinary(ConfigResultSchema, await (await page.request.get(base() + "/api/config")).body());
   return reply.values?.session.find((session) => session.name === name);
@@ -125,9 +129,13 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await input(dialog, "DNS servers").fill("1.1.1.1, 9.9.9.9");
 
   await dialog.getByRole("tab", { name: "Permissions" }).click();
-  await pick(page, dialog, "Board access", "Read");
-  await pick(page, dialog, "Type in terminals", "Project agents");
-  await pick(page, dialog, "Manage worktrees", "Project worktrees");
+  // A new agent reaches its project.
+  await expect(segment(dialog, "Delete agents", "Project")).toBeChecked();
+  await expect(segment(dialog, "Manage worktrees", "Project")).toBeChecked();
+  await segment(dialog, "Board access", "Read").check();
+  await segment(dialog, "Type in terminals", "All").check();
+  await segment(dialog, "Delete agents", "Deny").check();
+  await segment(dialog, "Manage worktrees", "All").check();
   await expect(selector(dialog, "Available templates")).toBeDisabled();
   await dialog.getByRole("checkbox", { name: "Allow spawning workers" }).check();
   await expect(dialog.getByText("Applies to new workers. Edit existing workers separately.")).toBeVisible();
@@ -156,7 +164,16 @@ test("the agent editor saves every tab and reopens with the saved values", async
     limits: { memoryMb: 512, pids: 256 },
     workers: { enabled: true, recursive: true },
   });
-  expect(saved?.permissions).toMatchObject({ boardAccess: "read", terminal: "project_agents", worktrees: true });
+  expect(saved?.permissions).toMatchObject({
+    boardAccess: "read",
+    terminal: "all_agents",
+    delete: "deny",
+    // Untouched rows save the default they showed.
+    followup: "project_agents",
+    worktrees: "all",
+    land: "project",
+    flows: "project",
+  });
 
   // Reopen: the form seeds from the saved config.
   await row(page, name).click({ button: "right" });
@@ -171,7 +188,8 @@ test("the agent editor saves every tab and reopens with the saved values", async
   await edit.getByRole("tab", { name: "Resource limits" }).click();
   await expect(input(edit, "Memory (MiB)")).toHaveValue("512");
   await edit.getByRole("tab", { name: "Permissions" }).click();
-  await expect(selector(edit, "Board access")).toHaveText(/Read/);
+  await expect(segment(edit, "Board access", "Read")).toBeChecked();
+  await expect(segment(edit, "Type in terminals", "All")).toBeChecked();
   await expect(edit.getByRole("checkbox", { name: "Allow workers to spawn workers" })).toBeChecked();
   // The fixture daemon cannot apply per-agent limits (no user systemd scope); clear them to start it.
   await edit.getByRole("tab", { name: "Resource limits" }).click();

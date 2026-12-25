@@ -94,7 +94,7 @@ async fn board_permission_edits_and_clearing_survive_record_reload() {
             board_access: BoardAccess::Read,
             own_project_board: false,
             visible_boards: ["shared".into()].into(),
-            land: true,
+            land: crate::config::ProjectScope::All,
             ..Default::default()
         },
         AgentPermissions {

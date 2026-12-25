@@ -27,7 +27,7 @@ use super::runs::{self, Admitted, Caps, Created, NewRun, RunRow};
 use super::service::{Engine, Wake};
 use super::step::context;
 use super::{DEFAULT_LIVE_RUNS, DEFAULT_RUNS_PER_MINUTE, DEFAULT_WALL_TIME, MAX_CHAIN_DEPTH};
-use crate::config::FlowAccess;
+use crate::config::ProjectScope;
 use crate::flows::api::call::Call;
 use crate::flows::api::decl::{FlowDecl, ParamKind, ParamSpec, TriggerSpec};
 use crate::flows::api::values;
@@ -73,7 +73,7 @@ pub(crate) enum Starter {
     /// An agent through the routes or slopctl: its project's ID and its `flows` permission.
     Agent {
         project: Option<String>,
-        access: FlowAccess,
+        access: ProjectScope,
     },
     /// A run's `flows.start`, in the run's own project.
     Run,
@@ -95,22 +95,22 @@ impl Starter {
     }
 
     /// Whether this starter may start (or dry-run) `flow`: the user, triggers and runs any
-    /// flow; an agent the flows of its project, with the `flows` permission.
+    /// flow; an agent those its `flows` permission reaches.
     fn authorize(&self, flow: &FlowEntry) -> Result<(), StartError> {
         let Starter::Agent { project, access } = self else {
             return Ok(());
         };
-        if project.as_deref() != Some(flow.project.as_str()) {
+        if !access.allowed() {
             return Err(StartError::Forbidden(
-                "Agents act only on flows of their own project.".to_owned(),
+                "Running flows needs the flows permission.".to_owned(),
             ));
         }
-        match access {
-            FlowAccess::Deny => Err(StartError::Forbidden(
-                "Running flows needs the flows permission.".to_owned(),
-            )),
-            FlowAccess::Project => Ok(()),
+        if !access.reaches(project.as_deref() == Some(flow.project.as_str())) {
+            return Err(StartError::Forbidden(
+                "This agent acts only on flows of its own project.".to_owned(),
+            ));
         }
+        Ok(())
     }
 }
 

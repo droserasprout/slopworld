@@ -67,3 +67,14 @@ fn document_field_metadata_covers_complete_serde_models() {
     check::<crate::config::WorkerPolicy>(nested("workers"), &[]);
     check::<crate::config::DnsConfig>(nested("dns"), &[]);
 }
+
+#[test]
+fn a_saved_agent_without_permissions_does_not_gain_a_new_agents_defaults() {
+    let record = toml::from_str("name = 'saved'\nproject = 'repo'\n").unwrap();
+    let saved = decode(&record).unwrap();
+    assert_eq!(saved.permissions, AgentPermissions::unstated());
+    assert_eq!(
+        SessionCfg::default().permissions,
+        AgentPermissions::default()
+    );
+}

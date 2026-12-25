@@ -27,6 +27,16 @@ async fn catalog_reload_preserves_templates_and_version_cursor() {
 }
 
 #[test]
+fn a_saved_template_without_permissions_does_not_gain_a_new_templates_defaults() {
+    use crate::config::AgentPermissions;
+    let text = "name = 'personal'\n[defaults]\ncmd = 'agent'\n";
+    let saved = saved_template(text).unwrap();
+    assert_eq!(saved.defaults.permissions, AgentPermissions::unstated());
+    let created: AgentTemplate = toml::from_str(text).unwrap();
+    assert_eq!(created.defaults.permissions, AgentPermissions::default());
+}
+
+#[test]
 fn unknown_index_fields_still_fail() {
     toml::from_str::<TemplateIndex>(
         "next_version = 42\ngeneration = 'generation-example'\nunknown = 1\n",

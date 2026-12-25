@@ -1,11 +1,12 @@
-//! Check run HTTP authorization and wire projection. Starting needs worktree management on
-//! a worktree of the caller's own project, and a worker may check only the worktree it is
-//! attached to; reads need the same project. `application/checks.rs` owns the runs.
+//! Check run HTTP authorization and wire projection. Starting needs worktree management that
+//! reaches the project, and a worker may check only the worktree it is attached to; every
+//! agent reads its own project's runs. `application/checks.rs` owns the runs.
 use super::{ApiResult, App, err};
 use crate::api::protobuf::{Proto, domain};
 use crate::application::checks::{Checks, StartRequest};
 use crate::application::workers::Workers;
 use crate::checks::{CheckRun, Trigger};
+use crate::config::ProjectScope;
 use crate::credentials::Cap;
 use crate::shared::wire;
 use axum::{
@@ -31,7 +32,7 @@ pub(crate) async fn list_checks(
 ) -> ApiResult<wire::CheckRuns> {
     let caller = principal(&cap, &headers)?;
     let project = Workers::new(&m)
-        .worker_project(&caller, &q.project)
+        .project_in_scope(&caller, &q.project, read_scope(&m, &cap).await)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let runs = Checks::new(&m)
@@ -58,14 +59,15 @@ pub(crate) async fn start_checks(
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
             }
-            if !m.sessions.manage_worktrees_ok(&cap).await {
+            let scope = m.sessions.worktree_scope(&cap).await;
+            if !scope.allowed() {
                 return Err(err(
                     StatusCode::FORBIDDEN,
                     "Running checks needs worktree management.",
                 ));
             }
             let project = Workers::new(&m)
-                .worker_project(&caller, &q.project)
+                .project_in_scope(&caller, &q.project, scope)
                 .await
                 .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
             let own = match cap.principal() {
@@ -123,7 +125,7 @@ pub(crate) async fn check_log(
         .map(|project| project.name.clone())
         .ok_or_else(not_found)?;
     Workers::new(&m)
-        .worker_project(&caller, &name)
+        .project_in_scope(&caller, &name, read_scope(&m, &cap).await)
         .await
         .map_err(|_denied| not_found())?;
     let (text, truncated) = checks
@@ -137,7 +139,16 @@ fn wire_runs(runs: Vec<CheckRun>) -> Result<Vec<wire::CheckRun>, crate::api::pro
     runs.into_iter().map(domain).collect()
 }
 
-/// Root requests act as the host; scoped ones keep the grantor's project restriction.
+/// Every agent reads its own project's checks; one that manages every project's worktrees
+/// reads those too.
+async fn read_scope(m: &App, cap: &Cap) -> ProjectScope {
+    m.sessions
+        .worktree_scope(cap)
+        .await
+        .max(ProjectScope::Project)
+}
+
+/// Root requests act as the host; scoped ones as the grantor, within its permissions.
 fn principal(cap: &Cap, headers: &HeaderMap) -> Result<String, crate::api::protobuf::ApiError> {
     match cap {
         Cap::Root | Cap::Browser(_) => Ok(crate::tasks::HOST.into()),

@@ -505,7 +505,7 @@ def main():
 flow(name="Quick", on=start(), main=main)
 "#;
 
-fn agent_starter(project: &str, access: FlowAccess) -> Starter {
+fn agent_starter(project: &str, access: ProjectScope) -> Starter {
     Starter::Agent {
         project: Some(project.to_owned()),
         access,
@@ -518,7 +518,7 @@ async fn recorded_dry_starts_leave_unapproved_reads_to_the_user() {
         let h = Harness::new();
         h.host.save("quick", QUICK, mode);
         h.host.edit("quick", |flow| flow.approval_pending = true);
-        for starter in [agent_starter(PROJECT, FlowAccess::Project), Starter::Run] {
+        for starter in [agent_starter(PROJECT, ProjectScope::Project), Starter::Run] {
             assert!(matches!(
                 h.start_as("quick", json!({}), starter, dry).await,
                 Err(StartError::Forbidden(_))
@@ -565,12 +565,12 @@ async fn agents_start_flows_of_their_project_with_the_flows_permission() {
     h.host.save("quick", QUICK, FlowMode::On);
     for (starter, expected) in [
         (
-            agent_starter(PROJECT, FlowAccess::Deny),
+            agent_starter(PROJECT, ProjectScope::Deny),
             "Running flows needs the flows permission.",
         ),
         (
-            agent_starter("p2", FlowAccess::Project),
-            "Agents act only on flows of their own project.",
+            agent_starter("p2", ProjectScope::Project),
+            "This agent acts only on flows of its own project.",
         ),
     ] {
         let Err(StartError::Forbidden(refused)) =
@@ -595,7 +595,7 @@ async fn agents_start_flows_of_their_project_with_the_flows_permission() {
     h.start_as(
         "quick",
         json!({}),
-        agent_starter(PROJECT, FlowAccess::Project),
+        agent_starter(PROJECT, ProjectScope::Project),
         false,
     )
     .await

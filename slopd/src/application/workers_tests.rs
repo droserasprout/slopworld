@@ -131,7 +131,8 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
             "only in project other",
         ),
     ] {
-        let error = project(&cfg, "caller", &context, requested).unwrap_err();
+        let error =
+            project(&cfg, "caller", &context, requested, ProjectScope::Project).unwrap_err();
         assert!(error.to_string().contains(expected), "{error:#}");
     }
     assert_eq!(
@@ -144,11 +145,29 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
                 policy: Default::default(),
                 project: " repo ".into()
             },
-            " "
+            " ",
+            ProjectScope::Project,
         )
         .unwrap(),
         "repo"
     );
+    // An action allowed in every project may name another; a blank name stays the caller's own.
+    for (own, requested, expected) in [
+        ("other", "repo", Some("repo")),
+        ("", "repo", Some("repo")),
+        ("repo", "", Some("repo")),
+        ("", "", None),
+        ("repo", "absent", None),
+    ] {
+        let context = Caller::Agent {
+            permissions: Default::default(),
+            identity: "parent-id".into(),
+            policy: Default::default(),
+            project: own.into(),
+        };
+        let resolved = project(&cfg, "caller", &context, requested, ProjectScope::All);
+        assert_eq!(resolved.ok().as_deref(), expected, "{own:?} {requested:?}");
+    }
 }
 
 #[test]
@@ -455,7 +474,10 @@ fn spawn_captures_policy_intersection_and_blocks_recursive_delegation_by_default
     assert!(second.workers.enabled);
     assert_eq!(
         second.permissions,
-        crate::config::AgentPermissions::default(),
+        crate::config::AgentPermissions {
+            land: ProjectScope::Deny,
+            ..Default::default()
+        },
         "worker authority is its own policy"
     );
     assert!(!second.workers.all_templates);

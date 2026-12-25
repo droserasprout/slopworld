@@ -256,7 +256,16 @@ export function agent(
       sandbox: [command, "rust"],
       limits: { cpuPct: 400, memoryMb: 8192 },
       workers: { enabled: true, templates: ["review", "tests"] },
-      permissions: { followup: "none", cancel: "none", boardAccess: "write", ownProjectBoard: true, worktrees: true },
+      permissions: {
+        followup: "project_agents",
+        cancel: "project_agents",
+        terminal: "own_workers",
+        lifecycle: "own_workers",
+        boardAccess: "write",
+        ownProjectBoard: true,
+        worktrees: "project",
+        flows: "project",
+      },
     },
   };
   return { ...base, ...extra } as SessionInit;
@@ -331,7 +340,7 @@ const TEMPLATES: Record<string, { description: string; defaults: ConfigInit }> =
       command: "codex",
       sandbox: ["codex", "rust"],
       network: "private",
-      permissions: { boardAccess: "read", worktrees: false },
+      permissions: { boardAccess: "read" },
     },
   },
   tests: {

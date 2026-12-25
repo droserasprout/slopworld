@@ -4,7 +4,7 @@ use crate::config::ApprovalRequestCfg;
 const PROJECT: &str = "0123456789abcdef";
 const OTHER: &str = "fedcba9876543210";
 
-fn agent(access: FlowAccess) -> Caller {
+fn agent(access: ProjectScope) -> Caller {
     Caller::Agent(AgentCaller {
         identity: "aaaaaaaaaaaaaaaa".into(),
         name: "alice".into(),
@@ -55,19 +55,22 @@ fn the_user_reads_and_changes_every_flow() {
 
 #[test]
 fn an_agent_reads_and_changes_the_flows_of_its_project_when_allowed() {
-    let allowed = agent(FlowAccess::Project);
+    let allowed = agent(ProjectScope::Project);
     assert_eq!(allowed.may_read(PROJECT), Ok(()));
     assert_eq!(allowed.may_change(PROJECT), Ok(()));
+    let everywhere = agent(ProjectScope::All);
+    assert_eq!(everywhere.may_read(OTHER), Ok(()));
+    assert_eq!(everywhere.may_change(OTHER), Ok(()));
     let homeless = Caller::Agent(AgentCaller {
         identity: "aaaaaaaaaaaaaaaa".into(),
         name: "alice".into(),
         project: None,
-        access: FlowAccess::Project,
+        access: ProjectScope::Project,
     });
     for (caller, project) in [
         (&allowed, OTHER),
         (&homeless, PROJECT),
-        (&agent(FlowAccess::Deny), PROJECT),
+        (&agent(ProjectScope::Deny), PROJECT),
     ] {
         assert!(matches!(
             caller.may_read(project),
@@ -82,7 +85,7 @@ fn an_agent_reads_and_changes_the_flows_of_its_project_when_allowed() {
 
 #[test]
 fn an_agents_save_stops_the_flow_and_its_loaders_until_the_user_approves() {
-    let agent = agent(FlowAccess::Project);
+    let agent = agent(ProjectScope::Project);
     let stopped = settings(FlowMode::Off, FlowApproval::Pending);
     assert_eq!(after_save(&agent, None, false), stopped, "a new flow");
     for approval in APPROVALS {
@@ -155,7 +158,7 @@ fn only_the_user_approves_and_only_the_saved_version() {
         )
     };
     assert!(matches!(
-        approve(&agent(FlowAccess::Project), Some("h1")),
+        approve(&agent(ProjectScope::Project), Some("h1")),
         Err(Refusal::Forbidden(_))
     ));
     assert!(matches!(
@@ -178,7 +181,7 @@ fn only_the_user_approves_and_only_the_saved_version() {
 
 #[test]
 fn an_agent_turns_on_only_a_flow_the_user_approved() {
-    let agent = agent(FlowAccess::Project);
+    let agent = agent(ProjectScope::Project);
     for mode in [FlowMode::On, FlowMode::DryRun] {
         for approval in [FlowApproval::NotRequired, FlowApproval::Pending] {
             let off = settings(FlowMode::Off, approval);
@@ -276,7 +279,8 @@ fn a_runs_grant_is_its_projects_narrowed_by_the_flows_limits() {
     let grant = run_grant(&LimitsSpec::default());
     assert!(grant.host_commands.is_empty(), "undeclared: none");
     assert_eq!(grant.permissions.board_access, BoardAccess::Admin);
-    assert!(grant.permissions.land && grant.permissions.worktrees);
+    assert_eq!(grant.permissions.land, ProjectScope::Project);
+    assert_eq!(grant.permissions.worktrees, ProjectScope::Project);
     assert!(
         grant.permissions.sees_board(PROJECT, Some(PROJECT))
             && !grant.permissions.sees_board(OTHER, Some(PROJECT)),

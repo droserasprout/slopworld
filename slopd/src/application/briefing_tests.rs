@@ -14,7 +14,7 @@ fn project() -> ProjectCfg {
 fn allowed() -> (AgentPermissions, WorkerPolicy) {
     (
         AgentPermissions {
-            worktrees: true,
+            worktrees: crate::config::ProjectScope::Project,
             ..Default::default()
         },
         WorkerPolicy {
@@ -95,7 +95,7 @@ fn missing_permissions_replace_even_custom_rules_with_the_fixed_line() {
 
     let mut access = allowed();
     assert_eq!(custom_text(WORKTREES.id, &access), custom);
-    access.0.worktrees = false;
+    access.0.worktrees = crate::config::ProjectScope::Deny;
     assert_eq!(custom_text(WORKTREES.id, &access), without(&WORKTREES));
 
     let mut access = allowed();

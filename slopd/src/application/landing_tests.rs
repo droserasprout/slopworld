@@ -746,7 +746,7 @@ fn attached_worker() -> SessionCfg {
 fn lead(lifecycle: &str) -> SessionCfg {
     let mut lead = SessionCfg::named("lead");
     lead.project = "repo".into();
-    lead.permissions.land = true;
+    lead.permissions.land = crate::config::ProjectScope::Project;
     lead.permissions.lifecycle = serde_json::from_value(serde_json::json!(lifecycle)).unwrap();
     lead
 }

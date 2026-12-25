@@ -4,8 +4,12 @@ import { For, Show } from "solid-js";
 import type { SessionDraft } from "../../app/services/sessions";
 import type { AgentTemplate, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Checkbox, Field, Status } from "../../ui/kit/Fields";
-import { MultiSelect, Selector } from "../../ui/kit/Selector";
-import { DEFAULT_BOARD_ACCESS, flowScopes, permissionFields, scopes } from "./permissionFields";
+import { Segmented } from "../../ui/kit/Segmented";
+import { MultiSelect } from "../../ui/kit/Selector";
+import { type PermissionKey, permissionFields, permissionLevel, withPermissions } from "./agentPermissions";
+
+const field = (key: PermissionKey) => permissionFields.find((each) => each.key === key)!;
+const agentFields = (["followup", "cancel", "terminal", "lifecycle", "delete"] as const).map(field);
 
 export function AgentPermissionsForm(props: {
   draft: SessionDraft;
@@ -18,7 +22,7 @@ export function AgentPermissionsForm(props: {
   const permissions = () => props.draft.permissions;
   const workers = () => props.draft.workers;
   const setPermissions = (patch: NonNullable<SessionDraft["permissions"]>) =>
-    props.patch({ permissions: { ...permissions(), ...patch } });
+    props.patch({ permissions: withPermissions(permissions(), patch) });
   const setWorkers = (patch: NonNullable<SessionDraft["workers"]>) =>
     props.patch({ workers: { ...workers(), ...patch } });
   const visible = () => permissions()?.visibleBoards ?? [];
@@ -52,60 +56,29 @@ export function AgentPermissionsForm(props: {
     })),
   ];
 
+  const Level = (level: { field: (typeof permissionFields)[number] }) => (
+    <Segmented
+      label={level.field.label}
+      options={level.field.options}
+      value={() => permissionLevel(permissions(), level.field.key)}
+      onChange={(value) => setPermissions({ [level.field.key]: value })}
+    />
+  );
+
   return (
     <>
-      <Field label="Board access">
-        <Selector
-          value={() => permissions()?.boardAccess || DEFAULT_BOARD_ACCESS}
-          onChange={(boardAccess) => setPermissions({ boardAccess })}
-          options={["Off", "Read", "Write", "Admin"].map((label) => ({ value: label.toLowerCase(), label }))}
-        />
-      </Field>
+      <Level field={field("boardAccess")} />
       <Field label="Visible boards" error={props.boardError}>
         <MultiSelect label="Visible boards" choices={boardChoices} />
       </Field>
-      <For each={permissionFields}>
-        {({ key, label, fallback }) => (
-          <Field label={label}>
-            <Selector
-              value={() => permissions()?.[key] || fallback}
-              options={scopes}
-              onChange={(value) => setPermissions({ [key]: value })}
-            />
-          </Field>
-        )}
-      </For>
-      <Field label="Manage worktrees">
-        <Selector
-          value={() => (permissions()?.worktrees ? "enabled" : "deny")}
-          options={[
-            { value: "deny", label: "Deny" },
-            { value: "enabled", label: "Project worktrees" },
-          ]}
-          onChange={(value) => setPermissions({ worktrees: value === "enabled" })}
-        />
-      </Field>
-      <Field label="Land worktrees (moves the base branch)">
-        <Selector
-          value={() => (permissions()?.land ? "enabled" : "deny")}
-          options={[
-            { value: "deny", label: "Deny" },
-            { value: "enabled", label: "Project worktrees" },
-          ]}
-          onChange={(value) => setPermissions({ land: value === "enabled" })}
-        />
-      </Field>
+      <For each={agentFields}>{(each) => <Level field={each} />}</For>
+      <Level field={field("worktrees")} />
+      <Level field={field("land")} />
       <Status>Landing also needs Manage worktrees. Workers this agent spawns never get it.</Status>
-      <Field label="Flows (write, change, start and cancel)">
-        <Selector
-          value={() => permissions()?.flows || "deny"}
-          options={flowScopes}
-          onChange={(flows) => setPermissions({ flows })}
-        />
-      </Field>
+      <Level field={field("flows")} />
       <Status>
-        Flows of the agent’s project. A flow it changes turns Off until you approve it: runs act with full permissions
-        in the project, not the agent’s.
+        A flow the agent changes turns Off until you approve it: runs act with full permissions in the flow’s project,
+        not the agent’s.
       </Status>
       <Status>
         {props.recipe

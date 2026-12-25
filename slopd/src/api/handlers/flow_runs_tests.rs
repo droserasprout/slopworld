@@ -9,7 +9,7 @@ use serde_json::json;
 
 const OWN: &str = "0123456789abcdef";
 
-fn agent(access: FlowAccess) -> FlowCaller {
+fn agent(access: ProjectScope) -> FlowCaller {
     FlowCaller::Agent {
         name: "alice".into(),
         identity: "aaaaaaaaaaaaaaaa".into(),
@@ -27,30 +27,34 @@ fn the_host_reads_and_changes_every_run() {
 
 #[test]
 fn an_agents_flows_permission_decides_what_it_reads_and_changes() {
-    let denied = agent(FlowAccess::Deny);
+    let denied = agent(ProjectScope::Deny);
     assert!(!denied.reads(OWN));
     assert_eq!(denied.may_change(OWN).unwrap_err().0, StatusCode::FORBIDDEN);
 
-    let allowed = agent(FlowAccess::Project);
+    let allowed = agent(ProjectScope::Project);
     assert!(allowed.reads(OWN));
     assert!(!allowed.reads("elsewhere"), "only its own project's runs");
     allowed.may_change(OWN).unwrap();
     let (_, Proto(message)) = allowed.may_change("elsewhere").unwrap_err();
     assert_eq!(
         message.error,
-        "Agents act only on flows of their own project."
+        "This agent acts only on flows of its own project."
     );
     assert_eq!(allowed.agent_name().as_deref(), Some("alice"));
+
+    let everywhere = agent(ProjectScope::All);
+    assert!(everywhere.reads("elsewhere"));
+    everywhere.may_change("elsewhere").unwrap();
 }
 
 #[test]
-fn an_agent_lists_runs_of_its_own_project_only() {
+fn an_agent_lists_runs_of_its_own_project_unless_it_reaches_all() {
     assert_eq!(FlowCaller::Host.run_scope(None), Some(None));
     assert_eq!(
         FlowCaller::Host.run_scope(Some("x".into())),
         Some(Some("x".into()))
     );
-    let own = agent(FlowAccess::Project);
+    let own = agent(ProjectScope::Project);
     assert_eq!(
         own.run_scope(None),
         Some(Some(OWN.into())),
@@ -58,7 +62,13 @@ fn an_agent_lists_runs_of_its_own_project_only() {
     );
     assert_eq!(own.run_scope(Some(OWN.into())), Some(Some(OWN.into())));
     assert_eq!(own.run_scope(Some("elsewhere".into())), None);
-    assert_eq!(agent(FlowAccess::Deny).run_scope(None), None);
+    assert_eq!(agent(ProjectScope::Deny).run_scope(None), None);
+    let everywhere = agent(ProjectScope::All);
+    assert_eq!(everywhere.run_scope(None), Some(None));
+    assert_eq!(
+        everywhere.run_scope(Some("elsewhere".into())),
+        Some(Some("elsewhere".into()))
+    );
 }
 
 #[test]
@@ -153,7 +163,7 @@ fn app() -> App {
         state_id: "aaaaaaaaaaaaaaaa".into(),
         ..Default::default()
     };
-    alice.permissions.flows = FlowAccess::Project;
+    alice.permissions.flows = ProjectScope::Project;
     crate::application::test_application(Config {
         projects: vec![
             ProjectCfg::at("own", "/tmp").with_id(OWN),
@@ -383,7 +393,7 @@ async fn a_run_list_revision_names_the_callers_scope_and_filters() {
             .iter_mut()
             .find(|session| session.name == "alice")
             .unwrap();
-        alice.permissions.flows = FlowAccess::Deny;
+        alice.permissions.flows = ProjectScope::Deny;
     }
     m.sessions.sync_from_config().await;
     let revoked = alice_runs(&m, json!({"since": first.revision})).await;

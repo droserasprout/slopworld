@@ -1452,10 +1452,8 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
     assert_eq!(queued.queued_ahead, Some(0));
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.parent_id, "caller-identity");
-    // Defaults: follow-up for own workers, terminal access denied.
-    let defaults = crate::config::AgentPermissions::default();
-    assert_eq!(before.permissions.followup, defaults.followup);
-    assert_ne!(before.permissions.followup, defaults.terminal);
+    let denied = crate::config::PermissionScope::Deny;
+    assert_ne!(before.permissions.followup, denied);
 
     // The parent loses follow-up permission while its child waits.
     manager
@@ -1467,13 +1465,13 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
         .find(|session| session.name == "caller")
         .unwrap()
         .permissions
-        .followup = defaults.terminal;
+        .followup = denied;
     manager.stop(&running.session).await.unwrap();
     workers.dispatch_queued().await;
 
     assert!(manager.tmux.exists(&queued.session).await);
     let started = manager.session_cfg(&queued.session).await.unwrap();
-    assert_eq!(started.permissions.followup, defaults.terminal);
+    assert_eq!(started.permissions.followup, denied);
     manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -1569,7 +1567,7 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
         )
         .await
         .unwrap();
-    let denied = AgentPermissions::default().terminal;
+    let denied = crate::config::PermissionScope::Deny;
     manager
         .config_authority
         .write()
@@ -1611,7 +1609,7 @@ async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
 
     // Root edits settings unrelated to what the template narrows next.
     let mut permissions = AgentPermissions {
-        followup: AgentPermissions::default().terminal,
+        followup: crate::config::PermissionScope::Deny,
         ..before.permissions
     };
     let mut policy = before.workers;
@@ -1667,7 +1665,7 @@ async fn root_spawned_workers_start_without_the_templates_land_grant_queued_or_n
         .templates[0]
         .defaults
         .permissions
-        .land = true;
+        .land = crate::config::ProjectScope::Project;
     let request = || worker_request(true, WorkerCheckout::Existing(String::new()));
     let immediate = workers.create_worker(request()).await.unwrap();
     let queued = workers.create_worker(request()).await.unwrap();
@@ -1679,10 +1677,14 @@ async fn root_spawned_workers_start_without_the_templates_land_grant_queued_or_n
 
     for spawned in [&immediate, &queued] {
         let live = manager.session_cfg(&spawned.session).await.unwrap();
-        assert!(!live.permissions.land, "{} may land", spawned.session);
+        assert!(
+            !live.permissions.land.allowed(),
+            "{} may land",
+            spawned.session
+        );
         let persisted = persisted_worker(&manager, &live.state_id).await;
         assert!(
-            !persisted.permissions.land,
+            !persisted.permissions.land.allowed(),
             "{} reloads with land",
             spawned.session
         );

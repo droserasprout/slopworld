@@ -3,6 +3,7 @@ use super::{ApiResult, App, err};
 use crate::api::protobuf::{Proto, domain};
 use crate::application::workers::Workers;
 use crate::application::worktrees::Worktrees;
+use crate::config::ProjectScope;
 use crate::credentials::Cap;
 use crate::shared::wire;
 use crate::worktrees::checkout::RemovalOptions;
@@ -39,10 +40,7 @@ pub(crate) async fn list_worktrees(
     Query(q): Query<WorktreeQuery>,
 ) -> ApiResult<wire::WorktreesReply> {
     let caller = worktree_principal(&cap, &headers)?;
-    let project = Workers::new(&m)
-        .worker_project(&caller, &q.project)
-        .await
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let project = readable_project(&m, &cap, &caller, &q.project).await?;
     let views = Worktrees::new(&m)
         .worktree_list(&project)
         .await
@@ -71,7 +69,7 @@ pub(crate) async fn create_worktree(
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
             }
-            require_manage(&m, &cap).await?;
+            let scope = require_manage(&m, &cap).await?;
             if !q.path.is_empty() && !cap.may_create() {
                 return Err(err(
                     StatusCode::FORBIDDEN,
@@ -79,14 +77,14 @@ pub(crate) async fn create_worktree(
                 ));
             }
             let project = Workers::new(&m)
-                .worker_project(&caller, &q.project)
+                .project_in_scope(&caller, &q.project, scope)
                 .await
                 .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
             let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
             Ok((project, actor))
         })
         .await?;
-    let admit = manage_admission(&m, &cap, generation);
+    let admit = manage_admission(&m, &cap, generation, &caller, &q.project);
     let worktree = Box::pin(Worktrees::new(&m).create_admitted_worktree(q, admit))
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -115,7 +113,7 @@ pub(crate) async fn remove_worktree(
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
             }
-            require_manage(&m, &cap).await?;
+            let scope = require_manage(&m, &cap).await?;
             // Registration of external checkouts is root-only; so is deleting their files,
             // and discarding uncommitted or unmerged work anywhere.
             if (q.delete_files || q.force) && !cap.may_create() {
@@ -125,14 +123,14 @@ pub(crate) async fn remove_worktree(
                 ));
             }
             let project = Workers::new(&m)
-                .worker_project(&caller, &q.project)
+                .project_in_scope(&caller, &q.project, scope)
                 .await
                 .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
             let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
             Ok((project, actor))
         })
         .await?;
-    let admit = manage_admission(&m, &cap, generation);
+    let admit = manage_admission(&m, &cap, generation, &caller, &project);
     super::ack_result(
         Box::pin(
             Worktrees::new(&m).remove_selected_worktree(project, selector, options, actor, admit),
@@ -160,8 +158,9 @@ pub(crate) async fn land_worktree(
             if !m.config_authority.still_admits(&cap, generation) {
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
             }
-            require_manage(&m, &cap).await?;
-            if !m.sessions.land_worktrees_ok(&cap).await {
+            let scope = require_manage(&m, &cap).await?;
+            let scope = scope.min(m.sessions.land_scope(&cap).await);
+            if !scope.allowed() {
                 return Err(err(
                     StatusCode::FORBIDDEN,
                     "Landing is denied: it needs the Land permission.",
@@ -176,7 +175,7 @@ pub(crate) async fn land_worktree(
                 ));
             }
             let project = Workers::new(&m)
-                .worker_project(&caller, &q.project)
+                .project_in_scope(&caller, &q.project, scope)
                 .await
                 .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
             // The lander's identity as admitted: board edits and the receipt record it.
@@ -204,7 +203,7 @@ pub(crate) async fn land_worktree(
         },
         skip_checks_reason: q.skip_checks_reason.trim().to_owned(),
     };
-    let admit = land_admission(&m, &cap, generation);
+    let admit = land_admission(&m, &cap, generation, &caller, &request.project);
     let report = Box::pin(Landing::new(&m).land(request, admit))
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -219,10 +218,10 @@ pub(crate) async fn rename_worktree(
     Query(q): Query<WorktreeQuery>,
     Proto(req): Proto<wire::CreateWorktreeReq>,
 ) -> ApiResult<wire::Worktree> {
-    require_manage(&m, &cap).await?;
+    let scope = require_manage(&m, &cap).await?;
     let caller = worktree_principal(&cap, &headers)?;
     let project = Workers::new(&m)
-        .worker_project(&caller, &q.project)
+        .project_in_scope(&caller, &q.project, scope)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
 
@@ -242,10 +241,7 @@ pub(crate) async fn preview_worktree(
 ) -> ApiResult<wire::WorktreeBase> {
     // Match worker spawn: a blank base follows the selected caller's checkout.
     let caller = super::task_principal(&cap, &headers)?;
-    let project = Workers::new(&m)
-        .worker_project(&caller, &q.project)
-        .await
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let project = readable_project(&m, &cap, &caller, &q.project).await?;
     let commit = Worktrees::new(&m)
         .worktree_base(&caller, &project, q.base.as_deref().unwrap_or(""))
         .await
@@ -254,7 +250,7 @@ pub(crate) async fn preview_worktree(
 }
 
 /// Worktrees belong to projects, so root requests need no agent or worker owner.
-/// Scoped requests retain the grantor's project restriction regardless of the session header.
+/// Scoped requests act as the grantor, within its permissions, regardless of the session header.
 fn worktree_principal(
     cap: &Cap,
     headers: &HeaderMap,
@@ -269,21 +265,29 @@ fn worktree_principal(
 #[path = "worktrees_tests.rs"]
 mod tests;
 
-/// Rechecked under the session boundary right before a worktree record changes.
+/// Rechecked under the session boundary right before a worktree record of `project` changes:
+/// the permission may have been taken away, or narrowed to the caller's own project.
 fn manage_admission(
     m: &App,
     cap: &Cap,
     generation: Option<u64>,
+    caller: &str,
+    project: &str,
 ) -> impl Fn() -> futures::future::BoxFuture<'static, anyhow::Result<()>> + Send + Sync + 'static {
     let (m, cap) = (m.clone(), cap.clone());
+    let (caller, project) = (caller.to_owned(), project.to_owned());
     move || {
         let (m, cap) = (m.clone(), cap.clone());
+        let (caller, project) = (caller.clone(), project.clone());
         Box::pin(async move {
+            let scope = m.sessions.worktree_scope(&cap).await;
             anyhow::ensure!(
-                m.config_authority.still_admits(&cap, generation)
-                    && m.sessions.manage_worktrees_ok(&cap).await,
+                m.config_authority.still_admits(&cap, generation) && scope.allowed(),
                 "Worktree management is denied."
             );
+            Workers::new(&m)
+                .project_in_scope(&caller, &project, scope)
+                .await?;
             Ok(())
         })
     }
@@ -295,26 +299,57 @@ fn land_admission(
     m: &App,
     cap: &Cap,
     generation: Option<u64>,
+    caller: &str,
+    project: &str,
 ) -> impl Fn() -> futures::future::BoxFuture<'static, anyhow::Result<()>> + Send + Sync + 'static {
-    let manage = manage_admission(m, cap, generation);
+    let manage = manage_admission(m, cap, generation, caller, project);
     let (m, cap) = (m.clone(), cap.clone());
+    let (caller, project) = (caller.to_owned(), project.to_owned());
     move || {
         let (manage, m, cap) = (manage(), m.clone(), cap.clone());
+        let (caller, project) = (caller.clone(), project.clone());
         Box::pin(async move {
             manage.await?;
+            let scope = m.sessions.land_scope(&cap).await;
             anyhow::ensure!(
-                m.sessions.land_worktrees_ok(&cap).await,
+                scope.allowed(),
                 "Landing is denied: it needs the Land permission."
             );
+            Workers::new(&m)
+                .project_in_scope(&caller, &project, scope)
+                .await?;
             Ok(())
         })
     }
 }
 
-async fn require_manage(m: &App, cap: &Cap) -> Result<(), crate::api::protobuf::ApiError> {
-    if m.sessions.manage_worktrees_ok(cap).await {
-        Ok(())
+/// Whose worktrees the caller may manage; the project it names is then resolved within that.
+async fn require_manage(
+    m: &App,
+    cap: &Cap,
+) -> Result<ProjectScope, crate::api::protobuf::ApiError> {
+    let scope = m.sessions.worktree_scope(cap).await;
+    if scope.allowed() {
+        Ok(scope)
     } else {
         Err(err(StatusCode::FORBIDDEN, "Worktree management is denied."))
     }
+}
+
+/// Every agent reads its own project's worktrees; one that manages every project's reads those.
+async fn readable_project(
+    m: &App,
+    cap: &Cap,
+    caller: &str,
+    requested: &str,
+) -> Result<String, crate::api::protobuf::ApiError> {
+    let scope = m
+        .sessions
+        .worktree_scope(cap)
+        .await
+        .max(ProjectScope::Project);
+    Workers::new(m)
+        .project_in_scope(caller, requested, scope)
+        .await
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))
 }

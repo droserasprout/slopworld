@@ -201,7 +201,7 @@ pub(crate) async fn spawn_worker(
         if !m.config_authority.still_admits(&cap, generation) {
             return Err(SpawnRefused(StatusCode::UNAUTHORIZED, "capability revoked").into());
         }
-        if new_worktree && !m.sessions.manage_worktrees_ok(&cap).await {
+        if new_worktree && !m.sessions.worktree_scope(&cap).await.allowed() {
             return Err(
                 SpawnRefused(StatusCode::FORBIDDEN, "Worktree management is denied.").into(),
             );

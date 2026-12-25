@@ -26,7 +26,7 @@ Open** in the command palette shows it to you.
 
 Workers that change files should get their own
 [worktree](../workspace/project-worktrees.md#create-and-use-a-worktree). An agent can start
-workers only in its own project; you can start them anywhere.
+workers only in its own project, even with **All** permissions; you can start them anywhere.
 
 A worker is told to run `slopctl task accept`, which prints the task and [how to report on
 it](../reference/slopctl.md#task-commands). Agents also get a
@@ -52,20 +52,25 @@ as you save, also to running agents.
 
 | Permission | Choices | Default |
 | --- | --- | --- |
-| Send follow-ups, cancel tasks | Deny, Own workers, Project agents | Own workers |
-| Type in terminals; start, stop, restart; delete agents | Deny, Own workers, Project agents | Deny |
-| Manage worktrees: create, rename, remove | Deny, Project worktrees | Deny |
-| Land worktrees, which moves the main branch; needs Manage worktrees | Deny, Project worktrees | Deny |
+| Send follow-ups, cancel tasks | Deny, Own workers, Project, All | Project |
+| Type in terminals; start, stop, restart; delete agents | Deny, Own workers, Project, All | Project |
+| Manage worktrees: create, rename, remove, run checks | Deny, Project, All | Project |
+| Land worktrees, which moves the main branch; needs Manage worktrees | Deny, Project, All | Project |
+| [Flows](../workspace/flows.md#permissions): write, change, start, cancel | Deny, Project, All | Project |
 
-**Own workers** are those the agent started itself, not their workers in turn. **Project
-agents** does not include host shells.
+**Own workers** are those the agent started itself, not their workers in turn. **Project**
+is the agent's own project, and **All** every project. Neither includes host shells.
+
+An agent that types in another agent's terminal can do whatever that agent can, whatever its
+own sandbox. Choose **Deny** or **Own workers** where agents of a project should not control
+each other, and **All** only for an agent you trust with every project.
 
 Every agent can read its own terminal, tasks and its workers' diagnostics, and list the
 project's worktrees. No agent can delete itself or add an outside checkout as a worktree.
 
 Starting workers, the templates allowed and letting workers start their own are separate
 settings, all off by default. A worker gets the stricter of its parent's and its template's
-permissions. Editing the worker later does not change the parent.
+permissions, and never the one to land. Editing the worker later does not change the parent.
 
 ## Task mailboxes
 

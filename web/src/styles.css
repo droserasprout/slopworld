@@ -1195,6 +1195,59 @@ select {
   color: var(--fg-faint);
 }
 
+/* One choice of a few in view; a narrow dialog puts the label above the segments. */
+.segmented-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.segmented-label {
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+}
+.segmented {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.segment {
+  position: relative;
+  cursor: pointer;
+}
+.segment + .segment {
+  border-inline-start: 1px solid var(--line);
+}
+/* Kept for the keyboard and assistive technology; the text beside it shows the state. */
+.segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+.segment span {
+  display: block;
+  padding: 4px 10px;
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.segment:hover span {
+  background: var(--surface-2);
+}
+.segment input:checked + span {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.segment input:focus-visible + span {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .form-row {
   display: flex;
   align-items: center;

@@ -202,8 +202,8 @@ impl Fixture {
                 board_access: BoardAccess::Admin,
                 own_project_board: true,
                 visible_boards: Default::default(),
-                worktrees: true,
-                land: true,
+                worktrees: crate::config::ProjectScope::Project,
+                land: crate::config::ProjectScope::Project,
                 ..AgentPermissions::default()
             },
             host_commands: Vec::new(),
@@ -470,7 +470,7 @@ async fn a_dry_run_is_refused_where_the_real_run_would_be() {
     let card = fixture.card("Real", "ready").await;
     let mut ctx = fixture.ctx();
     ctx.mode = FlowMode::DryRun;
-    ctx.permissions.land = false;
+    ctx.permissions.land = crate::config::ProjectScope::Deny;
     ctx.permissions.board_access = crate::config::BoardAccess::Read;
     ctx.permissions.followup = PermissionScope::Deny;
     ctx.host_commands = vec!["echo".into()];
