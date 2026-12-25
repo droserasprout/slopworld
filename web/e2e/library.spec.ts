@@ -17,7 +17,7 @@ test("the Library screen groups, searches, filters, details and deletes entries"
       project: "",
       host: false,
       agentTemplate: "",
-      text: "# E2E reusable text\n\n<task>\nsecond line\n</task>",
+      text: "# E2E reusable text\n\n<task>\nsecond line\n</task>\n\n## Part\n\n### Detail\n\n<img src=x onerror=alert(1)>",
     }),
   );
   expect(created.ok(), await created.text()).toBe(true);
@@ -68,6 +68,27 @@ test("the Library screen groups, searches, filters, details and deletes entries"
   await expect(details).not.toContainText("# E2E reusable text");
   await expect(details.getByRole("button", { name: "Edit" })).toBeVisible();
   await expect(details.getByRole("button", { name: "Copy text" })).toBeVisible();
+
+  // Tags are text, never elements, and a prompt's headings keep the reader's sizes.
+  await expect(details).toContainText("<img src=x onerror=alert(1)>");
+  await expect(details.locator("img")).toHaveCount(0);
+  const size = (name: string) =>
+    details
+      .getByRole("heading", { name, exact: true })
+      .evaluate((heading) => Number.parseFloat(getComputedStyle(heading).fontSize));
+  expect(await size("E2E reusable text")).toBeGreaterThan(await size("Part"));
+  expect(await size("Part")).toBeGreaterThan(await size("Detail"));
+
+  // A changed Library keeps the open entry's nodes, and with them its scroll and selection.
+  await details.getByRole("heading", { name: "Part" }).evaluate((heading) => heading.setAttribute("data-kept", ""));
+  const added = await page.request.post(
+    `${url()}/api/library`,
+    protobuf(LibraryItemSchema, { name: "e2e-later", kind: "prompt", link: "ask", text: "Later" }),
+  );
+  expect(added.ok(), await added.text()).toBe(true);
+  await expect(row("e2e-later")).toBeVisible();
+  await page.getByRole("button", { name: "Refresh the Library data." }).click();
+  await expect(details.locator("[data-kept]")).toBeVisible();
 
   // Another entry shows its own labelled facts.
   await row("E2E-Checkout").click();

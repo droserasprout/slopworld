@@ -18,7 +18,8 @@ const showSource = new Value(false);
 
 export function LibraryDetails(props: { row: LibraryRow; onBack: () => void }) {
   const app = useApp();
-  const details = createMemo(() => rowDetails(props.row.target));
+  const presets = useValue(app.services.launchCatalog.presets.value);
+  const details = createMemo(() => rowDetails(props.row.target, presets() ?? undefined));
   return (
     <div class="library-details" aria-label={`Details: ${props.row.label}`} role="region">
       <button type="button" class="code-back library-back" onClick={() => props.onBack()}>
@@ -71,7 +72,7 @@ function FactRow(props: { fact: Fact }) {
   return (
     <>
       <dt>{props.fact.label}</dt>
-      <dd class={{ danger: !!props.fact.danger }}>
+      <dd data-tone={props.fact.tone}>
         <For each={props.fact.values}>
           {(value) => (
             <Show when={props.fact.code} fallback={<span>{value}</span>}>

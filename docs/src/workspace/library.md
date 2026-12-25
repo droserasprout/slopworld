@@ -6,7 +6,7 @@ right-click it to run it. Running a prompt or a command from the Library is call
 errand.
 
 Click an entry to read it. A prompt is shown formatted, with its tags and line breaks kept;
-**Source** shows the text exactly as an agent gets it. **Copy text** copies the whole text.
+**Source** shows the text exactly as it is saved. **Copy text** copies the whole text.
 
 <a id="library-management"></a>
 

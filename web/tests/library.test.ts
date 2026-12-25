@@ -7,6 +7,7 @@ import {
   LibraryItemSchema,
   ProjectSchema,
   SandboxPresetSchema,
+  SandboxSwitchSchema,
   WorktreeSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { FilterSelection } from "../src/sidebar/filterSelection";
@@ -165,10 +166,73 @@ describe("library details", () => {
       "Access denied": ["gpu"],
       Network: ["Private network"],
       Limits: ["Memory (MiB): 512"],
+      Permissions: ["Default"],
       Workers: ["Any template"],
     });
     const bare = rowDetails({ kind: "template", template: create(AgentTemplateSchema, { name: "bare" }) });
-    expect(bare.facts).toEqual([{ label: "Command", values: ["Daemon default"] }]);
+    expect(bare.facts).toEqual([
+      { label: "Command", values: ["Daemon default"] },
+      { label: "Permissions", values: ["Default"] },
+    ]);
+  });
+
+  it("names every permission a template changes, its DNS servers and its workers' reach", () => {
+    const template = create(AgentTemplateSchema, {
+      name: "lead",
+      defaults: {
+        allow: { forges: true },
+        dns: { mode: "servers", servers: ["9.9.9.9"] },
+        // The daemon sends every scope, defaults included.
+        permissions: {
+          followup: "own_workers",
+          cancel: "deny",
+          terminal: "project_agents",
+          lifecycle: "deny",
+          delete: "own_workers",
+          boardAccess: "admin",
+          ownProjectBoard: true,
+          visibleBoards: ["a", "b"],
+          worktrees: true,
+          land: true,
+          flows: "project",
+        },
+        workers: { enabled: true, allTemplates: false, templates: ["review"], recursive: true },
+      },
+    });
+    const switches = [create(SandboxSwitchSchema, { id: "forges", label: "GitHub and GitLab" })];
+    const details = rowDetails({ kind: "template", template }, { presets: [], switches });
+    expect(fact(details, "Permissions")).toEqual([
+      "Board access: Admin",
+      "Sees 2 other boards",
+      "Cancel tasks: Deny",
+      "Type in terminals: Project agents",
+      "Delete agents: Own workers",
+      "Manage worktrees",
+      "Land worktrees (moves the base branch)",
+      "Flows: Allow",
+    ]);
+    expect(fact(details, "Access allowed")).toEqual(["GitHub and GitLab"]);
+    expect(fact(details, "DNS servers")).toEqual(["9.9.9.9"]);
+    expect(fact(details, "Workers")).toEqual(["review", "Workers can spawn workers"]);
+  });
+
+  it("warns about a sandbox preset by its level, and by what it requires", () => {
+    const docker = create(SandboxPresetSchema, {
+      name: "docker",
+      warningLevel: "host_control",
+      rw: ["/run/docker.sock"],
+    });
+    const warning = (preset: typeof docker) =>
+      rowDetails({ kind: "sandbox", preset }, { presets: [docker], switches: [] }).facts.find(
+        ({ label }) => label === "Warning",
+      );
+    expect(warning(docker)).toEqual({
+      label: "Warning",
+      values: ["Host control via docker: Access declared by this preset."],
+      tone: "host-control",
+    });
+    expect(warning(create(SandboxPresetSchema, { name: "dev", requires: ["docker"] }))?.tone).toBe("host-control");
+    expect(warning(create(SandboxPresetSchema, { name: "calm", escapes: "note" }))).toBeUndefined();
   });
 
   it("lists shared mounts without the project directory", () => {

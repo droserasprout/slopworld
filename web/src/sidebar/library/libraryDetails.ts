@@ -2,15 +2,20 @@
 //! holds, its button labels and its hover text. `LibraryDetails.tsx` draws them.
 
 import type {
+  AgentPermissions,
   AgentTemplate,
   CommandPreset,
   LibraryItem,
   Mount,
   Project,
   SandboxPreset,
+  SandboxSwitch,
+  WorkerPolicy,
 } from "../../protocol/gen/slopworld_pb";
+import { DEFAULT_BOARD_ACCESS, flowScopes, permissionFields, scopes } from "../../views/agents/permissionFields";
 import { limitFields, limitKeys } from "../../views/agents/sessionDraft";
 import { sandboxLists } from "../../views/settings/pages/sandboxLists";
+import { presetWarning } from "../../views/settings/presetWarnings";
 import { type LibraryRow, type LibraryTarget, runnable } from "./libraryModel";
 
 export interface Fact {
@@ -19,7 +24,13 @@ export interface Fact {
   readonly values: readonly string[];
   /** Paths, commands and variables. */
   readonly code?: boolean;
-  readonly danger?: boolean;
+  readonly tone?: "danger" | "warn" | "host-control";
+}
+
+/** The presets reply: what a row's names stand for. Empty until it loads. */
+interface DetailsCatalog {
+  readonly presets: readonly SandboxPreset[];
+  readonly switches: readonly SandboxSwitch[];
 }
 
 /** The text an entry holds, whole. */
@@ -44,7 +55,7 @@ export interface RowDetails {
 type Values = string | undefined | readonly string[];
 
 /** A fact, or nothing when it has no value. */
-function fact(label: string, values: Values, style: Pick<Fact, "code" | "danger"> = {}): Fact[] {
+function fact(label: string, values: Values, style: Pick<Fact, "code" | "tone"> = {}): Fact[] {
   const kept = (typeof values === "string" ? [values] : (values ?? [])).filter(Boolean);
   return kept.length ? [{ label, values: kept, ...style }] : [];
 }
@@ -101,11 +112,44 @@ function itemDetails(item: LibraryItem): RowDetails {
   };
 }
 
-function templateDetails(template: AgentTemplate): RowDetails {
+/** Permissions other than what an agent gets by default, under the editor's names. */
+function permissionLines(permissions: AgentPermissions | undefined): string[] {
+  if (!permissions) return [];
+  const label = (choices: readonly { value: string; label: string }[], value: string) =>
+    choices.find((choice) => choice.value === value)?.label ?? value;
+  const board = permissions.boardAccess || DEFAULT_BOARD_ACCESS;
+  const others = permissions.visibleBoards.length;
+  const flows = permissions.flows || "deny";
+  return [
+    ...(board === DEFAULT_BOARD_ACCESS ? [] : [`Board access: ${board[0]!.toUpperCase()}${board.slice(1)}`]),
+    ...(permissions.ownProjectBoard === false ? ["Does not see its project's board"] : []),
+    ...(others ? [`Sees ${others} other board${others === 1 ? "" : "s"}`] : []),
+    ...permissionFields.flatMap(({ key, label: name, fallback }) => {
+      const value = permissions[key] || fallback;
+      return value === fallback ? [] : [`${name}: ${label(scopes, value)}`];
+    }),
+    ...(permissions.worktrees ? ["Manage worktrees"] : []),
+    ...(permissions.land ? ["Land worktrees (moves the base branch)"] : []),
+    ...(flows === "deny" ? [] : [`Flows: ${label(flowScopes, flows)}`]),
+  ];
+}
+
+function workerLines(workers: WorkerPolicy | undefined): string[] {
+  if (!workers?.enabled) return [];
+  const templates = (workers.allTemplates ?? true) ? ["Any template"] : workers.templates;
+  return [
+    ...(templates.length ? templates : ["No template"]),
+    ...(workers.recursive ? ["Workers can spawn workers"] : []),
+  ];
+}
+
+function templateDetails(template: AgentTemplate, catalog: DetailsCatalog): RowDetails {
   const defaults = template.defaults;
-  const { workers, limits } = defaults ?? {};
+  const { dns, limits } = defaults ?? {};
+  const permissions = permissionLines(defaults?.permissions);
   const allow = Object.entries(defaults?.allow ?? {});
-  const switched = (on: boolean) => allow.flatMap(([id, value]) => (value === on ? [id] : []));
+  const switchLabel = (id: string) => catalog.switches.find((each) => each.id === id)?.label ?? id;
+  const switched = (on: boolean) => allow.flatMap(([id, value]) => (value === on ? [switchLabel(id)] : []));
   return {
     title: template.name,
     kind: "Agent template",
@@ -120,6 +164,7 @@ function templateDetails(template: AgentTemplate): RowDetails {
       ...fact("Access allowed", switched(true)),
       ...fact("Access denied", switched(false)),
       ...fact("Network", NETWORKS[defaults?.network ?? ""] ?? defaults?.network),
+      ...fact("DNS servers", dns?.mode === "servers" ? dns.servers : undefined),
       ...fact(
         "Limits",
         limitKeys.flatMap((key) => (limits?.[key] === undefined ? [] : [`${limitFields[key]}: ${limits[key]}`])),
@@ -129,7 +174,8 @@ function templateDetails(template: AgentTemplate): RowDetails {
         defaults?.autoResume ? "Resumes the last conversation" : "",
         defaults?.persistentTmp ? "Keeps /tmp" : "",
       ]),
-      ...fact("Workers", workers?.enabled ? (workers.allTemplates ? "Any template" : workers.templates) : undefined),
+      ...fact("Permissions", permissions.length ? permissions : "Default"),
+      ...fact("Workers", workerLines(defaults?.workers)),
     ],
     primary: "Create agent",
     secondary: "Edit",
@@ -184,7 +230,7 @@ function worktreeDetails({ project, tree }: Extract<LibraryTarget, { kind: "work
     title: tree.id === "main" ? "main" : tree.name || tree.id,
     kind: "Worktree",
     facts: [
-      ...fact("Error", tree.error, { danger: true }),
+      ...fact("Error", tree.error, { tone: "danger" }),
       ...fact("Project", project),
       ...fact("Phase", tree.phase || "unknown"),
       ...code("Branch", tree.branch || "detached"),
@@ -199,13 +245,15 @@ function worktreeDetails({ project, tree }: Extract<LibraryTarget, { kind: "work
   };
 }
 
-function sandboxDetails(preset: SandboxPreset): RowDetails {
+function sandboxDetails(preset: SandboxPreset, catalog: DetailsCatalog): RowDetails {
+  // With what the presets it requires bring along, as Settings warns about it.
+  const warning = presetWarning(preset, catalog.presets);
   return {
     title: preset.name ?? "",
     kind: `Sandbox preset · ${sourceName(preset.source)}`,
     description: preset.description,
     facts: [
-      ...fact("Warning", preset.escapes, { danger: true }),
+      ...fact("Warning", warning.details.split("\n"), { tone: warning.tone }),
       ...fact("Exposes", [
         preset.tmux ? "SlopWorld tmux socket" : "",
         preset.daemonConfig ? "SlopWorld daemon config (read-only)" : "",
@@ -243,18 +291,20 @@ function appDetails(preset: CommandPreset): RowDetails {
   };
 }
 
-export function rowDetails(target: LibraryTarget): RowDetails {
+const NO_CATALOG: DetailsCatalog = { presets: [], switches: [] };
+
+export function rowDetails(target: LibraryTarget, catalog = NO_CATALOG): RowDetails {
   switch (target.kind) {
     case "item":
       return itemDetails(target.item);
     case "template":
-      return templateDetails(target.template);
+      return templateDetails(target.template, catalog);
     case "project":
       return projectDetails(target.project);
     case "worktree":
       return worktreeDetails(target);
     case "sandbox":
-      return sandboxDetails(target.preset);
+      return sandboxDetails(target.preset, catalog);
     case "app":
       return appDetails(target.preset);
   }

@@ -5,24 +5,7 @@ import type { SessionDraft } from "../../app/services/sessions";
 import type { AgentTemplate, ProjectBoard } from "../../protocol/gen/slopworld_pb";
 import { Checkbox, Field, Status } from "../../ui/kit/Fields";
 import { MultiSelect, Selector } from "../../ui/kit/Selector";
-
-const scopes = [
-  { value: "deny", label: "Deny" },
-  { value: "own_workers", label: "Own workers" },
-  { value: "project_agents", label: "Project agents" },
-];
-const flowScopes = [
-  { value: "deny", label: "Deny" },
-  { value: "project", label: "Allow" },
-];
-
-const permissionFields = [
-  { key: "followup", label: "Send follow-ups", fallback: "own_workers" },
-  { key: "cancel", label: "Cancel tasks", fallback: "own_workers" },
-  { key: "terminal", label: "Type in terminals", fallback: "deny" },
-  { key: "lifecycle", label: "Start, stop or restart agents", fallback: "deny" },
-  { key: "delete", label: "Delete agents", fallback: "deny" },
-] as const;
+import { DEFAULT_BOARD_ACCESS, flowScopes, permissionFields, scopes } from "./permissionFields";
 
 export function AgentPermissionsForm(props: {
   draft: SessionDraft;
@@ -73,7 +56,7 @@ export function AgentPermissionsForm(props: {
     <>
       <Field label="Board access">
         <Selector
-          value={() => permissions()?.boardAccess || "write"}
+          value={() => permissions()?.boardAccess || DEFAULT_BOARD_ACCESS}
           onChange={(boardAccess) => setPermissions({ boardAccess })}
           options={["Off", "Read", "Write", "Admin"].map((label) => ({ value: label.toLowerCase(), label }))}
         />

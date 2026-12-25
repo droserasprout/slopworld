@@ -75,13 +75,14 @@
   flex: 1 1 240px;
   min-width: 0;
 }
-.library-details h2,
-.library-details h3,
+/* The pane's own headings only: a prompt's headings are the Markdown reader's. */
+.library-details-title h2,
 .library-details-title p,
+.library-content > header h3,
 .library-description {
   margin: 0;
 }
-.library-details h2 {
+.library-details-title h2 {
   font-size: 20px;
   overflow-wrap: anywhere;
 }
@@ -113,8 +114,9 @@
   user-select: text;
   -webkit-user-select: text;
 }
-.library-facts dd.danger {
-  color: var(--danger);
+/* A check's command can span lines. */
+.library-facts dd > * {
+  white-space: pre-wrap;
 }
 .library-facts code {
   font-family: var(--font-mono);
@@ -134,7 +136,7 @@
   background: var(--surface-1);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
-.library-content h3 {
+.library-content > header h3 {
   flex: 1;
   font-size: var(--text-sm);
   font-weight: 600;
