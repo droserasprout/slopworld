@@ -612,8 +612,10 @@ async fn host_metadata_batch_survives_a_pane_in_a_folder_that_is_not_utf8() {
 
     let rows = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
-            let rows = tmux.current_host_metadata_all().await.unwrap();
-            if rows.get("latin").and_then(|row| row.command.as_deref()) == Some("sleep")
+            // tmux reads a value once for its length and again for itself: a row does not
+            // parse while its shell moves or executes, and the next look does.
+            if let Ok(rows) = tmux.current_host_metadata_all().await
+                && rows.get("latin").and_then(|row| row.command.as_deref()) == Some("sleep")
                 && rows.get("good").and_then(|row| row.command.as_deref()) == Some("sleep")
             {
                 break rows;
