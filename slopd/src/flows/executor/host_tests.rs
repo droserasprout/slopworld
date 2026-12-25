@@ -110,9 +110,7 @@ async fn a_script_cannot_choose_which_program_runs_or_what_it_loads() {
     // (agent-writable) and the project checkout, the command's working directory.
     for dir in [&fixture.tree, &fixture.root] {
         let fake = dir.join("echo");
-        std::fs::write(&fake, "#!/bin/sh\nprintf escaped\n").unwrap();
-        std::fs::set_permissions(&fake, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        crate::test_support::write_executable(&fake, "#!/bin/sh\nprintf escaped\n", 0o755);
     }
     let tree = fixture.tree.to_string_lossy().into_owned();
     for name in [
@@ -186,7 +184,7 @@ async fn a_timeout_kills_the_commands_whole_process_group() {
         .parse()
         .unwrap();
     // The grandchild was in the group: it is gone (or a zombie awaiting its reaper).
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         let status = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
         let alive = status

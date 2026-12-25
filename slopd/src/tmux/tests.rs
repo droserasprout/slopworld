@@ -72,7 +72,7 @@ async fn emoji_modifier_widths_match_two_cell_sequences() {
     ])
     .await
     .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let cursor = tmux
                 .run(&["display-message", "-p", "-t", "handshake:", "#{cursor_x}"])
@@ -185,7 +185,7 @@ for index, mode in enumerate((b'\x1b[?2004h', b'\x1b[?2004l')):
         wait_for_pane_title(&tmux, &format!("paste-ready-{index}")).await;
         tmux.paste_bytes("paste", &payload).await.unwrap();
         let result = fixture.dir.join(index.to_string());
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             while !result.exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
@@ -228,7 +228,7 @@ async fn pasted_text_cannot_leave_paste_mode_in_a_shell() {
         .await
         .unwrap();
     let screen_shows = async |text: &str| {
-        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
             loop {
                 let args = ["capture-pane", "-p", "-t", "shell:.0"];
                 if tmux.run(&args).await.unwrap().contains(text) {
@@ -259,7 +259,7 @@ async fn pasted_text_cannot_leave_paste_mode_in_a_shell() {
 }
 
 async fn wait_for_pane_title(tmux: &super::Tmux, expected: &str) {
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let title = tmux
                 .run(&["display-message", "-p", "-t", "paste:.0", "#{pane_title}"])
@@ -448,7 +448,7 @@ async fn host_metadata_batch_matches_target_panes_across_windows() {
 
     // Creating a pane acknowledges the fork, not the child's exec. Comparing
     // snapshots before all children exec can observe "tmux" and then "sleep".
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let commands = tmux
                 .run(&["list-panes", "-a", "-F", "#{pane_current_command}"])
@@ -610,7 +610,7 @@ async fn host_metadata_batch_survives_a_pane_in_a_folder_that_is_not_utf8() {
     .await
     .unwrap();
 
-    let rows = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let rows = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let rows = tmux.current_host_metadata_all().await.unwrap();
             if rows.get("latin").and_then(|row| row.command.as_deref()) == Some("sleep")
@@ -644,7 +644,7 @@ async fn pane_death_detaches_capture_but_retains_status_and_final_output() {
         data
     });
     // Wait for attachment before replacing the placeholder, including its -k path.
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             if !tmux
                 .run(&["list-clients", "-t", name])
@@ -671,7 +671,7 @@ async fn pane_death_detaches_capture_but_retains_status_and_final_output() {
     )
     .await
     .unwrap();
-    let status = tokio::time::timeout(std::time::Duration::from_secs(5), client.wait())
+    let status = tokio::time::timeout(std::time::Duration::from_secs(20), client.wait())
         .await
         .unwrap()
         .unwrap();
@@ -828,7 +828,7 @@ time.sleep(60)
         .unwrap();
         wait_for_input_file(&root.join("ready")).await;
         // File readiness alone does not prove tmux consumed the mode sequence.
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
             while tmux.capture("keys", 1).await.unwrap().bracketed_paste != bracketed {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
@@ -955,7 +955,7 @@ async fn read_control_until(
     marker: &str,
 ) -> Vec<String> {
     let mut seen = Vec::new();
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while let Some(line) = lines.next_line().await.unwrap() {
             if line == marker {
                 return;
@@ -970,7 +970,7 @@ async fn read_control_until(
 }
 
 async fn wait_for_input_file(path: &std::path::Path) {
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while !path.exists() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
@@ -1110,7 +1110,7 @@ async fn literal_input_starting_with_dashes_reaches_the_pane() {
         tmux.send_keys("literal", &["Enter".into()], false)
             .await
             .unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
             loop {
                 let screen = tmux
                     .run(&["capture-pane", "-p", "-t", "literal:.0"])
@@ -1273,7 +1273,7 @@ async fn host_metadata_keeps_non_ascii_paths_without_a_utf8_locale() {
 
 /// Read the pane's start directory and arguments once its command has written them.
 async fn read_launch_report(path: &std::path::Path) -> Vec<String> {
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             if let Ok(report) = std::fs::read_to_string(path)
                 && report.ends_with("end\n")

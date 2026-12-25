@@ -136,7 +136,7 @@ fn endpoint_add_registers_without_selecting_or_exposing_its_key() {
         for authenticated in [false, true] {
             let (mut stream, _) = listener.accept().unwrap();
             stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
+                .set_read_timeout(Some(Duration::from_secs(20)))
                 .unwrap();
             let mut request = Vec::new();
             while !request.ends_with(b"\r\n\r\n") {

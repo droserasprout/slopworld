@@ -36,11 +36,11 @@ pub(super) fn server_for(
     let handle = std::thread::spawn(move || {
         (0..requests)
             .map(|_| {
-                let mut stream = accept_request(&listener, Duration::from_secs(5)).unwrap();
+                let mut stream = accept_request(&listener, Duration::from_secs(20)).unwrap();
                 stream
-                    .set_write_timeout(Some(Duration::from_secs(5)))
+                    .set_write_timeout(Some(Duration::from_secs(20)))
                     .unwrap();
-                let (request, _) = read_request(&stream, Duration::from_secs(5)).unwrap();
+                let (request, _) = read_request(&stream, Duration::from_secs(20)).unwrap();
                 stream.write_all(response.as_bytes()).unwrap();
                 request
             })

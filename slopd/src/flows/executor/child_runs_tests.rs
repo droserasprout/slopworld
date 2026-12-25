@@ -30,7 +30,7 @@ flow(name="Child", on=start(), inputs={"wt": param.worktree()}, main=main)
 "#;
 
 async fn settle(engine: &DaemonEngine) {
-    for _ in 0..2000 {
+    for _ in 0..30_000 {
         if !engine.busy() {
             return;
         }

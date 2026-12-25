@@ -84,7 +84,7 @@ async fn connect_socket_offering(
         .headers_mut()
         .insert("sec-websocket-protocol", protocols.parse().unwrap());
     let (socket, response) = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(20),
         tokio_tungstenite::connect_async(request),
     )
     .await
@@ -129,7 +129,7 @@ async fn websocket_negotiates_deflate_and_its_snapshot_inflates_in_order() {
     let mut inflater = MessageInflater::new(32 * 1024 * 1024);
     let (mut wire_bytes, mut event_bytes) = (0, 0);
     loop {
-        let message = tokio::time::timeout(std::time::Duration::from_secs(2), socket.next())
+        let message = tokio::time::timeout(std::time::Duration::from_secs(20), socket.next())
             .await
             .expect("initial snapshot timed out")
             .unwrap()
@@ -164,7 +164,7 @@ where
         .send(Message::Ping(b"boundary".to_vec()))
         .await
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let message = socket.next().await.unwrap().unwrap();
             if matches!(message, Message::Pong(ref bytes) if bytes == b"boundary") {
@@ -234,20 +234,20 @@ async fn stalled_scoped_uploads_allow_revocation_and_recheck_authority_on_comple
         .body(Body::from_stream(stream))
         .unwrap();
     let upload = tokio::spawn(app.clone().oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(1), observed)
+    tokio::time::timeout(std::time::Duration::from_secs(20), observed)
         .await
         .expect("request body was not polled")
         .unwrap();
 
     tokio::time::timeout(
-        std::time::Duration::from_secs(1),
+        std::time::Duration::from_secs(20),
         manager.invalidate_session("grantor"),
     )
     .await
     .expect("stalled upload blocked credential revocation");
 
     release.send(()).unwrap();
-    let response = tokio::time::timeout(std::time::Duration::from_secs(1), upload)
+    let response = tokio::time::timeout(std::time::Duration::from_secs(20), upload)
         .await
         .expect("completed upload did not finish")
         .unwrap()
@@ -446,7 +446,7 @@ async fn revoking_a_grant_closes_an_existing_websocket_before_read_or_write() {
 
     let mut socket = connect_socket(address, &scoped).await;
 
-    let initial = tokio::time::timeout(std::time::Duration::from_secs(1), socket.next())
+    let initial = tokio::time::timeout(std::time::Duration::from_secs(20), socket.next())
         .await
         .expect("websocket initial snapshot timed out")
         .expect("websocket closed before its initial snapshot")
@@ -489,7 +489,7 @@ async fn revoking_a_grant_closes_an_existing_websocket_before_read_or_write() {
         sessions: manager.views().await,
     });
     tokio::time::timeout(
-        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(20),
         await_socket_close(&mut socket),
     )
     .await
@@ -542,7 +542,7 @@ async fn disappearing_identities_close_sockets_and_do_not_follow_reused_names() 
                 axum::serve(listener, app).await.unwrap();
             });
             let mut socket = connect_socket(address, &token).await;
-            let initial = tokio::time::timeout(std::time::Duration::from_secs(2), socket.next())
+            let initial = tokio::time::timeout(std::time::Duration::from_secs(20), socket.next())
                 .await
                 .expect("initial snapshot timed out")
                 .unwrap()
@@ -581,7 +581,7 @@ async fn disappearing_identities_close_sockets_and_do_not_follow_reused_names() 
             cfg.sessions.push(SessionCfg::named(subject));
             manager.replace_workspace_fixture(&cfg).await.unwrap();
             tokio::time::timeout(
-                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(20),
                 await_socket_close(&mut socket),
             )
             .await
@@ -634,7 +634,7 @@ async fn stalled_root_uploads_reject_rotated_credentials_before_mutation() {
             .body(Body::from_stream(stream))
             .unwrap();
         let upload = tokio::spawn(app.oneshot(request));
-        tokio::time::timeout(std::time::Duration::from_secs(3), observed)
+        tokio::time::timeout(std::time::Duration::from_secs(20), observed)
             .await
             .unwrap()
             .unwrap();
@@ -650,7 +650,7 @@ async fn stalled_root_uploads_reject_rotated_credentials_before_mutation() {
             .await
             .unwrap();
         release.send(()).unwrap();
-        let response = tokio::time::timeout(std::time::Duration::from_secs(3), upload)
+        let response = tokio::time::timeout(std::time::Duration::from_secs(20), upload)
             .await
             .unwrap()
             .unwrap()
@@ -690,7 +690,7 @@ async fn queued_root_mutation_rechecks_rotation_after_acquiring_boundary() {
     let (upload,) = manager
         .session_operation(async {
             let upload = tokio::spawn(app.oneshot(request));
-            tokio::time::timeout(std::time::Duration::from_secs(3), observed)
+            tokio::time::timeout(std::time::Duration::from_secs(20), observed)
                 .await
                 .unwrap()
                 .unwrap();
@@ -703,7 +703,7 @@ async fn queued_root_mutation_rechecks_rotation_after_acquiring_boundary() {
             (upload,)
         })
         .await;
-    let response = tokio::time::timeout(std::time::Duration::from_secs(3), upload)
+    let response = tokio::time::timeout(std::time::Duration::from_secs(20), upload)
         .await
         .unwrap()
         .unwrap()
@@ -998,7 +998,7 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         browsers.revoke(generation, &sessions.first().unwrap().id),
         crate::application::browser_sessions::Revocation::Revoked
     );
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while let Some(Ok(message)) = socket.next().await {
             if message.is_close() {
                 break;
@@ -1056,7 +1056,7 @@ async fn shutdown_gives_up_on_a_request_that_never_finishes() {
     );
 
     signal.send(()).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), server)
+    tokio::time::timeout(Duration::from_secs(20), server)
         .await
         .expect("shutdown waited for the stuck request")
         .unwrap()

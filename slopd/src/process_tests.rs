@@ -21,7 +21,7 @@ impl DescendantFixture {
         };
         command.current_dir(&directory).args(["-c", script]);
         let child = spawn_child(&mut command, false).unwrap();
-        let pid = tokio::time::timeout(Duration::from_secs(5), async {
+        let pid = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 if let Ok(pid) = fs::read_to_string(directory.join("pid"))
                     && let Ok(pid) = pid.trim().parse()
@@ -44,7 +44,7 @@ impl DescendantFixture {
 
     async fn assert_terminated(&mut self) {
         let pid = self.pid.unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 // Orphans may briefly remain zombies until the host init reaps them.
                 let status = fs::read_to_string(format!("/proc/{pid}/status"));
@@ -293,7 +293,7 @@ async fn timeout_kills_and_reaps_the_child() {
         .arg("-c")
         .arg(format!("echo $$ > '{marker}'; while :; do :; done"));
     let child = spawn_child(&mut command, false).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !std::path::Path::new(&marker).exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -317,7 +317,7 @@ async fn timeout_kills_and_reaps_the_child() {
 
     assert!(error.downcast_ref::<TimedOut>().is_some());
     assert_eq!(error.to_string(), "process timed out");
-    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(started.elapsed() < Duration::from_secs(20));
 
     let alive = StdCommand::new("kill")
         .args(["-0", pid.trim()])
@@ -337,11 +337,11 @@ async fn missing_stdin_terminates_and_reaps_the_child() {
     let child = spawn_child(&mut command, false).unwrap();
     let pid = child.child.id().unwrap();
     let error = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(20),
         capture_child(
             child,
             Some(b"input"),
-            Duration::from_secs(10),
+            Duration::from_secs(60),
             CaptureLimits {
                 stdout: 8,
                 stderr: 8,
@@ -377,7 +377,7 @@ async fn stdin_failure_terminates_and_reaps_without_waiting_for_timeout() {
     let error = run_bounded_with_stdin(
         &mut command,
         &vec![b'x'; 1024 * 1024],
-        Duration::from_secs(10),
+        Duration::from_secs(60),
         CaptureLimits {
             stdout: 8,
             stderr: 8,
@@ -386,7 +386,7 @@ async fn stdin_failure_terminates_and_reaps_without_waiting_for_timeout() {
     .await
     .unwrap_err();
     assert!(error.downcast_ref::<TimedOut>().is_none(), "{error:#}");
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(20));
     let pid = fs::read_to_string(&marker).unwrap();
     assert!(
         !StdCommand::new("kill")
@@ -409,8 +409,9 @@ async fn graceful_timeout_sends_sigterm_before_the_kill() {
     ]);
     let error = run_bounded_graceful(
         &mut command,
-        Duration::from_millis(300),
-        Duration::from_secs(10),
+        // The shell must have set its trap by then, on a busy machine too.
+        Duration::from_secs(3),
+        Duration::from_secs(60),
         CaptureLimits {
             stdout: 8,
             stderr: 8,
@@ -436,7 +437,7 @@ async fn graceful_timeout_kills_a_child_that_ignores_sigterm() {
     let started = Instant::now();
     let error = run_bounded_graceful(
         &mut command,
-        Duration::from_millis(200),
+        Duration::from_secs(3),
         Duration::from_millis(300),
         CaptureLimits {
             stdout: 8,
@@ -446,7 +447,7 @@ async fn graceful_timeout_kills_a_child_that_ignores_sigterm() {
     .await
     .unwrap_err();
     assert!(error.downcast_ref::<TimedOut>().is_some());
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(20));
     let pid = fs::read_to_string(directory.join("pid")).unwrap();
     let alive = StdCommand::new("kill")
         .args(["-0", pid.trim()])

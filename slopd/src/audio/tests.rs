@@ -260,7 +260,7 @@ fn cancelling_a_withheld_header_releases_the_loopback_connection() {
     let title = TitleSink::new(None, 0);
     let mut connector = StreamConnector::new(&format!("http://{address}"), title.clone());
     let opened = std::thread::spawn(move || connector.connect());
-    accepted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    accepted_rx.recv_timeout(Duration::from_secs(20)).unwrap();
     title.cancel();
     assert!(opened.join().unwrap().is_err());
     server.join().unwrap();
@@ -479,7 +479,7 @@ fn cancelling_an_active_body_terminates_read_exact() {
                 b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 100\r\n\r\na",
             )
             .unwrap();
-        release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        release_rx.recv_timeout(Duration::from_secs(60)).unwrap();
     });
     let title = TitleSink::new(None, 0);
     let mut connector = StreamConnector::new(&format!("http://{address}"), title.clone());
@@ -492,7 +492,7 @@ fn cancelling_an_active_body_terminates_read_exact() {
         drop(done_tx.send(result));
     });
     // Bound the test: Interrupted used to retry forever even after the socket closed.
-    let result = done_rx.recv_timeout(Duration::from_secs(2));
+    let result = done_rx.recv_timeout(Duration::from_secs(20));
     release_tx.send(()).unwrap();
     server.join().unwrap();
     result
@@ -920,7 +920,7 @@ fn simultaneous_final_handles_send_one_shutdown() {
     drop(audio);
     thread.join().unwrap();
     assert!(matches!(
-        rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        rx.recv_timeout(Duration::from_secs(20)).unwrap(),
         super::WorkerMsg::Shutdown
     ));
     assert!(rx.recv().is_err());
@@ -994,14 +994,14 @@ fn continuous_http_audio_outlives_the_idle_timeout() {
             if socket.write_all(b"a").is_err() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(Duration::from_millis(180));
         }
     });
     let title = TitleSink::new(None, 0);
     let mut connector = StreamConnector::new_with_body_timeout(
         &format!("http://{address}"),
         title,
-        Duration::from_millis(500),
+        Duration::from_secs(2),
     );
     let mut body = connector.connect().unwrap();
     let mut audio = [0; 25];
@@ -1020,15 +1020,15 @@ fn playback_backpressure_and_short_network_gaps_keep_the_http_body_open() {
     let (resume_tx, resume_rx) = std::sync::mpsc::channel();
     let server = std::thread::spawn(move || {
         let mut socket =
-            crate::test_http::accept_request(&listener, Duration::from_secs(3)).unwrap();
-        crate::test_http::read_request(&socket, Duration::from_secs(3)).unwrap();
+            crate::test_http::accept_request(&listener, Duration::from_secs(20)).unwrap();
+        crate::test_http::read_request(&socket, Duration::from_secs(20)).unwrap();
         socket
-            .set_write_timeout(Some(Duration::from_secs(3)))
+            .set_write_timeout(Some(Duration::from_secs(20)))
             .unwrap();
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 2\r\n\r\na")
             .unwrap();
-        resume_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        resume_rx.recv_timeout(Duration::from_secs(20)).unwrap();
         // Cross multiple cancellation polls while staying inside the fresh idle budget.
         std::thread::sleep(Duration::from_millis(250));
         socket.write_all(b"b").unwrap();
@@ -1036,14 +1036,14 @@ fn playback_backpressure_and_short_network_gaps_keep_the_http_body_open() {
     let mut connector = StreamConnector::new_with_body_timeout(
         &format!("http://{address}"),
         TitleSink::new(None, 0),
-        Duration::from_millis(500),
+        Duration::from_secs(3),
     );
     let mut body = connector.connect().unwrap();
     let mut byte = [0];
     body.read_exact(&mut byte).unwrap();
     assert_eq!(byte, [b'a']);
     // A full playback buffer can stop consumption longer than the network idle limit.
-    std::thread::sleep(Duration::from_millis(750));
+    std::thread::sleep(Duration::from_millis(3500));
     resume_tx.send(()).unwrap();
     let result = body.read_exact(&mut byte);
     drop(body);

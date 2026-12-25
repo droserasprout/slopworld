@@ -723,7 +723,7 @@ async fn a_cancelled_start_holds_the_store_until_its_admission_ends() {
     );
     release.send(()).expect("released");
     let _released = tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        std::time::Duration::from_secs(20),
         Arc::clone(&h.host.store).lock_owned(),
     )
     .await

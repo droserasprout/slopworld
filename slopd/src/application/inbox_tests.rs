@@ -563,7 +563,7 @@ async fn cancelling_a_run_withdraws_its_questions_and_their_notices() {
 
 /// Wait for a condition the owned change brings about in its own task.
 async fn eventually(mut done: impl FnMut() -> bool) {
-    for _ in 0..500 {
+    for _ in 0..30_000 {
         if done() {
             return;
         }

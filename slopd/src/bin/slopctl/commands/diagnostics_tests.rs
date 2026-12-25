@@ -93,14 +93,9 @@ fn status_requests_health_before_tasks_and_fails_only_when_the_daemon_does_not_a
 
 #[test]
 fn status_check_fails_against_a_closed_port() {
-    // Bind then drop: the port is closed, as when the daemon's listener is gone.
-    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    // Reserved, so never handed to another test's server as a freed port could be.
     let endpoint = Endpoint {
-        url: format!("http://127.0.0.1:{port}"),
+        url: "http://127.0.0.1:1".to_owned(),
         token: "secret".into(),
         source: None,
     };

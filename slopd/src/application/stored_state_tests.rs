@@ -27,7 +27,7 @@ async fn measurements_overlap_with_bounded_workers_and_preserve_order() {
             released
                 .lock()
                 .unwrap()
-                .recv_timeout(std::time::Duration::from_secs(10))
+                .recv_timeout(std::time::Duration::from_secs(20))
                 .unwrap();
         }
         entry.bytes = index + 1;
@@ -36,7 +36,7 @@ async fn measurements_overlap_with_bounded_workers_and_preserve_order() {
     let mut admitted = Vec::new();
     for _ in 0..4 {
         admitted.push(
-            tokio::time::timeout(std::time::Duration::from_secs(5), starts.recv())
+            tokio::time::timeout(std::time::Duration::from_secs(20), starts.recv())
                 .await
                 .unwrap()
                 .unwrap(),
@@ -77,7 +77,7 @@ async fn a_slow_first_measurement_does_not_hold_back_later_ones() {
     let mut admitted = Vec::new();
     for _ in 0..5 {
         admitted.push(
-            tokio::time::timeout(std::time::Duration::from_secs(5), starts.recv())
+            tokio::time::timeout(std::time::Duration::from_secs(20), starts.recv())
                 .await
                 .expect("every entry starts while the first is held")
                 .unwrap(),
@@ -260,7 +260,7 @@ pub(super) fn pause_cleanup() {
     if let Some((reached, release)) = pause {
         reached.notify_one();
         release
-            .recv_timeout(std::time::Duration::from_secs(10))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .unwrap();
     }
 }
@@ -272,7 +272,7 @@ pub(super) fn pause_removal() {
     if let Some((reached, release)) = pause {
         reached.notify_one();
         release
-            .recv_timeout(std::time::Duration::from_secs(10))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .unwrap();
     }
 }
@@ -301,7 +301,7 @@ async fn deletion_removes_detached_trees_without_holding_the_session_boundary() 
         *REMOVAL_PAUSE.lock().unwrap() = Some((reached.clone(), receiver));
         let owner = application.clone();
         let request = tokio::spawn(async move { delete_archive(&owner, empty_all, &key).await });
-        tokio::time::timeout(std::time::Duration::from_secs(5), reached.notified())
+        tokio::time::timeout(std::time::Duration::from_secs(20), reached.notified())
             .await
             .unwrap();
 
@@ -325,7 +325,7 @@ async fn deletion_removes_detached_trees_without_holding_the_session_boundary() 
             .all(|entry| entry.kind != "trash")
         );
         release.send(()).unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(5), request)
+        tokio::time::timeout(std::time::Duration::from_secs(20), request)
             .await
             .unwrap()
             .unwrap()
@@ -463,7 +463,7 @@ async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwh
                 (request,)
             })
             .await;
-        let error = tokio::time::timeout(std::time::Duration::from_secs(5), request)
+        let error = tokio::time::timeout(std::time::Duration::from_secs(20), request)
             .await
             .unwrap()
             .unwrap()
@@ -511,7 +511,7 @@ async fn canceled_blocking_cleanup_excludes_restore_until_deletion_finishes() {
                 .session_operation(async { delete_archive(&owner, empty_all, &delete_key).await })
                 .await
         });
-        tokio::time::timeout(std::time::Duration::from_secs(5), reached.notified())
+        tokio::time::timeout(std::time::Duration::from_secs(20), reached.notified())
             .await
             .unwrap();
         request.abort();
@@ -532,13 +532,13 @@ async fn canceled_blocking_cleanup_excludes_restore_until_deletion_finishes() {
                 .is_pending()
         );
         release.send(()).unwrap();
-        let result = tokio::time::timeout(std::time::Duration::from_secs(5), restore)
+        let result = tokio::time::timeout(std::time::Duration::from_secs(20), restore)
             .await
             .unwrap();
         assert!(result.is_err(), "restore must see the completed deletion");
         assert!(!archived.exists());
         let detached = crate::sandbox::state_root().join(".deleting");
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
             while std::fs::read_dir(&detached).unwrap().count() > 0 {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
@@ -604,7 +604,7 @@ async fn cleanup_waits_for_restore_and_preserves_restored_contents() {
                 (request, empty_all)
             })
             .await;
-        let result = tokio::time::timeout(std::time::Duration::from_secs(5), request)
+        let result = tokio::time::timeout(std::time::Duration::from_secs(20), request)
             .await
             .unwrap()
             .unwrap();

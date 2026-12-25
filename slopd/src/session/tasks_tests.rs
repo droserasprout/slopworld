@@ -197,7 +197,7 @@ async fn disconnected_task_io_retains_authorization_guard_through_publication() 
                 .await
         }
     });
-    let task = tokio::time::timeout(std::time::Duration::from_secs(5), reached)
+    let task = tokio::time::timeout(std::time::Duration::from_secs(20), reached)
         .await
         .unwrap()
         .unwrap();
@@ -210,7 +210,7 @@ async fn disconnected_task_io_retains_authorization_guard_through_publication() 
     );
     release.send(()).unwrap();
     let _boundary = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         manager.session_boundary.write(),
     )
     .await

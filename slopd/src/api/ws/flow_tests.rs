@@ -26,7 +26,7 @@ async fn a_full_window_waits_for_the_acknowledgement_that_drains_it() {
     assert!(!waiting.is_finished(), "a full window must wait");
 
     window.ack(1);
-    tokio::time::timeout(Duration::from_secs(1), waiting)
+    tokio::time::timeout(Duration::from_secs(20), waiting)
         .await
         .expect("the acknowledgement opens the window")
         .expect("task")

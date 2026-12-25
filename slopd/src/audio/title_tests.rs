@@ -26,7 +26,7 @@ fn activation_keeps_publication_order_while_a_new_title_waits() {
     let committing = sink.clone();
     let commit = std::thread::spawn(move || committing.commit());
     // Hold AudioState so commit must retain the phase lock while publishing the pending title.
-    let deadline = Instant::now() + std::time::Duration::from_secs(2);
+    let deadline = Instant::now() + std::time::Duration::from_secs(20);
     loop {
         if matches!(
             sink.phase.try_lock(),

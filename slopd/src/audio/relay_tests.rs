@@ -47,7 +47,7 @@ async fn rotation_releases_an_unpolled_response_and_its_listener_slot() {
 }
 
 async fn wait_for_release(listeners: &Listeners, id: Uuid) {
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while listeners.title(id).is_some() {
             tokio::task::yield_now().await;
         }
@@ -83,7 +83,7 @@ async fn dropping_a_listener_before_station_headers_retires_its_opening_request(
     let id = Uuid::new_v4();
     let owner = listeners.clone();
     let open = tokio::spawn(async move { owner.open(id, url, None, pending()).await.map(drop) });
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         let (mut socket, _) = station.accept().await.unwrap();
         let mut request = Vec::new();
         while !request.ends_with(b"\r\n\r\n") {

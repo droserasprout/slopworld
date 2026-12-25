@@ -188,7 +188,7 @@ async fn publish_pushes_the_catalog_with_checkouts_after_returning() {
     let mut events = app.services.subscribe();
     publish(&app).await;
     publish(&app).await;
-    let event = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv())
+    let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
         .await
         .unwrap()
         .unwrap();

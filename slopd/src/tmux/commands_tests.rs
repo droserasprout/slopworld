@@ -39,7 +39,7 @@ fn output(delivery: Delivery) -> String {
 }
 
 async fn pane_text(tmux: &Tmux, expected: &str) {
-    let found = tokio::time::timeout(Duration::from_secs(5), async {
+    let found = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let text = tmux
                 .run(&["capture-pane", "-p", "-t", "=input:.0"])
@@ -187,7 +187,7 @@ async fn input_reaches_a_restarted_server() {
     pane_text(&tmux, "a").await;
     tmux.run(&["kill-server"]).await.unwrap();
     // The old server may still hold its socket for a moment after kill-server.
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !try_start_server(&socket.path).status.success() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

@@ -15,7 +15,7 @@ async fn cancelled_request_retains_supplied_lease_until_publication() {
         wait.recv().unwrap();
         tasks.create("host".into(), "agent".into(), "survives disconnect".into())
     }));
-    tokio::time::timeout(std::time::Duration::from_secs(5), reached)
+    tokio::time::timeout(std::time::Duration::from_secs(20), reached)
         .await
         .unwrap()
         .unwrap();
@@ -23,7 +23,7 @@ async fn cancelled_request_retains_supplied_lease_until_publication() {
     assert!(request.await.unwrap_err().is_cancelled());
     boundary.try_write().unwrap_err();
     release.send(()).unwrap();
-    let _guard = tokio::time::timeout(std::time::Duration::from_secs(5), boundary.write())
+    let _guard = tokio::time::timeout(std::time::Duration::from_secs(20), boundary.write())
         .await
         .unwrap();
     let accepted = store.access(()).all_tasks_async().await.unwrap();
@@ -65,7 +65,7 @@ async fn reads_answer_while_a_write_is_inside_its_disk_sync() {
     );
     tokio::task::spawn_blocking(move || {
         entered
-            .recv_timeout(std::time::Duration::from_secs(5))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the write reached its disk sync")
     })
     .await
@@ -94,7 +94,7 @@ async fn reads_answer_while_a_write_is_inside_its_disk_sync() {
         drop(answered.send(reads));
     });
     let reads = tokio::task::spawn_blocking(move || {
-        answers.recv_timeout(std::time::Duration::from_secs(5))
+        answers.recv_timeout(std::time::Duration::from_secs(20))
     })
     .await
     .unwrap();
@@ -150,7 +150,7 @@ async fn bulk_reads_leave_the_runtime_free() {
         held.send(()).unwrap();
         // Ok: released by the test; Err(Timeout): the runtime was blocked.
         released
-            .recv_timeout(std::time::Duration::from_secs(5))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .is_ok()
     });
     holding.recv().unwrap();

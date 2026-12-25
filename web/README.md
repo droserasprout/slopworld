@@ -131,6 +131,10 @@ instead. Time anything against that: Solid's development build instruments every
 computation, and a 2,000-row Git tree takes about 4.6 s to draw there against 0.4 s
 in production.
 
+Set `SLOPWORLD_E2E_STRESS=1` to look for races in the specs: every API request waits up
+to a second, before or after the daemon handles it, and the page gets a quarter of the
+CPU. A spec must pass this way too. Wait for the state a step needs, never for a time.
+
 For a compatible system Chromium, set
 `SLOPWORLD_E2E_CHROMIUM=/usr/bin/chromium` when running the suite. Otherwise,
 `just client-e2e-browser` downloads Playwright's pinned headless Chromium to

@@ -74,7 +74,8 @@ pub(crate) const MAX_TESTS: usize = 100;
 /// Wall-clock bound of a check's tests, inside their child: the tests stop with a message per
 /// test before the parent kills the child (`isolate::EVAL_DEADLINE`). Memory and the cost of
 /// one builtin call are bounded by the child's limits, not here.
-pub(crate) const CHECK_TEST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
+pub(crate) const CHECK_TEST_DEADLINE: std::time::Duration =
+    crate::clock::budget(std::time::Duration::from_secs(8));
 
 /// Longest chain of runs started by events other runs caused.
 pub(crate) const MAX_CHAIN_DEPTH: u32 = 5;

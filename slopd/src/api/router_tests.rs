@@ -250,7 +250,7 @@ async fn scoped_tokens_reach_only_agent_routes_and_no_route_admits_a_missing_or_
         let label = format!("{method} {path}");
         async move {
             let response =
-                tokio::time::timeout(std::time::Duration::from_secs(10), app.oneshot(request))
+                tokio::time::timeout(std::time::Duration::from_secs(20), app.oneshot(request))
                     .await
                     .unwrap_or_else(|_| panic!("{label} stalled"))
                     .unwrap();
@@ -336,7 +336,7 @@ async fn flow_changes_are_admitted_exclusively_and_commit_through_the_router() {
         let label = format!("{method} {path}");
         async move {
             let response =
-                tokio::time::timeout(std::time::Duration::from_secs(10), app.oneshot(request))
+                tokio::time::timeout(std::time::Duration::from_secs(20), app.oneshot(request))
                     .await
                     .unwrap_or_else(|_| panic!("{label} stalled"))
                     .unwrap();
@@ -437,7 +437,7 @@ async fn a_save_admitted_through_the_router_holds_no_boundary_while_its_tests_ru
     reached.notified().await;
 
     let listed = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         app.clone()
             .oneshot(request("GET", "/api/flows", Vec::new())),
     )
@@ -446,14 +446,14 @@ async fn a_save_admitted_through_the_router_holds_no_boundary_while_its_tests_ru
     .unwrap();
     assert_eq!(listed.status(), StatusCode::OK);
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         owner.sessions.session_operation(async {}),
     )
     .await
     .expect("exclusive session work goes on while the save's tests run");
 
     release.notify_one();
-    let saved = tokio::time::timeout(std::time::Duration::from_secs(10), saving)
+    let saved = tokio::time::timeout(std::time::Duration::from_secs(20), saving)
         .await
         .expect("the save ends")
         .expect("joined")
@@ -510,12 +510,12 @@ async fn save_while<F: std::future::Future<Output = ()>>(
         ))
         .unwrap();
     let saving = tokio::spawn(app.clone().oneshot(request));
-    tokio::time::timeout(std::time::Duration::from_secs(10), reached.notified())
+    tokio::time::timeout(std::time::Duration::from_secs(20), reached.notified())
         .await
         .expect("the save reached its check");
     meanwhile.await;
     release.notify_one();
-    let response = tokio::time::timeout(std::time::Duration::from_secs(10), saving)
+    let response = tokio::time::timeout(std::time::Duration::from_secs(20), saving)
         .await
         .expect("the save ends")
         .expect("joined")

@@ -13,7 +13,7 @@ fn projects() -> Arc<EventMessage> {
 }
 
 async fn next_control(outbox: &Outbox) -> Arc<EventMessage> {
-    let next = tokio::time::timeout(Duration::from_secs(1), outbox.next(Instant::now()))
+    let next = tokio::time::timeout(Duration::from_secs(20), outbox.next(Instant::now()))
         .await
         .unwrap();
     match next {

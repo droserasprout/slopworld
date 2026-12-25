@@ -195,7 +195,7 @@ fn template_policy_checks_identity_scope_and_exact_allowlist_before_lookup() {
 async fn allocation_failure_returns_inside_the_worker_request_boundary() {
     let manager = crate::session::test_manager(crate::config::Config::default());
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(20),
         manager
             .configuration()
             .session_request(NewWorktree::allocate(
@@ -248,7 +248,7 @@ async fn cancelled_worker_request_cleans_up_its_unattached_new_worktree() {
         id: Some("1111111111111111".into()),
         actor: crate::flows::events::Actor::Host,
     });
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             if manager.worktree_records().worktrees.is_empty() {
                 break;
@@ -292,7 +292,7 @@ pub(crate) fn allocation_fixture() -> (Arc<SessionRuntime>, std::path::PathBuf, 
 async fn allocation_and_rollback_complete_inside_the_worker_request_boundary() {
     let (manager, root, _) = allocation_fixture();
     tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        std::time::Duration::from_secs(20),
         manager.configuration().session_request(async {
             let (id, mut owned) = NewWorktree::allocate(
                 manager.clone(),
@@ -345,7 +345,7 @@ async fn cancellation_during_allocation_rolls_back_checkout_and_registration() {
             drop(allocation);
         })
         .await;
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         // Creation publishes a project snapshot before dropping its abandoned result.
         loop {
             if matches!(

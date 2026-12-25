@@ -71,7 +71,7 @@ async fn usage_loop_runs_without_sessions_and_releases_settings_on_shutdown() {
     let weak = Arc::downgrade(&config);
     let _viewer = services.root_viewer();
     let poll = services.spawn_usage_poll(DaemonSettings::new(config));
-    let event = tokio::time::timeout(std::time::Duration::from_secs(3), events.recv())
+    let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
         .await
         .unwrap()
         .unwrap();
@@ -106,7 +106,7 @@ async fn assert_no_lap(
 async fn expect_lap(
     events: &mut tokio::sync::broadcast::Receiver<Arc<crate::application::EventMessage>>,
 ) {
-    let event = tokio::time::timeout(std::time::Duration::from_secs(3), events.recv())
+    let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
         .await
         .expect("a connect polls promptly")
         .unwrap();

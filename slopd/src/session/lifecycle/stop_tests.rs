@@ -129,7 +129,7 @@ async fn stale_reader_exit_cannot_detach_a_replacement_and_current_exit_does_not
 
     finish_reader(plan.reader);
     release.send(()).unwrap();
-    tokio::time::timeout(Duration::from_secs(2), completion)
+    tokio::time::timeout(Duration::from_secs(20), completion)
         .await
         .unwrap()
         .unwrap();
@@ -199,7 +199,7 @@ async fn stopping_a_temporary_worker_revokes_authority_and_cleans_owned_state() 
     assert!(!private.exists());
     assert!(unrelated.exists());
     assert!(
-        tokio::time::timeout(Duration::from_secs(2), cancellation)
+        tokio::time::timeout(Duration::from_secs(20), cancellation)
             .await
             .unwrap()
             .is_err()
@@ -326,7 +326,7 @@ async fn cancelled_stop_keeps_cleanup_and_identity_boundary_until_completion() {
         let manager = manager.clone();
         tokio::spawn(async move { manager.stop("temporary").await })
     };
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while manager.live.read().await.contains_key("temporary") {
             tokio::task::yield_now().await;
         }
@@ -338,7 +338,7 @@ async fn cancelled_stop_keeps_cleanup_and_identity_boundary_until_completion() {
     assert!(manager.temp.read().await.contains_key("temporary-project"));
     drop(grants);
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         manager.session_operation(async {}),
     )
     .await

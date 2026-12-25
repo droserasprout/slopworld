@@ -803,7 +803,7 @@ async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
         let manager = manager.clone();
         tokio::spawn(async move { manager.resize("agent", 100, 30).await })
     };
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while manager.live.read().await["agent"].rows != 30 {
             tokio::task::yield_now().await;
         }

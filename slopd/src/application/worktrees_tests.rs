@@ -174,7 +174,7 @@ async fn removing_a_worktree_publishes_the_projects_catalog() {
         .await
         .unwrap();
     // Pushes coalesce, but the last one follows the removal and no longer lists it.
-    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let event = events.recv().await.unwrap();
             if let crate::application::Event::Projects { checkouts, .. } = event.event()

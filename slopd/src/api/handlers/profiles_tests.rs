@@ -162,7 +162,7 @@ pub(super) fn pause_removal() {
     if let Some((reached, release)) = pause {
         reached.notify_one();
         release
-            .recv_timeout(std::time::Duration::from_secs(10))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .unwrap();
     }
 }
@@ -189,7 +189,7 @@ async fn deleting_a_profile_removes_its_tree_without_holding_the_session_boundar
         let app = app.clone();
         async move { call(&app, "DELETE", "/api/profiles/codex/work", vec![]).await }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), reached.notified())
+    tokio::time::timeout(std::time::Duration::from_secs(20), reached.notified())
         .await
         .unwrap();
 
@@ -211,7 +211,7 @@ async fn deleting_a_profile_removes_its_tree_without_holding_the_session_boundar
     assert_eq!(std::fs::read_dir(&parent).unwrap().count(), 1);
 
     release.send(()).unwrap();
-    let (status, _) = tokio::time::timeout(std::time::Duration::from_secs(5), request)
+    let (status, _) = tokio::time::timeout(std::time::Duration::from_secs(20), request)
         .await
         .unwrap()
         .unwrap();

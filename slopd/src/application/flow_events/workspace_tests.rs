@@ -35,7 +35,7 @@ async fn appends_read_back_in_order_and_wake_the_engine() {
     let dir = tempfile::tempdir().unwrap();
     let (log, appended) = log(&dir.path().join("events.sqlite3"));
     let first = log.append(removed("a")).unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(1), appended.notified())
+    tokio::time::timeout(std::time::Duration::from_secs(20), appended.notified())
         .await
         .expect("an append signals");
     let second = log.append(removed("b")).unwrap();

@@ -133,7 +133,7 @@ fn switch_owned_returns_on_a_requires_cycle() {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || tx.send(switch_owned(&table)).unwrap());
     let owned = rx
-        .recv_timeout(std::time::Duration::from_secs(5))
+        .recv_timeout(std::time::Duration::from_secs(20))
         .expect("switch_owned did not return on a requires cycle");
     assert!(owned.contains("ssh") && owned.contains("hide-ssh"));
 }

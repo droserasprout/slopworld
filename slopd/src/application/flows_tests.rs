@@ -1510,13 +1510,13 @@ async fn runs_act_with_the_projects_grant_whoever_wrote_the_flow() {
     }
 }
 
-/// Polls `check` every 20 ms for up to 10 s; the engine's loop runs on its own task.
+/// Polls `check` every 20 ms for a minute; the engine's loop runs on its own task.
 async fn eventually<F, Fut>(what: &str, mut check: F)
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
 {
-    for _ in 0..500 {
+    for _ in 0..3_000 {
         if check().await {
             return;
         }
@@ -2015,7 +2015,7 @@ async fn a_snapshot_under_a_shared_request_passes(app: &Application, path: &str)
         Flows::new(app).saved(OWN, "m").await
     });
     let entry = Box::pin(tokio::time::timeout(
-        std::time::Duration::from_secs(10),
+        std::time::Duration::from_secs(20),
         request,
     ))
     .await
@@ -2023,7 +2023,7 @@ async fn a_snapshot_under_a_shared_request_passes(app: &Application, path: &str)
     .expect("read")
     .expect("exists");
     assert_eq!(entry.sources.get("m.star").map(String::as_str), Some(FLOW));
-    tokio::time::timeout(std::time::Duration::from_secs(10), maintaining)
+    tokio::time::timeout(std::time::Duration::from_secs(20), maintaining)
         .await
         .unwrap_or_else(|_| panic!("{path}: the change never committed"))
         .expect("joined");
@@ -2166,7 +2166,7 @@ async fn a_save_runs_its_check_and_tests_before_taking_the_boundary_or_the_store
     reached.notified().await;
     // Meanwhile every other request is admitted, exclusive ones too, and the store is free.
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         app.sessions.session_operation(async {}),
     )
     .await

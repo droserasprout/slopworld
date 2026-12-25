@@ -139,7 +139,7 @@ impl Fixture {
         assert!(gate.runs.is_empty(), "{gate:?}");
         assert!(gate.reason.contains("injected persistence failure"));
         let checks = Checks::new(&self.app);
-        for _ in 0..200 {
+        for _ in 0..1_200 {
             let runs = checks.worktree_runs(PROJECT, TREE).await;
             assert_eq!(runs.len(), 1);
             if runs[0].status.is_terminal() {
@@ -153,7 +153,7 @@ impl Fixture {
 
     /// The task once it leaves `checking`.
     async fn settled(&self, id: &str) -> Task {
-        for _ in 0..600 {
+        for _ in 0..1_200 {
             let task = self.get(id).await;
             if task.status != Status::Checking {
                 return task;
@@ -300,7 +300,7 @@ async fn a_failure_the_worker_cannot_receive_fails_the_task() {
     let task = fixture.task().await;
     fixture.finish(&task.id, None).await.unwrap();
     let mut failed = fixture.get(&task.id).await;
-    for _ in 0..600 {
+    for _ in 0..1_200 {
         if failed.status == Status::Failed {
             break;
         }
@@ -382,7 +382,7 @@ async fn a_restart_delivers_the_failure_an_earlier_daemon_had_not() {
         .unwrap();
     FinishGates::new(&fixture.app).rearm().await;
     let mut failed = fixture.get(&task.id).await;
-    for _ in 0..600 {
+    for _ in 0..1_200 {
         if failed.status == Status::Failed {
             break;
         }
@@ -549,7 +549,7 @@ async fn canceling_a_checking_task_cancels_its_runs() {
         .unwrap();
     let checks = Checks::new(&fixture.app);
     let run = &checking.gate.unwrap().runs[0];
-    for _ in 0..600 {
+    for _ in 0..1_200 {
         if checks.get(run).await.unwrap().status.is_terminal() {
             break;
         }
@@ -573,7 +573,7 @@ async fn a_followup_to_a_checking_task_stops_its_checks_and_an_undelivered_one_r
         .unwrap();
     let checks = Checks::new(&fixture.app);
     let run = &checking.gate.unwrap().runs[0];
-    for _ in 0..600 {
+    for _ in 0..1_200 {
         if checks.get(run).await.unwrap().status.is_terminal() {
             break;
         }

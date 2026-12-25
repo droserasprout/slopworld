@@ -573,7 +573,7 @@ async fn worker_start_failure_retains_only_durable_session_and_its_new_checkout(
                 .create_worker(worker_request(durable, new_worker_checkout()))
                 .await
         });
-        tokio::time::timeout(Duration::from_secs(10), reached.notified())
+        tokio::time::timeout(Duration::from_secs(20), reached.notified())
             .await
             .unwrap();
         let task = manager
@@ -587,7 +587,7 @@ async fn worker_start_failure_retains_only_durable_session_and_its_new_checkout(
         let checkout = manager.worktree_records().worktrees[0].clone();
         manager.tmux.kill(&task.to).await.unwrap();
         release.notify_one();
-        let error = tokio::time::timeout(Duration::from_secs(10), operation)
+        let error = tokio::time::timeout(Duration::from_secs(20), operation)
             .await
             .unwrap()
             .unwrap()
@@ -628,14 +628,14 @@ async fn cancelled_worker_start_finishes_commit_and_preserves_attached_checkout(
             .create_worker(worker_request(true, new_worker_checkout()))
             .await
     });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    tokio::time::timeout(Duration::from_secs(20), reached.notified())
         .await
         .unwrap();
     operation.abort();
     assert!(operation.await.unwrap_err().is_cancelled());
     manager.session_boundary.try_write().unwrap_err();
     release.notify_one();
-    tokio::time::timeout(Duration::from_secs(10), manager.session_operation(async {}))
+    tokio::time::timeout(Duration::from_secs(20), manager.session_operation(async {}))
         .await
         .unwrap();
     let task = manager
@@ -673,7 +673,7 @@ async fn worker_registration_failure_fails_task_and_rolls_back_new_checkout() {
             .create_worker(worker_request(true, new_worker_checkout()))
             .await
     });
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             if matches!(events.recv().await.unwrap().event(), Event::Projects { .. }) {
                 break;
@@ -692,7 +692,7 @@ async fn worker_registration_failure_fails_task_and_rolls_back_new_checkout() {
         .join("agents");
     let fault = crate::paths::fail_writes(&agents);
     drop(spawn_guard);
-    let error = tokio::time::timeout(Duration::from_secs(10), operation)
+    let error = tokio::time::timeout(Duration::from_secs(20), operation)
         .await
         .unwrap()
         .unwrap()
@@ -916,7 +916,7 @@ async fn paused_at(
     let release = Arc::new(tokio::sync::Notify::new());
     *slot.lock().unwrap() = Some((reached.clone(), release.clone()));
     start.await;
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    tokio::time::timeout(Duration::from_secs(20), reached.notified())
         .await
         .unwrap();
     release
@@ -951,7 +951,7 @@ async fn spawn_paused_in_git(
 }
 
 async fn joined<T>(handle: tokio::task::JoinHandle<T>) -> T {
-    tokio::time::timeout(Duration::from_secs(10), handle)
+    tokio::time::timeout(Duration::from_secs(20), handle)
         .await
         .unwrap()
         .unwrap()
@@ -969,7 +969,7 @@ async fn spawn_holds_no_session_boundary_while_git_allocates() {
     let (manager, root) = worker_runtime_fixture().await;
     let (operation, release) = spawn_paused_in_git(&manager, "slow").await;
     drop(manager.session_boundary.try_write().unwrap());
-    tokio::time::timeout(Duration::from_secs(10), manager.session_operation(async {}))
+    tokio::time::timeout(Duration::from_secs(20), manager.session_operation(async {}))
         .await
         .expect("an exclusive session operation must not wait for worker Git allocation");
     assert_eq!(manager.reserved_worker_names(), ["slow"]);
@@ -1067,7 +1067,7 @@ async fn cancelled_spawn_during_git_releases_the_name_and_removes_its_worktree()
     // Allocation is owned and finishes; its unclaimed checkout is then removed.
     release.notify_one();
     let checkout = new_checkout_path(&*manager.config().await);
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !manager.worktree_records().worktrees.is_empty() || checkout.exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1227,7 +1227,7 @@ async fn spawns_over_the_cap_wait_and_start_oldest_first_when_a_slot_frees() {
 async fn pane_shows(manager: &Arc<SessionRuntime>, name: &str, text: &str) {
     let squeezed = |text: &str| text.split_whitespace().collect::<String>();
     let mut shown = String::new();
-    for _ in 0..500 {
+    for _ in 0..3_000 {
         shown = squeezed(&manager.tmux.capture(name, 0).await.unwrap().lines.concat());
         if shown.contains(&squeezed(text)) {
             return;
@@ -1302,7 +1302,7 @@ async fn cancelled_queued_spawn_is_dropped_without_starting_or_holding_its_check
         task_status(&manager, &queued.task.id).await,
         crate::tasks::Status::Canceled
     );
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while Path::new(&checkout.path).exists() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

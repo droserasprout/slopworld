@@ -73,7 +73,7 @@ async fn removal_detaches_expired_trash_and_deletes_it_after_the_request() {
     assert!(!expired.exists());
     assert_eq!(crate::sandbox::detached_entry_count(), 1);
     drop(gate);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while crate::sandbox::detached_entry_count() > 0 {
         assert!(
             std::time::Instant::now() < deadline,
@@ -172,7 +172,7 @@ async fn assert_rename_input(manager: &Arc<SessionRuntime>, name: &str, marker: 
     manager
         .queue_input(name, Input::Bytes(format!("{marker}\n").into_bytes()))
         .await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             if manager.live.read().await.get(name).is_some_and(|live| {
                 live.screen

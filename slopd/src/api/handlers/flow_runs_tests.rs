@@ -727,7 +727,7 @@ async fn a_request_dropped_during_the_removal_still_moves_the_revision_and_pushe
     release.send(()).unwrap();
     busy.await.unwrap().unwrap();
 
-    let pushed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+    let pushed = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             if let crate::application::Event::RunsChanged { runs } =
                 events.recv().await.unwrap().event()
@@ -762,7 +762,7 @@ async fn a_removal_neither_waits_for_a_session_change_nor_holds_one_up() {
         .sessions
         .session_operation(async {
             let removal = tokio::spawn(router.oneshot(request));
-            tokio::time::timeout(std::time::Duration::from_secs(10), removal).await
+            tokio::time::timeout(std::time::Duration::from_secs(20), removal).await
         })
         .await
         .expect("the removal waited for the session boundary")

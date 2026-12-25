@@ -266,6 +266,12 @@ test("Library Run of an Ask item can start the errand in a temporary project", a
       .getByRole("button", { name: /^Library/ })
       .click();
     const entries = page.getByRole("tree", { name: "Library entries" });
+    // The menu names the temporary folder as the page knew it when the menu opened.
+    await page.waitForFunction(() =>
+      (
+        window as unknown as { slopApp: { services: { library: { temporaryRoot: { value: { get(): unknown } } } } } }
+      ).slopApp.services.library.temporaryRoot.value.get(),
+    );
     await entries.getByRole("treeitem", { name: "e2e-scratch", exact: true }).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Run", exact: true }).click();
     const where = page.getByRole("menuitem");

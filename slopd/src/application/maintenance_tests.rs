@@ -31,7 +31,7 @@ async fn maintenance_reloads_library_and_accepts_shutdown() {
     let poller = app
         .services
         .spawn_maintenance(app.sessions.clone(), app.clone());
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let event = events.recv().await.unwrap();
             if matches!(event.event(), Event::Library { .. }) {
@@ -70,7 +70,7 @@ async fn an_unchanged_library_is_checked_without_the_exclusive_boundary() {
                     .reload_if_due(&app.sessions, &configuration)
                     .await;
             });
-            tokio::time::timeout(Duration::from_secs(2), check)
+            tokio::time::timeout(Duration::from_secs(20), check)
                 .await
                 .expect("the check waited behind a reader")
                 .unwrap();

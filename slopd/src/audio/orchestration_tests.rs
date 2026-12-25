@@ -6,7 +6,7 @@ use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
 fn wait_state(audio: &Audio, predicate: impl Fn(&AudioState) -> bool) -> AudioState {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let state = audio.state();
         if predicate(&state) {

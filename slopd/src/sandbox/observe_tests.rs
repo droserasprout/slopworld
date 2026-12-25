@@ -401,7 +401,7 @@ async fn live_inspection_redacts_arguments_and_becomes_unavailable_after_exit() 
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
     while !ready.exists() {
         assert!(
             tokio::time::Instant::now() < deadline,

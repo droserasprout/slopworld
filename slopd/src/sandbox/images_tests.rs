@@ -125,7 +125,7 @@ async fn canceled_blocking_import_removes_its_staged_file_when_the_job_finishes(
     // must still drop the uncommitted result when that job eventually returns.
     drop(job);
     release.send(()).unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while fs::read_dir(&root).unwrap().count() != 0 {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }

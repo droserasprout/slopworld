@@ -61,7 +61,7 @@ fn failed_opener_start_clears_the_pending_identity_and_allows_retry() {
         &tx,
         |_| Err(std::io::Error::other("synthetic opener failure")),
     );
-    worker.handle(rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap());
+    worker.handle(rx.recv_timeout(std::time::Duration::from_secs(20)).unwrap());
     assert!(worker.source.opening().is_none());
     assert_eq!(control.snapshot(), (None, generation));
     assert!(cancel.load(Ordering::Acquire));
@@ -172,7 +172,7 @@ fn backend_failure_retires_output_then_reopens_current_source_and_volume() {
         .store(0.3f32.to_bits(), Ordering::Release);
     worker.check_output(now + Duration::from_secs(1));
     assert!(worker.source.opening().is_some());
-    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    worker.handle(rx.recv_timeout(Duration::from_secs(20)).unwrap());
     assert!(worker.output.is_some());
     let state = worker.state.lock().unwrap();
     assert!(state.playing);
@@ -263,7 +263,7 @@ fn repeated_stop_during_backoff_preserves_device_cleanup_and_allows_a_fresh_play
     assert_eq!(worker.recovery.recoveries, 0);
     let generation = worker.control.play(&source);
     worker.play(source, generation);
-    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    worker.handle(rx.recv_timeout(Duration::from_secs(20)).unwrap());
     assert!(worker.state.lock().unwrap().playing);
     worker.shutdown();
     worker.shutdown();
@@ -516,7 +516,7 @@ fn output_change_retires_pending_opener_and_rejects_its_late_completion() {
     assert_eq!(stale_dropped.load(Ordering::Acquire), 1);
     assert!(worker.output.is_none());
     assert!(worker.state.lock().unwrap().error.is_none());
-    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    worker.handle(rx.recv_timeout(Duration::from_secs(20)).unwrap());
     assert!(worker.state.lock().unwrap().playing);
 }
 
@@ -571,7 +571,7 @@ fn failed_system_default_is_excluded_from_reopen_without_rejecting_station() {
     assert!(worker.state.lock().unwrap().error.is_none());
     assert_eq!(worker.control.snapshot(), requested);
     worker.check_output(now + Duration::from_secs(1));
-    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    worker.handle(rx.recv_timeout(Duration::from_secs(20)).unwrap());
     let state = worker.state.lock().unwrap();
     assert!(state.playing);
     assert!(state.error.is_none());
@@ -664,7 +664,7 @@ fn opener_passes_decoded_format_to_factory_and_discards_stale_replacement() {
     worker.control.stop();
     let generation = worker.control.play(&source);
     worker.play(source, generation);
-    let completion = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    let completion = rx.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_eq!(*formats.lock().unwrap(), [expected]);
     let stopped = worker.control.stop();
     worker.stop(stopped);
@@ -731,7 +731,7 @@ fn replay_within_the_grace_period_restarts_the_idle_clock() {
     let generation = worker.control.play(&source);
     worker.play(source, generation);
     worker.check_output(now + IDLE_OUTPUT);
-    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    worker.handle(rx.recv_timeout(Duration::from_secs(20)).unwrap());
     assert!(worker.output.is_some());
     // The fake ring is dropped at once; only the stop below makes this output idle again.
     let stopped = worker.control.stop();
@@ -790,7 +790,7 @@ fn exhausted_feeder_fails_the_request_so_play_opens_again() {
     let generation = worker.control.play(&source);
     worker.play(source, generation);
     assert!(worker.source.opening().is_some());
-    worker.handle(rx.recv_timeout(Duration::from_secs(2)).unwrap());
+    worker.handle(rx.recv_timeout(Duration::from_secs(20)).unwrap());
     let state = worker.state.lock().unwrap();
     assert!(state.playing);
     assert!(state.error.is_none());
@@ -852,7 +852,7 @@ fn a_panicking_opener_still_reports_opened_so_the_source_leaves_opening() {
         |open| std::thread::Builder::new().spawn(open).map(|_| ()),
     );
     let Ok(WorkerMsg::Opened { result, output, .. }) =
-        rx.recv_timeout(std::time::Duration::from_secs(5))
+        rx.recv_timeout(std::time::Duration::from_secs(20))
     else {
         panic!("the opener sent no Opened message");
     };

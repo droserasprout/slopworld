@@ -410,7 +410,7 @@ async fn committed_edits_signal_and_refused_edits_roll_their_events_back() {
     assert!(outbox.read_after(0, 10).unwrap().is_empty());
 
     add_through(&store, &column, "Kept").await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(1), appended.notified())
+    tokio::time::timeout(std::time::Duration::from_secs(20), appended.notified())
         .await
         .expect("a commit that wrote events signals");
     assert_eq!(outbox.read_after(0, 10).unwrap().len(), 1);

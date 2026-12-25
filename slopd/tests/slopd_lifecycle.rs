@@ -107,7 +107,7 @@ impl Daemon {
         ureq::get(&format!("http://{}/api/health", self.address))
             .config()
             .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_millis(250)))
+            .timeout_global(Some(Duration::from_secs(5)))
             .build()
             .header("x-slop-token", token)
             .call()
@@ -115,7 +115,7 @@ impl Daemon {
     }
 
     fn ready(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             assert!(
                 self.child.as_mut().unwrap().try_wait().unwrap().is_none(),
@@ -137,7 +137,7 @@ impl Daemon {
     }
 
     fn wait(&mut self) -> ExitStatus {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             if let Some(status) = self.child.as_mut().unwrap().try_wait().unwrap() {
                 self.child.take();

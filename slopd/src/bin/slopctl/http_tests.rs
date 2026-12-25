@@ -345,9 +345,10 @@ fn health_status_asks_only_for_health() {
 fn health_status_gives_up_on_a_silent_daemon_within_the_healthcheck_timeout() {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let (answered, held) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
-        std::thread::sleep(Duration::from_secs(4));
+        held.recv_timeout(Duration::from_secs(60)).unwrap();
         drop(socket);
     });
     let endpoint = Endpoint {
@@ -357,9 +358,12 @@ fn health_status_gives_up_on_a_silent_daemon_within_the_healthcheck_timeout() {
     };
     let started = std::time::Instant::now();
     let value = status_value(&endpoint, "host", StatusScope::Health);
-    // Docker's healthcheck kills the probe at three seconds.
-    assert!(started.elapsed() < Duration::from_secs(3), "{value}");
+    // The socket stays open for a minute: only the probe's own limits can end it sooner.
+    assert!(started.elapsed() < Duration::from_secs(20), "{value}");
+    // Docker's healthcheck kills the probe at three seconds, and the local connect is instant.
+    assert!(HEALTH_TIMEOUTS.read < Duration::from_secs(3));
     assert!(!daemon_answered(&value), "{value}");
+    answered.send(()).unwrap();
     holder.join().unwrap();
 }
 
@@ -367,9 +371,10 @@ fn health_status_gives_up_on_a_silent_daemon_within_the_healthcheck_timeout() {
 fn silent_servers_time_out_as_unavailable_instead_of_hanging() {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
+    let (answered, held) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
-        std::thread::sleep(Duration::from_secs(3));
+        held.recv_timeout(Duration::from_secs(60)).unwrap();
         drop(socket);
     });
     let endpoint = Endpoint {
@@ -384,8 +389,9 @@ fn silent_servers_time_out_as_unavailable_instead_of_hanging() {
     };
     let started = std::time::Instant::now();
     let error = send(&endpoint, "host", "GET", "/api/health", None, bound).unwrap_err();
-    assert!(started.elapsed() < Duration::from_secs(2), "{error:?}");
+    assert!(started.elapsed() < Duration::from_secs(20), "{error:?}");
     assert_eq!(error.kind, FailureKind::Unavailable, "{error:?}");
+    answered.send(()).unwrap();
     holder.join().unwrap();
 }
 

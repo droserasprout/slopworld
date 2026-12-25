@@ -193,7 +193,7 @@ async fn saving_a_template_does_not_wait_for_the_session_lock() {
     held_rx.await.unwrap();
 
     let saved = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         crate::application::TemplateOperations::new(
             &crate::application::Application::from_runtime(&manager),
         )

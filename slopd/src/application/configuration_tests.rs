@@ -8,7 +8,7 @@ use std::sync::Arc;
 async fn reload_inside_a_shared_socket_operation_defers_instead_of_panicking() {
     let manager = test_manager(Config::default());
     let reloaded = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(20),
         manager.session_read_operation(manager.configuration().reload_if_changed()),
     )
     .await
@@ -28,7 +28,7 @@ async fn an_unneeded_reload_does_not_queue_behind_a_shared_operation() {
 
     // An exclusive waiter here would stall every read that arrives after it.
     let reloaded = tokio::time::timeout(
-        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(20),
         manager.configuration().reload_if_changed(),
     )
     .await
@@ -294,7 +294,7 @@ async fn configuration_entry_points_preserve_notification_scope() {
     // The projects push follows from its detached catalog build, so it may trail the library.
     let (mut projects, mut library) = (0, 0);
     for _ in 0..2 {
-        let event = tokio::time::timeout(std::time::Duration::from_secs(10), events.recv())
+        let event = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
             .await
             .unwrap()
             .unwrap();

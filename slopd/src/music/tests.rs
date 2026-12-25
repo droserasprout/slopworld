@@ -513,7 +513,7 @@ async fn paused_selection_survives_connections_and_queued_navigation_uses_latest
     assert_eq!(music.state().await, paused);
     music.select(&sessions, transport("play", None)).await;
     // The playlist's first entry plays under its #EXTINF title.
-    let resumed = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let resumed = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             let state = music.state().await;
             assert!(state.error.is_none(), "{state:?}");

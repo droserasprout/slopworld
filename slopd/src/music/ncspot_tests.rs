@@ -87,7 +87,7 @@ fn status_handles_paused_stopped_and_missing_track() {
 #[tokio::test]
 async fn missing_socket_is_a_bounded_error() {
     tokio::time::timeout(
-        std::time::Duration::from_secs(3),
+        std::time::Duration::from_secs(20),
         snapshot(Path::new("/nonexistent/slopworld-ncspot.sock"), None),
     )
     .await

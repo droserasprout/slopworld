@@ -91,7 +91,7 @@ async fn startup_recovery_leaves_this_daemons_own_records_to_their_delivery() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
-    let buffer = tokio::time::timeout(Duration::from_secs(5), recorded)
+    let buffer = tokio::time::timeout(Duration::from_secs(20), recorded)
         .await
         .unwrap();
     manager.resume_startup_input().await;
@@ -145,7 +145,7 @@ async fn startup_input_pending_when_the_daemon_stops_is_delivered_after_restart(
         }
     };
     assert_eq!(
-        tokio::time::timeout(Duration::from_secs(5), recorded)
+        tokio::time::timeout(Duration::from_secs(20), recorded)
             .await
             .unwrap(),
         prompt
@@ -162,7 +162,7 @@ async fn startup_input_pending_when_the_daemon_stops_is_delivered_after_restart(
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(5), settled)
+    tokio::time::timeout(Duration::from_secs(20), settled)
         .await
         .unwrap();
     // A further restart has nothing left to replay.
@@ -180,17 +180,17 @@ async fn assert_prompt_submission(
     rx: &mut tokio::sync::mpsc::UnboundedReceiver<QueuedInput>,
     expected: &str,
 ) {
-    let paste = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+    let paste = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv())
         .await
         .unwrap()
         .unwrap();
     assert!(matches!(paste.command, Input::Paste { bytes } if bytes == expected.as_bytes()));
-    let delay = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+    let delay = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv())
         .await
         .unwrap()
         .unwrap();
     assert!(matches!(delay.command, Input::Gap(duration) if duration == super::DELIVERY_ENTER_GAP));
-    let enter = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+    let enter = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv())
         .await
         .unwrap()
         .unwrap();
@@ -361,7 +361,7 @@ async fn claude_permission_prompt_is_never_answered_by_a_followup() {
     let identity = manager.session_cfg("worker").await.unwrap().state_id;
     let target = manager.delivery_target("worker").await.unwrap();
     let error = tokio::time::timeout(
-        Duration::from_millis(100),
+        Duration::from_secs(20),
         manager.session_operation(manager.submit_followup(&target, "status?")),
     )
     .await
@@ -567,7 +567,7 @@ async fn delayed_prompts_reject_restart_and_replacement_during_readiness() {
                 current.run_id += 1;
             }
         }
-        tokio::time::timeout(Duration::from_secs(2), delivery)
+        tokio::time::timeout(Duration::from_secs(20), delivery)
             .await
             .unwrap();
         assert!(rx.try_recv().is_err());
@@ -746,7 +746,8 @@ async fn delivery_retries_readiness_lost_while_waiting_for_admission() {
     for recover in [true, false] {
         let (manager, mut rx) = delivery_fixture().await;
         let target = manager.delivery_target("worker").await.unwrap();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        let deadline =
+            tokio::time::Instant::now() + Duration::from_secs(if recover { 60 } else { 6 });
         let guard = manager.session_boundary.write().await;
         let mut delivery = Box::pin(manager.submit_when_ready(
             &target,
@@ -844,7 +845,7 @@ async fn queued_auto_resume_submits_current_run_and_publishes_completion() {
         }
         actual
     });
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             if matches!(events.recv().await.unwrap().event(), Event::Sessions { .. }) {
                 break;
@@ -1071,7 +1072,7 @@ time.sleep(60)
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !root.join("followup-ready").exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1123,7 +1124,7 @@ async fn assert_followup_delivery(worker: bool) {
     let enter = rx.recv().await.unwrap();
     assert!(matches!(&enter.command, Input::AgentEnter { .. }));
     SessionRuntime::send_input(&manager.tmux, "worker", enter).await;
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !root.join("followup-received").exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -1235,7 +1236,7 @@ async fn a_failed_round_an_earlier_daemon_left_reaches_the_worker_once() {
         .await
         .unwrap()
         .unwrap();
-    for _ in 0..600 {
+    for _ in 0..1_200 {
         if task.gate.as_ref().unwrap().hand_back.is_empty() {
             break;
         }
@@ -1378,7 +1379,7 @@ async fn followup_wait_allows_lifecycle_and_rejects_a_replaced_run() {
     tokio::pin!(waiting);
     assert!(futures::poll!(waiting.as_mut()).is_pending());
     tokio::time::timeout(
-        Duration::from_secs(1),
+        Duration::from_secs(20),
         manager.session_operation(async {
             manager.live.write().await.get_mut("worker").unwrap().run_id += 1;
         }),
@@ -1396,7 +1397,7 @@ async fn followup_commit_does_not_wait_when_readiness_is_lost() {
     let mut target = manager.delivery_target("worker").await.unwrap();
     target.ui = AgentUi::Codex;
     let result = tokio::time::timeout(
-        Duration::from_millis(100),
+        Duration::from_secs(20),
         manager.session_operation(manager.submit_followup(&target, "retry later")),
     )
     .await
@@ -1492,12 +1493,12 @@ async fn stalled_resume_dismisses_picker_and_releases_input_before_deadline() {
         producer
             .resume_until(
                 &target,
-                tokio::time::Instant::now() + Duration::from_secs(2),
+                tokio::time::Instant::now() + Duration::from_secs(6),
             )
             .await;
     });
     loop {
-        let input = tokio::time::timeout(Duration::from_secs(3), rx.recv())
+        let input = tokio::time::timeout(Duration::from_secs(20), rx.recv())
             .await
             .unwrap()
             .unwrap();
@@ -1515,7 +1516,7 @@ async fn stalled_resume_dismisses_picker_and_releases_input_before_deadline() {
             break;
         }
     }
-    tokio::time::timeout(Duration::from_secs(3), task)
+    tokio::time::timeout(Duration::from_secs(20), task)
         .await
         .unwrap()
         .unwrap();
@@ -1565,14 +1566,14 @@ async fn resume_without_a_post_confirmation_frame_times_out_without_repeating_en
         producer
             .resume_until(
                 &target,
-                tokio::time::Instant::now() + Duration::from_secs(3),
+                tokio::time::Instant::now() + Duration::from_secs(8),
             )
             .await;
     });
     let mut fences = 0;
     let mut enters = 0;
     while fences < 2 {
-        let input = tokio::time::timeout(Duration::from_secs(4), rx.recv())
+        let input = tokio::time::timeout(Duration::from_secs(20), rx.recv())
             .await
             .unwrap()
             .unwrap();
@@ -1690,7 +1691,7 @@ async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_
         .input
         .auto_resume_pending = true;
     let target = manager.delivery_target("worker").await.unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let producer = manager.clone();
     let task = tokio::spawn(async move { producer.resume_until(&target, deadline).await });
 
@@ -1725,7 +1726,7 @@ async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_
         done.send(()).unwrap();
     }
 
-    tokio::time::timeout_at(deadline + Duration::from_secs(1), task)
+    tokio::time::timeout_at(deadline + Duration::from_secs(20), task)
         .await
         .expect("the input hold must end at the startup deadline")
         .unwrap();

@@ -23,6 +23,8 @@ export default defineConfig({
   outputDir: "./e2e-results",
   use: {
     browserName: "chromium",
+    // Below the test's own limit, so that a click that hangs fails on its own line.
+    actionTimeout: 60_000,
     // Color mode defaults to System: pin the OS preference so specs see the dark slot
     // whatever the host or headless browser prefers.
     colorScheme: "dark",

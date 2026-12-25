@@ -57,7 +57,7 @@ async fn title_order_survives_hook_reinstallation_and_other_sessions() {
         .await
         .unwrap();
         // The marker confirms even empty or repeated titles were consumed.
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let titles = tokio::process::Command::new("tmux")
                     .args(["-S", &socket.path, "capture-pane", "-p", "-t", &target])

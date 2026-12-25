@@ -39,7 +39,7 @@ fn subscribe(
 }
 
 async fn next(changes: &mut mpsc::UnboundedReceiver<CheckoutChange>) -> Option<CheckoutChange> {
-    tokio::time::timeout(Duration::from_secs(5), changes.recv())
+    tokio::time::timeout(Duration::from_secs(20), changes.recv())
         .await
         .ok()
         .flatten()
@@ -88,7 +88,7 @@ async fn a_checkout_too_large_to_watch_stays_unwalked_when_subscribed_again() {
     }
     let watches = CheckoutWatches::default();
     let (first, _first_changes) = subscribe(&watches, &root);
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !watches.backing_off(&root) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

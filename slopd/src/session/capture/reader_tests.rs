@@ -567,7 +567,7 @@ async fn surviving_pane_restores_mouse_reporting_without_new_application_output(
         )
         .await
         .unwrap();
-        let cap = tokio::time::timeout(Duration::from_secs(5), async {
+        let cap = tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let cap = tmux.capture(&name, 0).await.unwrap();
                 if cap.lines.iter().any(|line| line.contains("mouse-ready")) {
@@ -745,7 +745,7 @@ async fn reattached_mirror_neither_loses_nor_repeats_output_around_its_snapshot(
         }
     }
     while replayed < 3 {
-        let event = tokio::time::timeout(Duration::from_secs(5), output.recv())
+        let event = tokio::time::timeout(Duration::from_secs(20), output.recv())
             .await
             .unwrap()
             .unwrap();

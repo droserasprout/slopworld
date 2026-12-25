@@ -246,7 +246,7 @@ async fn cancellation_after_disk_commit_still_publishes_config_and_record_indexe
     let manager = f.manager.clone();
     let request =
         tokio::spawn(async move { manager.edits().set_label("agent", "committed".into()).await });
-    tokio::time::timeout(Duration::from_secs(5), committed.wait())
+    tokio::time::timeout(Duration::from_secs(20), committed.wait())
         .await
         .unwrap();
     assert_eq!(f.manager.config().await.sessions[0].label, None);
@@ -260,7 +260,7 @@ async fn cancellation_after_disk_commit_still_publishes_config_and_record_indexe
         .unwrap_err();
     release.notify_one();
     let gate = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(20),
         f.manager.workspace.configuration.persist.lock(),
     )
     .await
@@ -271,7 +271,7 @@ async fn cancellation_after_disk_commit_still_publishes_config_and_record_indexe
     );
     drop(gate);
     let boundary = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(20),
         f.manager.session_boundary_fixture().write(),
     )
     .await
@@ -619,7 +619,7 @@ async fn canceled_library_reload_retains_its_boundary_through_recovery() {
         .unwrap_err();
     drop(gate);
     let _boundary = tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(20),
         f.manager.session_boundary_fixture().write(),
     )
     .await

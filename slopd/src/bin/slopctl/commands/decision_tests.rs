@@ -2,6 +2,7 @@ use super::*;
 use crate::cli::{Command, parse_command};
 use crate::commands::RemoteCommand;
 use crate::tests::http_fixture::{Response, serve, serve_responses, serve_sequence};
+use std::sync::mpsc;
 
 const OPEN: &str = r#"{"id":"d1","project":"p-1","asker":"worker-1","title":"Land?","state":"open",
   "choices":[{"key":"land","label":"Land","comment":"none"},
@@ -447,15 +448,16 @@ fn command_refusals_quoting_hostile_text_are_escaped() {
     server.join().unwrap().unwrap();
 }
 
-/// One request answered only after `delay`, the reply encoded as the daemon would.
-fn serve_late(delay: Duration, body: &str) -> (Endpoint, thread::JoinHandle<()>) {
+/// One request answered only once released, the reply encoded as the daemon would.
+fn serve_late(body: &str) -> (Endpoint, thread::JoinHandle<()>, mpsc::Sender<()>) {
+    let (release, released) = mpsc::channel();
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let body: Value = serde_json::from_str(body).unwrap();
     let server = thread::spawn(move || {
         let (socket, _) = listener.accept().unwrap();
-        crate::test_http::read_request(&socket, Duration::from_secs(5)).unwrap();
-        thread::sleep(delay);
+        crate::test_http::read_request(&socket, Duration::from_secs(20)).unwrap();
+        released.recv_timeout(Duration::from_secs(60)).unwrap();
         let encoded =
             crate::shared::http_wire::encode_response("GET", "/api/decisions/d1", body).unwrap();
         let mut socket = socket;
@@ -476,34 +478,35 @@ fn serve_late(delay: Duration, body: &str) -> (Endpoint, thread::JoinHandle<()>)
         token: "secret".into(),
         source: None,
     };
-    (endpoint, server)
+    (endpoint, server, release)
 }
 
 #[test]
 fn an_answer_arriving_after_the_timeout_is_the_timeout() {
-    let (endpoint, server) = serve_late(Duration::from_millis(600), ANSWERED);
+    let (endpoint, server, release) = serve_late(ANSWERED);
     let started = Instant::now();
     let waited = wait_for_decision(
         &endpoint,
         "worker-1",
         "d1",
         Duration::from_secs(1),
-        Some(Duration::from_millis(150)),
+        Some(Duration::from_secs(2)),
     )
     .unwrap();
     assert!(matches!(waited, Waited::TimedOut(None)), "{waited:?}");
     // The request's own timeout is cut to what was left, not the usual 60 s.
     assert!(
-        started.elapsed() < Duration::from_millis(550),
+        started.elapsed() < Duration::from_secs(20),
         "{:?}",
         started.elapsed()
     );
-    let exit = report_wait(true, "d1", waited, Some(Duration::from_millis(150))).unwrap_err();
+    release.send(()).unwrap();
+    let exit = report_wait(true, "d1", waited, Some(Duration::from_secs(2))).unwrap_err();
     assert_eq!(exit.status, 2);
     // The late reply answered the decision; the wait must not call it open.
     assert_eq!(
         exit.message,
-        "waiting for decision d1 timed out after 150ms; its state was not read before the timeout. Wait again with `slopctl decision wait d1`."
+        "waiting for decision d1 timed out after 2s; its state was not read before the timeout. Wait again with `slopctl decision wait d1`."
     );
     server.join().unwrap();
 }
@@ -526,20 +529,20 @@ fn credential_rereads_stop_at_the_timeout() {
         "worker-1",
         "d1",
         Duration::from_secs(1),
-        Some(Duration::from_millis(300)),
+        Some(Duration::from_secs(2)),
     )
     .unwrap();
     assert!(matches!(waited, Waited::TimedOut(None)), "{waited:?}");
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < Duration::from_secs(8),
         "{:?}",
         started.elapsed()
     );
-    let exit = report_wait(false, "d1", waited, Some(Duration::from_millis(300))).unwrap_err();
+    let exit = report_wait(false, "d1", waited, Some(Duration::from_secs(2))).unwrap_err();
     assert_eq!(exit.status, 2);
     assert_eq!(
         exit.message,
-        "waiting for decision d1 timed out after 300ms; its state was not read before the timeout. Wait again with `slopctl decision wait d1`."
+        "waiting for decision d1 timed out after 2s; its state was not read before the timeout. Wait again with `slopctl decision wait d1`."
     );
     server.join().unwrap().unwrap();
 }

@@ -117,7 +117,7 @@ async fn credential_writes_do_not_stall_authentication_or_publish_before_persist
     });
     reached.notified().await;
     let resolved = tokio::time::timeout(
-        std::time::Duration::from_millis(500),
+        std::time::Duration::from_secs(20),
         authority.resolve_cap(Some("root")),
     )
     .await

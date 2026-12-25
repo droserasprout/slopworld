@@ -68,7 +68,7 @@ async fn early_scan_exits_stop_and_reap_the_child() {
         let mut child = tokio::process::Command::new("sh")
             .args([
                 "-c",
-                "printf '%s\n' \"$1\"; exec sleep 30",
+                "printf '%s\n' \"$1\"; exec sleep 300",
                 "search-fixture",
                 &output,
             ])
@@ -81,8 +81,8 @@ async fn early_scan_exits_stop_and_reap_the_child() {
             .spawn()
             .unwrap();
         let result = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            collect_search_output(&mut child, None, 1, std::time::Duration::from_secs(10)),
+            std::time::Duration::from_secs(20),
+            collect_search_output(&mut child, None, 1, std::time::Duration::from_secs(120)),
         )
         .await
         .expect("early scan exit must stop the child promptly");
@@ -117,7 +117,7 @@ async fn fully_drained_scan_checks_exit_status_without_false_truncation() {
             .spawn()
             .unwrap();
         let result =
-            collect_search_output(&mut child, None, 1, std::time::Duration::from_secs(10)).await;
+            collect_search_output(&mut child, None, 1, std::time::Duration::from_secs(120)).await;
         if status == 2 {
             assert!(result.unwrap_err().to_string().contains("Ripgrep exited"));
         } else {
@@ -163,7 +163,7 @@ async fn a_scan_past_its_time_limit_stops_and_keeps_what_it_found() {
     let mut child = tokio::process::Command::new("sh")
         .args([
             "-c",
-            "printf '%s\n' \"$1\"; exec sleep 30",
+            "printf '%s\n' \"$1\"; exec sleep 300",
             "search-fixture",
             &match_record(),
         ])
@@ -172,8 +172,9 @@ async fn a_scan_past_its_time_limit_stops_and_keeps_what_it_found() {
         .spawn()
         .unwrap();
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        collect_search_output(&mut child, None, 10, std::time::Duration::from_millis(200)),
+        std::time::Duration::from_secs(20),
+        // Long enough for the shell to print its match on a busy machine.
+        collect_search_output(&mut child, None, 10, std::time::Duration::from_secs(3)),
     )
     .await
     .expect("the time limit must stop the scan")

@@ -268,7 +268,7 @@ async fn reading_on_reports_matches_polling_through_random_edits() {
             let mut report = drain(&mut watches);
             // The kernel reports a removed folder once nothing holds it open, and dropping a
             // listing closes it in the background.
-            for _ in 0..200 {
+            for _ in 0..12_000 {
                 if watches
                     .folders
                     .keys()

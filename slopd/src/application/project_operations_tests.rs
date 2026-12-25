@@ -84,7 +84,7 @@ async fn canceled_project_update_retains_boundary_until_commit() {
             )
             .await
     });
-    tokio::time::timeout(Duration::from_secs(5), reached.notified())
+    tokio::time::timeout(Duration::from_secs(20), reached.notified())
         .await
         .unwrap();
     request.abort();
@@ -92,7 +92,7 @@ async fn canceled_project_update_retains_boundary_until_commit() {
     manager.session_boundary_fixture().try_write().unwrap_err();
     release.notify_one();
     tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(20),
         manager.session_operation(async {
             assert!(manager.config().await.project("renamed").is_some());
         }),

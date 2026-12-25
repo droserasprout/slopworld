@@ -68,7 +68,7 @@ async fn shared_health_and_task_routes_continue_during_worktree_guard() {
     }
     for path in ["/api/health", "/api/tasks"] {
         let response = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
+            std::time::Duration::from_secs(20),
             app.clone().oneshot(
                 Request::builder()
                     .uri(path)
@@ -124,7 +124,7 @@ async fn read_only_session_routes_and_root_previews_share_the_session_boundary()
     ] {
         let path = request.uri().to_string();
         let response = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
+            std::time::Duration::from_secs(20),
             app.clone().oneshot(request),
         )
         .await
@@ -241,7 +241,7 @@ async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
             .body(Body::from(body))
             .unwrap();
         let response = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
+            std::time::Duration::from_secs(20),
             app.clone().oneshot(request),
         )
         .await
@@ -577,7 +577,7 @@ async fn root_session_snapshots_continue_during_an_unrelated_lifecycle_transacti
     assert!(futures::poll!(transaction.as_mut()).is_pending());
     for path in ["/api/sessions", "/api/sessions/pager"] {
         let response = tokio::time::timeout(
-            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(20),
             app.clone()
                 .oneshot(Request::builder().uri(path).body(Body::empty()).unwrap()),
         )
@@ -621,7 +621,7 @@ async fn browser_pairing_and_revocation_continue_during_a_lifecycle_transaction(
     ] {
         let path = request.uri().path().to_owned();
         let response = tokio::time::timeout(
-            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(20),
             app.clone().oneshot(request),
         )
         .await

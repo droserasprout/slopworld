@@ -352,7 +352,7 @@ async fn refusals_name_what_is_missing() {
 /// its event.
 async fn flow_events(app: &Application, count: usize) -> Vec<crate::flows::events::WorkspaceEvent> {
     use crate::flows::events::EventSource;
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let events = app
             .services

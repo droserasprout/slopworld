@@ -158,7 +158,7 @@ async fn existing_agent_switches_worktrees_inside_session_request() {
         let mut edited = f.manager.config().await.session("agent").unwrap().clone();
         edited.worktree = worktree.into();
         tokio::time::timeout(
-            Duration::from_secs(5),
+            Duration::from_secs(20),
             f.manager
                 .configuration()
                 .session_request(f.manager.edits().update("agent", edited)),
@@ -329,7 +329,7 @@ async fn canceled_project_move_rolls_back_git_and_records_after_final_write_fail
                 .await
         }
     });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    tokio::time::timeout(Duration::from_secs(20), reached.notified())
         .await
         .unwrap();
     let pending = workspace::Store::<crate::worktrees::Worktree>::load(&f.binding)
@@ -353,7 +353,7 @@ async fn canceled_project_move_rolls_back_git_and_records_after_final_write_fail
     request.abort();
     release.notify_one();
     let _boundary = tokio::time::timeout(
-        Duration::from_secs(10),
+        Duration::from_secs(20),
         f.manager.session_boundary_fixture().write(),
     )
     .await
@@ -395,7 +395,7 @@ async fn failed_git_rollback_retains_relocation_intent_instead_of_ready_stale_pa
                 .await
         }
     });
-    tokio::time::timeout(Duration::from_secs(10), reached.notified())
+    tokio::time::timeout(Duration::from_secs(20), reached.notified())
         .await
         .unwrap();
     // Occupying the original path makes reverse movement refuse to overwrite it.

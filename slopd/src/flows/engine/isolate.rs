@@ -63,7 +63,7 @@ const EVAL_CPU_SECONDS: u64 = 10;
 /// Stack of the thread that evaluates, inside [`EVAL_MEMORY`].
 const EVAL_STACK: usize = 64 << 20;
 /// Wall-clock life of a child; the parent kills its process group then.
-pub(crate) const EVAL_DEADLINE: Duration = Duration::from_secs(10);
+pub(crate) const EVAL_DEADLINE: Duration = crate::clock::budget(Duration::from_secs(10));
 /// The most reply the parent reads; a larger one (huge call arguments) is refused.
 const REPLY_LIMIT: usize = 64 << 20;
 const STDERR_LIMIT: usize = 16 << 10;

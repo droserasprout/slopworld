@@ -374,7 +374,7 @@ async fn command_waits_for_reader_and_first_screen_is_complete() {
             .tmux
             .start_command("preview", &plan.dir, &plan.argv)
             .await?;
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let complete = {
                     let live = manager.live.read().await;

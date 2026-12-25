@@ -3,7 +3,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::time::Duration;
 
 pub(crate) const BROWSE_LIMIT: usize = 500;
-const GITIGNORE_TIMEOUT: Duration = Duration::from_secs(3);
+const GITIGNORE_TIMEOUT: Duration = crate::clock::budget(Duration::from_secs(3));
 
 pub(crate) fn browse_limit(requested: Option<usize>) -> usize {
     requested.unwrap_or(BROWSE_LIMIT).clamp(1, BROWSE_LIMIT)

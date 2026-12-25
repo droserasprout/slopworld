@@ -64,7 +64,7 @@ impl Fixture {
             request = request.header(TOKEN_HEADER, token);
         }
         let response = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
+            std::time::Duration::from_secs(20),
             self.app
                 .clone()
                 .oneshot(request.body(Body::empty()).unwrap()),

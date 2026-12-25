@@ -85,7 +85,7 @@ impl Follower {
     }
 
     async fn next(&mut self) -> Option<CheckoutChange> {
-        tokio::time::timeout(Duration::from_secs(5), self.changes.recv())
+        tokio::time::timeout(Duration::from_secs(20), self.changes.recv())
             .await
             .ok()
             .flatten()
@@ -368,7 +368,7 @@ async fn a_question_whose_wakeup_was_taken_is_answered_while_waiting() {
             idle::question().await;
             tokio::select! {
                 () = idle::while_waiting(std::future::pending::<()>()) => unreachable!(),
-                reply = tokio::time::timeout(Duration::from_secs(5), answered) => {
+                reply = tokio::time::timeout(Duration::from_secs(20), answered) => {
                     reply.expect("the pending question was not answered").unwrap();
                 }
             }

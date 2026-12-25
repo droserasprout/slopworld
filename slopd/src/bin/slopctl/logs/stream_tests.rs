@@ -25,7 +25,7 @@ fn a_live_child_with_closed_stdout_remains_cancelable_while_reaping() {
         })));
     });
     waiting_receiver
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(Duration::from_secs(20))
         .expect("waiter must begin reaping before cancellation");
     let cancel = Arc::clone(&child);
     let (killed, kill_receiver) = mpsc::channel();
@@ -34,11 +34,11 @@ fn a_live_child_with_closed_stdout_remains_cancelable_while_reaping() {
         killed.send(()).unwrap();
     });
     kill_receiver
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(Duration::from_secs(20))
         .expect("cancellation must not wait for child exit");
     assert!(
         receiver
-            .recv_timeout(Duration::from_secs(2))
+            .recv_timeout(Duration::from_secs(20))
             .unwrap()
             .is_err()
     );
@@ -57,7 +57,7 @@ fn a_full_queue_releases_its_worker_when_receiver_drops() {
         .stdout(Stdio::piped());
     let (child, worker) = spawn_command(command, sender, false).unwrap();
     assert!(
-        matches!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), LogEvent::Line(line) if line == "first")
+        matches!(receiver.recv_timeout(Duration::from_secs(20)).unwrap(), LogEvent::Line(line) if line == "first")
     );
     drop(receiver);
     let (done, done_receiver) = mpsc::channel();
@@ -66,7 +66,7 @@ fn a_full_queue_releases_its_worker_when_receiver_drops() {
         done.send(()).unwrap();
     });
     done_receiver
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(Duration::from_secs(20))
         .expect("receiver drop must cancel and reap the producer");
     joiner.join().unwrap();
     assert!(child.lock().unwrap().try_wait().unwrap().is_some());
@@ -80,14 +80,14 @@ fn container_stdout_and_stderr_share_structured_output_and_completion() {
     let (child, worker) = spawn_command(command, sender, true).unwrap();
     let mut output = Vec::new();
     for expected in ["normal", "crash"] {
-        let LogEvent::Line(line) = receiver.recv_timeout(Duration::from_secs(2)).unwrap() else {
+        let LogEvent::Line(line) = receiver.recv_timeout(Duration::from_secs(20)).unwrap() else {
             panic!("both streams must be read before completion");
         };
         assert_eq!(line, expected);
         write_log_line(&mut output, &line, true).unwrap();
     }
     assert!(matches!(
-        receiver.recv_timeout(Duration::from_secs(2)).unwrap(),
+        receiver.recv_timeout(Duration::from_secs(20)).unwrap(),
         LogEvent::Finished(Ok(()))
     ));
     worker.join().unwrap();
@@ -113,7 +113,7 @@ fn captured_stderr_is_cancelled_when_a_full_queue_loses_its_receiver() {
     command.args(["-c", "printf 'first\\nsecond\\n' >&2; exec sleep 30"]);
     let (child, worker) = spawn_command(command, sender, true).unwrap();
     assert!(
-        matches!(receiver.recv_timeout(Duration::from_secs(2)).unwrap(), LogEvent::Line(line) if line == "first")
+        matches!(receiver.recv_timeout(Duration::from_secs(20)).unwrap(), LogEvent::Line(line) if line == "first")
     );
     drop(receiver);
     let (done, done_receiver) = mpsc::channel();
@@ -122,7 +122,7 @@ fn captured_stderr_is_cancelled_when_a_full_queue_loses_its_receiver() {
         done.send(()).unwrap();
     });
     done_receiver
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(Duration::from_secs(20))
         .expect("stderr producer must be cancelled and reaped");
     joiner.join().unwrap();
     assert!(child.lock().unwrap().try_wait().unwrap().is_some());

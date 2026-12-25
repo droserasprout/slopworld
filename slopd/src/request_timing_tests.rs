@@ -146,7 +146,7 @@ async fn a_cancelled_request_leaves_the_in_flight_list() {
                 .unwrap(),
         ),
     );
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !probe(in_flight()) {
             tokio::time::sleep(STEP).await;
         }
@@ -187,7 +187,7 @@ async fn a_cancelled_request_is_logged_with_its_route() {
                 .unwrap(),
         ),
     );
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !in_flight()
             .iter()
             .any(|request| request.starts_with("GET /api/cancel-probe "))

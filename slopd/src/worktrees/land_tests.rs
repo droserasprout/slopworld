@@ -223,8 +223,8 @@ async fn a_planted_post_merge_hook_does_not_run() {
     std::fs::create_dir_all(&hooks).unwrap();
     let marker = fixture.checkout.with_extension("hook-ran");
     let hook = hooks.join("post-merge");
-    std::fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
-    std::fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let script = format!("#!/bin/sh\ntouch {}\n", marker.display());
+    crate::test_support::write_executable(&hook, &script, 0o755);
     let seen = fixture.observe().await;
     fixture.land(&seen).await.unwrap();
     assert_eq!(fixture.head(&fixture.checkout), seen.tip);

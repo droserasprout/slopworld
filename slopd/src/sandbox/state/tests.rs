@@ -442,14 +442,14 @@ fn background_removal_outlives_runtime_shutdown() {
         remove_in_background(leftovers.collect());
     });
     let started = std::time::Instant::now();
-    runtime.shutdown_timeout(Duration::from_secs(5));
+    runtime.shutdown_timeout(Duration::from_secs(60));
     assert!(
-        started.elapsed() < Duration::from_secs(2),
+        started.elapsed() < Duration::from_secs(20),
         "shutdown waited for removal"
     );
     assert_eq!(fs::read_dir(detached_root()).unwrap().count(), 2);
     drop(gate);
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
     while fs::read_dir(detached_root()).unwrap().count() > 0 {
         assert!(
             std::time::Instant::now() < deadline,

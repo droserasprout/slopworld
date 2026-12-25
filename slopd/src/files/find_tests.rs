@@ -173,10 +173,14 @@ async fn an_expired_listing_is_dropped_and_walked_again() {
     let ttl = Duration::from_millis(50);
     let first = cached_listing(&root, false, ttl).await.unwrap();
     write(&root, &["second.rs"]);
-    // Expiry is only checked after the timer must have fired, so load cannot make it flaky.
-    tokio::time::sleep(ttl * 4).await;
     let key = (root.to_path_buf(), false);
-    assert!(cache().get(&key).is_none(), "an expired listing is dropped");
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while cache().get(&key).is_some() {
+            tokio::time::sleep(ttl).await;
+        }
+    })
+    .await
+    .expect("an expired listing is dropped");
     let second = cached_listing(&root, false, ttl).await.unwrap();
     assert!(!Arc::ptr_eq(&first, &second));
     assert_eq!(

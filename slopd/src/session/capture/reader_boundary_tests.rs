@@ -38,7 +38,7 @@ async fn shell_titles_survive_reader_and_daemon_restarts_without_input() {
             .await
             .unwrap();
         // Consume both titles before attaching; the shell then waits for input.
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let titles = tokio::process::Command::new("tmux")
                     .args(["-S", &socket.path, "capture-pane", "-p", "-t", &target])
@@ -110,7 +110,7 @@ async fn failed_startup_attachment_cleans_up_under_the_existing_terminal_writer(
     for _ in 0..2 {
         let previous_run = manager.live.read().await["target"].run_id;
         tokio::time::timeout(
-            Duration::from_secs(10),
+            Duration::from_secs(20),
             manager.session_operation(async {
                 // This is the lock nesting held by start_inner during start_reader.
                 let terminal = manager.terminal_boundary("target").write_owned().await;
@@ -130,7 +130,7 @@ async fn failed_startup_attachment_cleans_up_under_the_existing_terminal_writer(
     }
     // Delayed cleanup from the failed control task must also release the global
     // boundary instead of preventing unrelated lifecycle work forever.
-    tokio::time::timeout(Duration::from_secs(1), manager.session_operation(async {}))
+    tokio::time::timeout(Duration::from_secs(20), manager.session_operation(async {}))
         .await
         .unwrap();
 }
@@ -184,7 +184,7 @@ async fn resize_waits_for_adoption_and_disconnect_attachment() {
             }
         });
         tokio::pin!(attach);
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             tokio::select! {
                 () = reached.notified() => {}
                 () = attach.as_mut() => panic!("{recovery:?} did not reach attachment"),
@@ -215,7 +215,7 @@ async fn resize_waits_for_adoption_and_disconnect_attachment() {
                 .unwrap(),
         );
         release.notify_one();
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             tokio::join!(attach.as_mut(), resize.as_mut());
         })
         .await
@@ -271,7 +271,7 @@ async fn stalled_control_handshake_reaps_child_and_releases_attachment_ownership
                 )
                 .await
         });
-        let (result, pid) = tokio::time::timeout(Duration::from_secs(10), async {
+        let (result, pid) = tokio::time::timeout(Duration::from_secs(20), async {
             tokio::join!(attach, started)
         })
         .await
@@ -299,7 +299,7 @@ async fn stalled_control_handshake_reaps_child_and_releases_attachment_ownership
             assert_eq!(row.process_running, !startup);
         }
         tokio::time::timeout(
-            Duration::from_secs(5),
+            Duration::from_secs(20),
             manager.session_operation(async {
                 let terminal = manager.terminal_boundary("target").write_owned().await;
                 assert!(
@@ -366,7 +366,7 @@ async fn early_control_failure_and_aborted_reader_release_ownership_for_retry() 
                     live["target"].capture.reader.as_ref().unwrap().abort();
                 }
             };
-            let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            let (result, ()) = tokio::time::timeout(Duration::from_secs(20), async {
                 tokio::join!(attach, interrupt)
             })
             .await
@@ -385,7 +385,7 @@ async fn early_control_failure_and_aborted_reader_release_ownership_for_retry() 
             assert!(row.capture.reader.is_none());
             assert_eq!(row.process_running, !startup);
         }
-        tokio::time::timeout(Duration::from_secs(5), manager.spawn_reader("target"))
+        tokio::time::timeout(Duration::from_secs(20), manager.spawn_reader("target"))
             .await
             .expect("retry could not acquire ownership")
             .unwrap();
@@ -473,7 +473,7 @@ async fn cancelled_attachment_caller_hands_failed_handshake_cleanup_to_runtime()
         let pid = i32::try_from(started.await.unwrap()).unwrap();
         caller.abort();
         assert!(caller.await.unwrap_err().is_cancelled());
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 if manager.live.read().await["target"]
                     .capture
@@ -505,7 +505,7 @@ async fn cancelled_attachment_caller_hands_failed_handshake_cleanup_to_runtime()
                 matches!(attachment, Attachment::Existing)
             );
         }
-        tokio::time::timeout(Duration::from_secs(5), manager.spawn_reader("target"))
+        tokio::time::timeout(Duration::from_secs(20), manager.spawn_reader("target"))
             .await
             .expect("cancelled caller retained a boundary")
             .unwrap();

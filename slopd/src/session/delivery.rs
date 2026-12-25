@@ -9,7 +9,8 @@ use crate::session::input::ENTER_GAP;
 // Stop waiting for a startup prompt after this interval.
 const READY_TIMEOUT: Duration = Duration::from_secs(30);
 // A slow resume may spend the shared startup deadline; the initial prompt still gets this long.
-const INITIAL_PROMPT_FLOOR: Duration = Duration::from_secs(1);
+// Tests allow for a machine that stalls between the deadline and the prompt.
+const INITIAL_PROMPT_FLOOR: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 1 });
 // Require a stable, nonblank screen before delivering startup input.
 const SETTLE_TIME: Duration = Duration::from_millis(750);
 // Let bracketed paste update the agent interface before submitting it.

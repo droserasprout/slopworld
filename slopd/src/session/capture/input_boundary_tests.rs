@@ -38,7 +38,7 @@ async fn queued_gaps_preserve_order_release_lifecycle_and_reject_replaced_runs()
         }
         drop(terminal);
         if replace {
-            tokio::time::timeout(Duration::from_secs(1), consumer)
+            tokio::time::timeout(Duration::from_secs(20), consumer)
                 .await
                 .unwrap();
             assert!(
@@ -59,7 +59,7 @@ async fn queued_gaps_preserve_order_release_lifecycle_and_reject_replaced_runs()
                     .input
                     .sender = None;
             };
-            tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::time::timeout(Duration::from_secs(20), async {
                 tokio::join!(consumer, observe);
             })
             .await
@@ -76,7 +76,7 @@ async fn queued_paste_reaches_real_tmux_without_submitting_until_enter() {
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
     manager.tmux.spawn("target", root.to_str().unwrap(), 80, 24,
         &["/bin/sh".into(), "-c".into(), "stty -echo; touch ready; IFS= read -r line; printf '%s' \"$line\" > received; sleep 60".into()], true).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !root.join("ready").exists() {
             tokio::task::yield_now().await;
         }
@@ -109,7 +109,7 @@ async fn queued_paste_reaches_real_tmux_without_submitting_until_enter() {
             .dispatch_queued_input("target", &identity, 0, rx.recv().await.unwrap())
             .await
     );
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             if std::fs::read(root.join("received"))
                 .is_ok_and(|bytes| bytes == "paste λ literal $HOME".as_bytes())
@@ -374,7 +374,7 @@ async fn stale_input_queues_exit_without_draining_into_replacements() {
         }))
         .unwrap();
         tokio::time::timeout(
-            Duration::from_secs(1),
+            Duration::from_secs(20),
             SessionRuntime::run_input(
                 Arc::downgrade(&manager),
                 "target".into(),
@@ -436,7 +436,7 @@ async fn root_input_admission_and_delivery_continue_during_unrelated_worker_remo
                 if keys == vec![index.to_string()])
             );
         };
-        tokio::time::timeout(Duration::from_secs(1), input)
+        tokio::time::timeout(Duration::from_secs(20), input)
             .await
             .expect("unrelated lifecycle work blocked terminal input");
     }
@@ -454,7 +454,7 @@ async fn successive_terminal_frames_continue_during_unrelated_lifecycle_work() {
         emu.feed(b"\r\nsecond");
         manager.apply_frame("target", emu.render()).await;
     };
-    tokio::time::timeout(Duration::from_secs(2), frames)
+    tokio::time::timeout(Duration::from_secs(20), frames)
         .await
         .expect("activity persistence blocked subsequent frames");
     assert_eq!(manager.live.read().await["target"].seq, 2);
@@ -553,7 +553,7 @@ async fn benchmark_mixed_input_dispatch() {
 async fn resizing_one_terminal_does_not_wait_for_another_terminals_redraw() {
     let (manager, _) = queued_manager().await;
     let background = manager.terminal_resize("worker").lock_owned().await;
-    tokio::time::timeout(Duration::from_secs(1), manager.resize("target", 100, 30))
+    tokio::time::timeout(Duration::from_secs(20), manager.resize("target", 100, 30))
         .await
         .expect("foreground resize waited on a different terminal")
         .unwrap();
@@ -597,7 +597,7 @@ async fn nudge_target(
 #[tokio::test]
 async fn redraw_restores_the_latest_size_before_a_same_terminal_resize() {
     let (_socket, manager) = nudge_target(|_| "printf '\\033[?1049h'; sleep 60".into()).await;
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while manager.tmux.alternate_on("target").await != Some(true) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -606,7 +606,7 @@ async fn redraw_restores_the_latest_size_before_a_same_terminal_resize() {
     .expect("pane never entered the alternate screen");
     let nudge = manager.nudge_redraw("target");
     tokio::pin!(nudge);
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             tokio::select! {
                 () = nudge.as_mut() => panic!("nudge finished before its temporary resize was observed"),
@@ -638,7 +638,7 @@ async fn redraw_leaves_inline_panes_unresized() {
     .await;
     let dir = std::path::Path::new(&socket.path).parent().unwrap();
     let (ready, winched) = (dir.join("ready"), dir.join("winched"));
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !ready.exists() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -817,7 +817,7 @@ async fn closed_input_consumer_is_replaced_and_new_input_is_delivered() {
     let (sink, mut delivered) = mpsc::unbounded_channel();
     *manager.input_sink.lock().unwrap() = Some(sink);
     manager.queue_paste("target", b"recovered".to_vec()).await;
-    let item = tokio::time::timeout(Duration::from_secs(1), delivered.recv())
+    let item = tokio::time::timeout(Duration::from_secs(20), delivered.recv())
         .await
         .unwrap()
         .unwrap();
@@ -885,7 +885,7 @@ async fn redraw_bursts_apply_final_geometry_and_restart_after_a_disappearing_pan
     let target = manager.terminal_boundary("target").write_owned().await;
     let removed = manager.terminal_boundary("removed").write_owned().await;
     manager.request_redraw(Some((90, 30)));
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while manager.signals.redraw_nudge.available_permits() != 0 {
             tokio::task::yield_now().await;
         }
@@ -909,7 +909,7 @@ async fn redraw_bursts_apply_final_geometry_and_restart_after_a_disappearing_pan
 }
 
 async fn wait_for_redraw(manager: &SessionRuntime) {
-    tokio::time::timeout(Duration::from_secs(3), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while manager.signals.redraw.lock().unwrap().is_running() {
             tokio::task::yield_now().await;
         }
@@ -948,7 +948,7 @@ async fn queue_terminal_writer(
         let boundary = boundary.clone();
         async move { drop(boundary.write_owned().await) }
     });
-    tokio::time::timeout(Duration::from_secs(1), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while boundary.try_read().is_ok() {
             tokio::task::yield_now().await;
         }
@@ -984,7 +984,7 @@ async fn root_resize_persisting_activity_does_not_deadlock_behind_a_queued_termi
         }
         let writer = queue_terminal_writer(&manager, "agent").await;
         release.notify_one();
-        tokio::time::timeout(Duration::from_secs(2), resize)
+        tokio::time::timeout(Duration::from_secs(20), resize)
             .await
             .expect("resize re-read the terminal boundary behind a queued writer")
             .unwrap();
@@ -992,7 +992,7 @@ async fn root_resize_persisting_activity_does_not_deadlock_behind_a_queued_termi
     };
     assert_ne!(manager.live.read().await["agent"].state, State::Idle);
     drop(guard);
-    tokio::time::timeout(Duration::from_secs(2), writer)
+    tokio::time::timeout(Duration::from_secs(20), writer)
         .await
         .expect("terminal writer never acquired")
         .unwrap();
@@ -1006,12 +1006,12 @@ async fn sidebar_redraw_persisting_activity_does_not_deadlock_behind_a_queued_te
     let manager = flipping_agent().await;
     let (reached, release) = pause_frame_commit(&manager);
     manager.request_redraw(Some((100, 30)));
-    tokio::time::timeout(Duration::from_secs(2), reached.notified())
+    tokio::time::timeout(Duration::from_secs(20), reached.notified())
         .await
         .expect("redraw never rendered");
     let writer = queue_terminal_writer(&manager, "agent").await;
     release.notify_one();
-    tokio::time::timeout(Duration::from_secs(2), writer)
+    tokio::time::timeout(Duration::from_secs(20), writer)
         .await
         .expect("redraw re-read the terminal boundary behind a queued writer")
         .unwrap();
@@ -1032,7 +1032,7 @@ async fn root_input_fallback_dispatch_does_not_deadlock_behind_a_queued_terminal
     // A closed channel forces inline dispatch.
     drop(rx);
     let sent = tokio::time::timeout(
-        Duration::from_secs(2),
+        Duration::from_secs(20),
         guard.scope(manager.dispatch_queued_input(
             "target",
             &identity,
@@ -1045,7 +1045,7 @@ async fn root_input_fallback_dispatch_does_not_deadlock_behind_a_queued_terminal
     assert!(sent);
     assert!(matches!(delivered.try_recv().unwrap(), Input::Bytes(bytes) if bytes == b"x"));
     drop(guard);
-    tokio::time::timeout(Duration::from_secs(2), writer)
+    tokio::time::timeout(Duration::from_secs(20), writer)
         .await
         .expect("terminal writer never acquired")
         .unwrap();

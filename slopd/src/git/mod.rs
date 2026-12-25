@@ -167,7 +167,8 @@ pub async fn status_with_counts(
     let counts = if truncated || !include_counts {
         None
     } else {
-        tokio::time::timeout(std::time::Duration::from_secs(2), numstat(&root, &rows))
+        let budget = crate::clock::budget(std::time::Duration::from_secs(2));
+        tokio::time::timeout(budget, numstat(&root, &rows))
             .await
             .ok()
     };

@@ -132,8 +132,10 @@ test("runs are cancelled, removed and cleared, and the flow deleted, from their 
   const flowRow = flows.locator(".flows-row", { hasText: "E2E menus" });
   try {
     await page.keyboard.press("F7");
-    // A flow with a live run cannot be deleted. The menu knows the runs the page has read.
+    // A flow with a live run cannot be deleted. The menu knows the count its row shows, read
+    // apart from the runs.
     await expect(row(live)).toBeVisible();
+    await expect(flowRow).toContainText("1 live");
     await flowRow.click({ button: "right" });
     await expect(item("Delete flow")).toBeDisabled();
     await page.screenshot({ path: test.info().outputPath("flow-menu.png") });

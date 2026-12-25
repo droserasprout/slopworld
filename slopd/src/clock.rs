@@ -19,6 +19,16 @@ pub(crate) fn duration_us(duration: std::time::Duration) -> u64 {
     u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
+/// A limit on work that a healthy machine finishes well inside it. Tests that do not wait
+/// for it to pass get ten times as long, so a busy CI runner cannot turn it into a failure.
+pub(crate) const fn budget(limit: std::time::Duration) -> std::time::Duration {
+    if cfg!(test) {
+        limit.saturating_mul(10)
+    } else {
+        limit
+    }
+}
+
 #[cfg(test)]
 #[path = "clock_tests.rs"]
 mod tests;

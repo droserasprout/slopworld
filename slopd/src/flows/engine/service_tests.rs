@@ -84,7 +84,7 @@ async fn the_loop_resumes_runs_reads_events_and_stops_at_shutdown() {
         None,
     );
     h.host.appended().notify_waiters();
-    for _ in 0..500 {
+    for _ in 0..6_000 {
         if h.run(&run).await.status == RunStatus::Done {
             break;
         }
@@ -94,7 +94,7 @@ async fn the_loop_resumes_runs_reads_events_and_stops_at_shutdown() {
 
     h.engine.shutdown().await;
     h.host.appended().notify_waiters();
-    tokio::time::timeout(Duration::from_secs(5), looping)
+    tokio::time::timeout(Duration::from_secs(20), looping)
         .await
         .expect("the loop ends after shutdown")
         .unwrap();

@@ -295,7 +295,7 @@ async fn desktop_command_timeout_kills_and_reaps_the_child() {
         "/bin/sh",
         &[
             "-c",
-            "echo $$ > \"$1\"; exec /bin/sleep 60",
+            "echo $$ > \"$1\"; exec /bin/sleep 600",
             "fixture",
             pid_file.to_str().unwrap(),
         ],
@@ -308,7 +308,7 @@ async fn desktop_command_timeout_kills_and_reaps_the_child() {
         .trim()
         .parse()
         .unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
             // SAFETY: signal zero only probes this fixture's child.
             if unsafe { nix::libc::kill(pid, 0) } == -1 {

@@ -22,7 +22,7 @@ async fn maintenance_recovers_reader_after_unavailable_status_without_config_cha
         .unwrap();
 
     // Maintenance must retry without a config edit or an explicit spawn_reader call.
-    let recovered = tokio::time::timeout(Duration::from_secs(6), async {
+    let recovered = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             manager.retick().await;
             if manager.live.read().await["worker"].capture.emu.is_some() {
@@ -376,7 +376,7 @@ async fn exited_worker(root: &Path) -> (Arc<SessionRuntime>, crate::tasks::Task,
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             if manager.tmux.pane_exit("worker").await.unwrap().is_some() {
                 break;
@@ -464,7 +464,7 @@ async fn an_exited_agent_drops_unread_launch_secrets() {
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while manager.tmux.pane_exit("agent").await.unwrap().is_none() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -546,7 +546,7 @@ async fn assert_adoption_finalizes_exited_pane(fail_attach: bool) {
         )
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while manager.tmux.pane_exit("worker").await.unwrap().is_none() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -569,7 +569,7 @@ async fn assert_adoption_finalizes_exited_pane(fail_attach: bool) {
     }
     // This fixture has no daemon maintenance loop. Drive retries here so a
     // transient attachment/status failure cannot strand the retained pane.
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             manager.retick().await;
             if manager.live.read().await["worker"].state == State::Down {
@@ -631,7 +631,7 @@ async fn host_reader_exit_removes_tab_without_explicit_stop() {
         .run_launch(crate::application::launch::library_launch(item, RunWhere::default()).unwrap())
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !manager
             .tmux
             .capture(&name, 0)
@@ -653,7 +653,7 @@ async fn host_reader_exit_removes_tab_without_explicit_stop() {
         .send_keys(&name, &["Enter".into()], false)
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while manager.live.read().await.contains_key(&name) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -877,7 +877,7 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
         live.role = SessionRole::HostShell;
         manager.live.write().await.insert(name.into(), live);
         manager.start(name).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 // A forgotten shell is marked down before its row goes.
                 let settled = match manager.live.read().await.get(name) {
@@ -939,13 +939,13 @@ async fn reattaching_a_live_pane_shares_the_session_boundary() {
         let manager = manager.clone();
         tokio::spawn(async move { manager.reader_ended("target".into(), token).await })
     };
-    tokio::time::timeout(Duration::from_secs(5), started)
+    tokio::time::timeout(Duration::from_secs(20), started)
         .await
         .expect("reattachment never started")
         .unwrap();
     // Another request's shared admission is not held behind the stalled attach.
     tokio::time::timeout(
-        Duration::from_secs(1),
+        Duration::from_secs(20),
         manager.session_read_operation(async {}),
     )
     .await

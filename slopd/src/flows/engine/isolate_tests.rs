@@ -130,7 +130,7 @@ async fn a_child_past_its_deadline_is_killed() {
         .await
         .unwrap_err();
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        started.elapsed() < Duration::from_secs(20),
         "{:?}",
         started.elapsed()
     );
@@ -232,7 +232,7 @@ async fn children_wait_for_a_slot_and_a_check_past_the_wait_is_busy() {
     assert_eq!(step.unwrap_err(), EvalUnavailable(BUSY_MESSAGE.to_owned()));
 
     // A slot freed while waiting is taken.
-    let waiting = runner(&slots, Duration::from_secs(10));
+    let waiting = runner(&slots, Duration::from_secs(60));
     let asked = request(FLOW, None, &others);
     let check = check_with(&waiting, &asked, &check::NoWorkspaceChecks);
     let release = async {
@@ -248,7 +248,7 @@ async fn a_child_that_cannot_start_is_unavailable_not_a_limit() {
     let slots = Semaphore::new(1);
     let missing = Runner {
         slots: &slots,
-        deadline: Duration::from_secs(5),
+        deadline: Duration::from_secs(60),
         program: PathBuf::from("/nonexistent/slopd"),
     };
     let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
@@ -408,7 +408,7 @@ async fn deep_step_inputs_fail_the_step_before_any_child() {
     let slots = Semaphore::new(1);
     let missing = Runner {
         slots: &slots,
-        deadline: Duration::from_secs(5),
+        deadline: Duration::from_secs(60),
         program: PathBuf::from("/nonexistent/slopd"),
     };
     let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
@@ -453,20 +453,15 @@ async fn deep_step_inputs_fail_the_step_before_any_child() {
 async fn an_undecodable_reply_is_a_limit_not_unavailable() {
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("child");
-    std::fs::write(
+    crate::test_support::write_executable(
         &program,
-        format!("#!/bin/sh\ncat >/dev/null\necho '{REPLY_MARKER}{{\"kind\": [[['\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+        &format!("#!/bin/sh\ncat >/dev/null\necho '{REPLY_MARKER}{{\"kind\": [[['\n"),
+        0o755,
+    );
     let slots = Semaphore::new(1);
     let garbled = Runner {
         slots: &slots,
-        deadline: Duration::from_secs(5),
+        deadline: Duration::from_secs(60),
         program,
     };
     let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
@@ -485,12 +480,7 @@ async fn an_undecodable_reply_is_a_limit_not_unavailable() {
 /// A fake child: a shell script with `body`, run in place of `slopd flows-eval`.
 fn fake_child(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
     let program = dir.join(name);
-    std::fs::write(&program, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    crate::test_support::write_executable(&program, &format!("#!/bin/sh\n{body}\n"), 0o755);
     program
 }
 
@@ -499,7 +489,7 @@ async fn a_step_request_past_the_cap_fails_the_run_before_any_child() {
     let slots = Semaphore::new(1);
     let missing = Runner {
         slots: &slots,
-        deadline: Duration::from_secs(5),
+        deadline: Duration::from_secs(60),
         program: PathBuf::from("/nonexistent/slopd"),
     };
     let sources = Sources::from([("f.star".to_owned(), FLOW.to_owned())]);
@@ -542,7 +532,7 @@ async fn a_child_that_stops_reading_is_a_limit_only_when_killed() {
     let slots = Semaphore::new(1);
     let run = |program| Runner {
         slots: &slots,
-        deadline: Duration::from_secs(5),
+        deadline: Duration::from_secs(60),
         program,
     };
     let left = run(fake_child(dir.path(), "exits", "exit 3"));
@@ -582,7 +572,7 @@ async fn a_child_that_fails_its_setup_is_unavailable_whatever_the_request_size()
     for sources in [&small, &large] {
         let runner = Runner {
             slots: &slots,
-            deadline: Duration::from_secs(5),
+            deadline: Duration::from_secs(60),
             program: refused.clone(),
         };
         let step = step_with(&runner, sources, "f.star", &json!({}), None, &[]).await;
@@ -597,7 +587,7 @@ async fn a_child_that_fails_its_setup_is_unavailable_whatever_the_request_size()
     // Any other exit without a reply on a small request is still the flow's limit.
     let other = Runner {
         slots: &slots,
-        deadline: Duration::from_secs(5),
+        deadline: Duration::from_secs(60),
         program: fake_child(dir.path(), "other", "cat >/dev/null\nexit 1"),
     };
     let evaluation = step_with(&other, &small, "f.star", &json!({}), None, &[])
@@ -636,7 +626,7 @@ async fn loads_are_read_in_children_and_a_file_past_the_limit_hides_no_other() {
     let slots = Semaphore::new(1);
     let missing = Runner {
         slots: &slots,
-        deadline: Duration::from_secs(5),
+        deadline: Duration::from_secs(60),
         program: PathBuf::from("/nonexistent/slopd"),
     };
     loads_with(&missing, &files)

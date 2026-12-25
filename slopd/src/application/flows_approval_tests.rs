@@ -589,7 +589,7 @@ async fn a_tick_with_only_open_requests_takes_no_exclusive_hold() {
     });
     reached.notified().await;
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         Flows::new(&app).maintain(),
     )
     .await

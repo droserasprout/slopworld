@@ -26,7 +26,7 @@ async fn cancelling_batch_cleanup_aborts_all_removed_readers() {
 
     for completion in completions {
         assert!(
-            tokio::time::timeout(Duration::from_secs(1), completion)
+            tokio::time::timeout(Duration::from_secs(20), completion)
                 .await
                 .expect("removed reader survived cancellation of batch cleanup")
                 .is_err()

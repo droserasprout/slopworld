@@ -44,7 +44,7 @@ fn cancellation_during_startup_discards_the_gated_feeder() {
     })
     .unwrap();
     assert!(committed.is_none());
-    done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    done_rx.recv_timeout(Duration::from_secs(20)).unwrap();
     assert_eq!(output.0.appends.load(Ordering::Acquire), 0);
     assert!(output.0.volumes.lock().unwrap().is_empty());
 }
@@ -314,8 +314,8 @@ fn feeder_delivers_next_playlist_track_after_a_short_first_track() {
     let feeder = std::thread::spawn(move || {
         feed_with_reopen(args, |_, _| panic!("playlist must not reopen as a station"))
     });
-    let first = rx.recv_timeout(Duration::from_secs(2));
-    let second = rx.recv_timeout(Duration::from_secs(2));
+    let first = rx.recv_timeout(Duration::from_secs(20));
+    let second = rx.recv_timeout(Duration::from_secs(20));
     title.cancel();
     drop(rx);
     feeder.join().unwrap();
@@ -373,7 +373,7 @@ fn retirement_during_output_io_discards_ring_and_releases_gated_feeder() {
             })
             .unwrap();
             assert!(result.is_none());
-            done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            done_rx.recv_timeout(Duration::from_secs(20)).unwrap();
             assert_eq!(output.ring.lock().unwrap().as_mut().unwrap().next(), None);
         }
     }

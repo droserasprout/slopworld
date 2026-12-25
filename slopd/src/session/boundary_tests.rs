@@ -234,7 +234,7 @@ async fn cancelled_owned_shared_operation_retains_session_and_worktree_guards() 
                 .await;
         }
     });
-    tokio::time::timeout(Duration::from_secs(5), entered.wait())
+    tokio::time::timeout(Duration::from_secs(20), entered.wait())
         .await
         .unwrap();
     request.abort();
@@ -243,7 +243,7 @@ async fn cancelled_owned_shared_operation_retains_session_and_worktree_guards() 
     drop(manager.session_boundary.try_read().unwrap());
     manager.workspace.worktrees.mutation.try_lock().unwrap_err();
     release.notify_one();
-    let guard = tokio::time::timeout(Duration::from_secs(5), manager.session_boundary.write())
+    let guard = tokio::time::timeout(Duration::from_secs(20), manager.session_boundary.write())
         .await
         .unwrap();
     drop(guard);

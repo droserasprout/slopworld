@@ -117,8 +117,9 @@ async fn commit_timeout_lets_hooks_clean_up_before_the_forced_kill() {
     );
 
     let deadline = Deadline {
-        timeout: Duration::from_millis(500),
-        grace: Duration::from_secs(10),
+        // Git must have started its hook by then, on a busy machine too.
+        timeout: Duration::from_secs(3),
+        grace: Duration::from_secs(60),
     };
     let error = execute_within(dir, root, Operation::Commit("slow".into()), deadline)
         .await

@@ -169,7 +169,7 @@ async fn a_created_worktree_links_its_cards_and_a_refused_removal_is_a_value() {
 /// Re-checks a check wait until it settles.
 async fn verdict(fixture: &Fixture, spec: &WaitSpec) -> Json {
     let ctx = fixture.ctx();
-    for _ in 0..600 {
+    for _ in 0..1_200 {
         if let Checked::Ready(outcome) = fixture.check(&ctx, "checks.run", Json::Null, spec).await {
             return ready(Checked::Ready(outcome));
         }

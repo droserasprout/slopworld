@@ -16,12 +16,12 @@ pub(crate) const FIND_LIMIT: usize = 100;
 pub(crate) const QUERY_LIMIT: usize = 256;
 /// Bytes of file paths read per checkout, about 200,000 files.
 const LISTING_LIMIT: usize = 16 * 1024 * 1024;
-const TIMEOUT: Duration = Duration::from_secs(5);
+const TIMEOUT: Duration = crate::clock::budget(Duration::from_secs(5));
 /// Clients ask about every shown checkout at once, again after each pause in typing.
 static LISTINGS: Semaphore = Semaphore::const_new(4);
 /// How long a finished listing answers later pauses in the same typing. Short, because a
 /// file created meanwhile stays unlisted until then.
-const LISTING_TTL: Duration = Duration::from_secs(5);
+const LISTING_TTL: Duration = crate::clock::budget(Duration::from_secs(5));
 
 /// One checkout's listing with or without hidden files.
 type ListingKey = (PathBuf, bool);

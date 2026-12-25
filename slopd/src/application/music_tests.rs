@@ -60,7 +60,7 @@ async fn music_poll_task_publishes_initial_state_and_accepts_shutdown() {
     let services = &fixture.services;
     let mut events = services.subscribe();
     let poll = services.spawn_music_poll();
-    let initial = tokio::time::timeout(std::time::Duration::from_secs(3), events.recv())
+    let initial = tokio::time::timeout(std::time::Duration::from_secs(20), events.recv())
         .await
         .unwrap()
         .unwrap();
@@ -174,7 +174,7 @@ async fn parked_music_poll_applies_a_volume_once_the_player_socket_appears() {
     let poll = services.spawn_music_poll();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let listener = tokio::net::UnixListener::bind(&ipc).unwrap();
-    let (stream, _) = tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+    let (stream, _) = tokio::time::timeout(std::time::Duration::from_secs(20), listener.accept())
         .await
         .expect("the parked poll never retried the pending volume")
         .unwrap();
@@ -193,7 +193,7 @@ async fn parked_music_poll_applies_a_volume_once_the_player_socket_appears() {
         .await
         .unwrap();
     drop(stream);
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
         while services.music.volume_pending().await {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }

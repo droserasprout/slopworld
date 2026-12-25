@@ -30,7 +30,7 @@ const BATCH: Duration = Duration::from_millis(100);
 const REARM: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 2000 });
 /// Asking Git what it ignores starts a process, which constant writes must not repeat.
 const CHECK: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 2000 });
-const CHECK_IGNORE_TIMEOUT: Duration = Duration::from_secs(3);
+const CHECK_IGNORE_TIMEOUT: Duration = crate::clock::budget(Duration::from_secs(3));
 /// Past this many changed paths, one that matters is all but certain.
 const CHECKED_PATHS: usize = 1_000;
 

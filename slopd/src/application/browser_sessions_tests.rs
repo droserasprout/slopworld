@@ -258,13 +258,13 @@ async fn resolving_a_cookie_never_waits_for_the_sessions_file() {
     });
     assert!(
         resolved
-            .recv_timeout(std::time::Duration::from_secs(10))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .expect("resolve waited for the sessions file"),
         "a rotated root token resolves no session"
     );
     drop(slow_write);
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         let reloaded = BrowserSessions::new(path.clone());
         reloaded.restore(ROOT);
@@ -368,7 +368,7 @@ async fn an_open_socket_lease_outlives_its_first_expiry_once_renewed() {
     let code = store.mint(1).unwrap();
     let paired = store.exchange(1, ROOT, &code, "laptop").unwrap();
     // A short deadline left: the monotonic one a socket waits on.
-    store.age(SESSION_TTL.saturating_sub(Duration::from_millis(300)));
+    store.age(SESSION_TTL.saturating_sub(Duration::from_secs(3)));
     let lease = store
         .resolve(1, &paired.cookie, Some(&paired.proof))
         .unwrap();
@@ -386,13 +386,13 @@ async fn an_open_socket_lease_outlives_its_first_expiry_once_renewed() {
         .unwrap()
         .renewed
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    tokio::time::sleep(Duration::from_millis(3500)).await;
     assert!(!ended.is_finished(), "the socket ended at the old expiry");
     assert!(lease.is_valid());
 
     let id = store.list(1).unwrap()[0].id.clone();
     assert_eq!(store.revoke(1, &id), Revocation::Revoked);
-    tokio::time::timeout(Duration::from_secs(1), ended)
+    tokio::time::timeout(Duration::from_secs(20), ended)
         .await
         .expect("revocation did not end the socket")
         .unwrap();

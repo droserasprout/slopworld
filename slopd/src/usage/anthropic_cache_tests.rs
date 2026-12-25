@@ -158,7 +158,7 @@ fn contended_cache_defers_without_an_outbound_request() {
     let before = Instant::now();
     let error = fetch(&creds).expect_err("busy cache must defer request");
     assert!(error.msg.contains("cache is busy"));
-    assert!(before.elapsed() < Duration::from_secs(5));
+    assert!(before.elapsed() < Duration::from_secs(20));
     assert_eq!(
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock

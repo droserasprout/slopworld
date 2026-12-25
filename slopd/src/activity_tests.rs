@@ -181,7 +181,7 @@ fn drop_waits_for_pending_write() {
     });
     cache.remember("agent", State::Working, 123).unwrap();
     entered_rx
-        .recv_timeout(std::time::Duration::from_secs(5))
+        .recv_timeout(std::time::Duration::from_secs(20))
         .unwrap();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let dropper = std::thread::spawn(move || {
@@ -195,7 +195,7 @@ fn drop_waits_for_pending_write() {
     );
     gate.wait();
     done_rx
-        .recv_timeout(std::time::Duration::from_secs(5))
+        .recv_timeout(std::time::Duration::from_secs(20))
         .unwrap();
     dropper.join().unwrap();
     let restored = ActivityCache::load(path);

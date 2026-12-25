@@ -6,7 +6,7 @@ async fn finish_poll(manager: &SessionRuntime) {
     let task = manager.host_metadata.task.lock().await;
     // Leave the completed handle unconsumed so admission exercises its ordinary
     // reap-and-replace path on the next poll.
-    tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !task.as_ref().unwrap().is_finished() {
             tokio::task::yield_now().await;
         }
@@ -43,7 +43,7 @@ async fn slow_poll_excludes_overlap_without_blocking_session_operations() {
             }
         })
         .await;
-    tokio::time::timeout(Duration::from_secs(5), reached_rx)
+    tokio::time::timeout(Duration::from_secs(20), reached_rx)
         .await
         .unwrap()
         .unwrap();
@@ -55,7 +55,7 @@ async fn slow_poll_excludes_overlap_without_blocking_session_operations() {
         })
         .await;
     assert_eq!(inspections.load(Ordering::Relaxed), 1);
-    tokio::time::timeout(Duration::from_secs(5), manager.session_operation(async {}))
+    tokio::time::timeout(Duration::from_secs(20), manager.session_operation(async {}))
         .await
         .expect("slow inspection held the session boundary");
     assert_eq!(manager.live.read().await["shell"].host_path, "/old");
@@ -377,7 +377,7 @@ async fn unchanged_metadata_applies_without_waiting_for_the_session_boundary() {
     });
     held_rx.await.unwrap();
     tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(20),
         manager.apply_host_metadata(target(), shell_metadata("/old", "/bin/bash")),
     )
     .await

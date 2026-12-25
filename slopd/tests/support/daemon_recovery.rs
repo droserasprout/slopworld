@@ -58,7 +58,7 @@ impl Daemon {
     fn worker_view(&self) -> wire::SessionView {
         let bytes = ureq::get(&format!("http://{}/api/sessions", self.address))
             .config()
-            .timeout_global(Some(Duration::from_secs(3)))
+            .timeout_global(Some(Duration::from_secs(20)))
             .build()
             .header("x-slop-token", &self.token)
             .call()
@@ -135,7 +135,7 @@ impl Daemon {
     async fn offline_output(&self, text: &str) {
         self.checked_tmux(&["send-keys", "-t", WORKER, "-l", text]);
         self.checked_tmux(&["send-keys", "-t", WORKER, "Enter"]);
-        tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             loop {
                 let bytes = self.checked_tmux(&["capture-pane", "-p", "-t", WORKER]);
                 if String::from_utf8(bytes)
@@ -165,7 +165,7 @@ async fn send(socket: &mut Socket, payload: wire::client_message::Payload) {
 }
 
 async fn screen_containing(socket: &mut Socket, marker: &str) -> wire::ScreenView {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             let message = socket.next().await.expect("socket closed").unwrap();
             if let WsMessage::Binary(bytes) = message

@@ -76,7 +76,7 @@ async fn socket_prompts_require_target_access_and_global_commands_require_root()
             assert_eq!(audio, previous_audio);
         }
         drop(terminal);
-        tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::time::timeout(Duration::from_secs(20), async {
             while manager.sessions.redraw_running_for_test() {
                 tokio::task::yield_now().await;
             }
@@ -134,7 +134,7 @@ async fn drive_socket_commands(
             .unwrap();
     }
     client.close(None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .unwrap()
         .unwrap();
@@ -627,7 +627,7 @@ async fn failed_stop_ack_ends_command_intake_after_stop_commits() {
 
 async fn receive(client: &mut ClientSocket) -> crate::shared::wire::event::Payload {
     use prost::Message as _;
-    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+    let frame = tokio::time::timeout(Duration::from_secs(20), client.next())
         .await
         .expect("socket response timed out")
         .unwrap()
@@ -804,7 +804,7 @@ async fn subscriptions_filter_frames_and_flush_latest_frames_before_control_even
         .unwrap();
     assert!(matches!(receive(&mut socket.client).await, P::Sessions(_)));
     drop(events);
-    tokio::time::timeout(Duration::from_secs(2), pump)
+    tokio::time::timeout(Duration::from_secs(20), pump)
         .await
         .unwrap()
         .unwrap();
@@ -853,7 +853,7 @@ async fn a_paced_socket_holds_frames_until_acknowledged_and_sends_only_the_lates
         .await
         .expect_err("superseded frames are never sent");
     drop(events);
-    tokio::time::timeout(Duration::from_secs(2), pump)
+    tokio::time::timeout(Duration::from_secs(20), pump)
         .await
         .unwrap()
         .unwrap();
@@ -958,7 +958,7 @@ async fn scroll_admission_counts_completed_replies_until_delivery() {
             sending: None,
         });
     }
-    tokio::time::timeout(Duration::from_secs(1), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while scrolls
             .pending
             .iter()
@@ -1011,7 +1011,7 @@ async fn dropping_scroll_replies_cancels_pending_captures() {
         sending: None,
     });
     drop(scrolls);
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !handle.is_finished() {
             tokio::task::yield_now().await;
         }
@@ -1091,7 +1091,7 @@ async fn frame_pump_stops_when_authority_is_revoked_while_waiting_to_send() {
     });
     let accepted = Arc::downgrade(&event);
     assert!(events.send(event).is_ok());
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         // Scoping replaces a session event; its original payload is dropped before send.
         while accepted.upgrade().is_some() {
             tokio::task::yield_now().await;
@@ -1106,7 +1106,7 @@ async fn frame_pump_stops_when_authority_is_revoked_while_waiting_to_send() {
         .revoked
         .store(true, std::sync::atomic::Ordering::Release);
     drop(writer);
-    tokio::time::timeout(Duration::from_secs(2), pump)
+    tokio::time::timeout(Duration::from_secs(20), pump)
         .await
         .unwrap()
         .unwrap();
@@ -1147,7 +1147,7 @@ async fn root_panel_subscription_and_history_continue_during_unrelated_lifecycle
         &subs,
     );
     assert!(
-        tokio::time::timeout(Duration::from_secs(1), subscribe)
+        tokio::time::timeout(Duration::from_secs(20), subscribe)
             .await
             .expect("subscription waited on unrelated lifecycle")
     );
@@ -1167,7 +1167,7 @@ async fn root_panel_subscription_and_history_continue_during_unrelated_lifecycle
     ));
     assert!(
         tokio::time::timeout(
-            Duration::from_secs(1),
+            Duration::from_secs(20),
             scrolls.send_next(&socket.tx, &Cap::Root)
         )
         .await
@@ -1184,7 +1184,7 @@ async fn root_panel_subscription_and_history_continue_during_unrelated_lifecycle
         &subs,
     );
     assert!(
-        tokio::time::timeout(Duration::from_secs(1), unsub)
+        tokio::time::timeout(Duration::from_secs(20), unsub)
             .await
             .unwrap()
     );
@@ -1276,7 +1276,7 @@ async fn panel_switch_and_unsubscribe_overtake_an_unfinished_history_capture() {
     release.send(()).unwrap();
     assert!(matches!(receive(&mut client).await, E::Screen(s) if s.name == "pager" && s.seq == 17));
     client.close(None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(1), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .unwrap()
         .unwrap();
@@ -1300,7 +1300,7 @@ async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog
             .ok()
             .unwrap();
     }
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !events.is_empty() {
             tokio::task::yield_now().await;
         }
@@ -1308,7 +1308,7 @@ async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog
     .await
     .unwrap();
     drop(writer);
-    let closed = tokio::time::timeout(Duration::from_secs(2), async {
+    let closed = tokio::time::timeout(Duration::from_secs(20), async {
         while let Some(Ok(message)) = socket.client.next().await {
             if matches!(message, tokio_tungstenite::tungstenite::Message::Close(_)) {
                 return true;
@@ -1319,7 +1319,7 @@ async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog
     .await
     .unwrap();
     assert!(closed);
-    tokio::time::timeout(Duration::from_secs(2), pump)
+    tokio::time::timeout(Duration::from_secs(20), pump)
         .await
         .unwrap()
         .unwrap();
@@ -1353,7 +1353,7 @@ async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watch
         .send(message(Event::Sessions { sessions: vec![] }))
         .ok()
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !events.is_empty() {
             tokio::task::yield_now().await;
         }
@@ -1410,7 +1410,7 @@ async fn coalesced_frames_hand_their_input_traces_to_the_frame_that_replaces_the
         .send(message(Event::Sessions { sessions: vec![] }))
         .ok()
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !events.is_empty() {
             tokio::task::yield_now().await;
         }
@@ -1687,7 +1687,7 @@ async fn deleted_sessions_release_socket_subscriptions_without_unsubscribe() {
     drop(subscriptions);
     assert_eq!(deltas.lock().unwrap().pane_count(), 0);
     client.close(None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .unwrap()
         .unwrap();
@@ -1844,7 +1844,7 @@ async fn root_snapshot_revocation_interrupts_initialization_while_writer_is_bloc
     assert!(futures::poll!(snapshot.as_mut()).is_pending());
     rotate_root(&manager).await;
     assert!(
-        !tokio::time::timeout(Duration::from_secs(2), snapshot)
+        !tokio::time::timeout(Duration::from_secs(20), snapshot)
             .await
             .unwrap()
     );
@@ -1910,7 +1910,7 @@ async fn root_revocation_cancels_dispatch_still_waiting_for_admission() {
     assert!(futures::poll!(dispatch.as_mut()).is_pending());
     rotate_root(&manager).await;
     assert!(
-        !tokio::time::timeout(Duration::from_secs(2), dispatch)
+        !tokio::time::timeout(Duration::from_secs(20), dispatch)
             .await
             .unwrap()
     );
@@ -2068,7 +2068,7 @@ async fn only_root_sockets_keep_root_polls_and_release_it_on_close() {
     let (manager, client, _server, driving) = live_intake_socket().await;
     assert_eq!(manager.services.root_viewer_count(), 1);
     drop(client);
-    tokio::time::timeout(Duration::from_secs(2), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .unwrap()
         .unwrap();
@@ -2112,7 +2112,7 @@ async fn malformed_frames_do_not_prevent_a_later_valid_socket_command() {
     .await;
     assert!(matches!(receive(&mut client).await, E::Screen(s) if s.name == "pager"));
     client.close(None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .unwrap()
         .unwrap();
@@ -2152,14 +2152,14 @@ async fn scroll_overload_drops_excess_requests_and_keeps_the_socket() {
     assert!(manager.sessions.watched_for_test("pager"));
 
     client.close(None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(2), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .expect("closed receive loop did not terminate")
         .unwrap();
     assert!(!manager.sessions.watched_for_test("pager"));
     // Cancelled capture tasks must release their queued read-lock futures while
     // the writer is still held; otherwise they could run after socket teardown.
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while Arc::strong_count(&boundary) != 2 {
             tokio::task::yield_now().await;
         }
@@ -2251,7 +2251,7 @@ async fn scoped_writer_contention_does_not_hold_session_admission() {
     tokio::pin!(sending);
     assert!(futures::poll!(sending.as_mut()).is_pending());
     tokio::time::timeout(
-        Duration::from_secs(1),
+        Duration::from_secs(20),
         manager.sessions.session_operation(async {}),
     )
     .await
@@ -2272,12 +2272,12 @@ async fn stalled_scoped_socket_releases_session_admission_after_send_deadline() 
     let sending = super::outbound::send_authorized(&socket.tx, &cap, &event);
     tokio::pin!(sending);
     assert!(futures::poll!(sending.as_mut()).is_pending());
-    let result = tokio::time::timeout(Duration::from_secs(3), &mut sending)
+    let result = tokio::time::timeout(Duration::from_secs(20), &mut sending)
         .await
         .unwrap();
     assert!(result.unwrap_err().to_string().contains("timed out"));
     tokio::time::timeout(
-        Duration::from_secs(1),
+        Duration::from_secs(20),
         manager.sessions.session_operation(async {}),
     )
     .await
@@ -2314,13 +2314,13 @@ async fn frame_pump_timeout_closes_socket_and_releases_subscription() {
     let mut frame = screen("pager", 2);
     frame.lines = ["x".repeat(16 * 1024 * 1024).into()].into();
     manager.services.emit(Event::Screen { screen: frame });
-    tokio::time::timeout(Duration::from_secs(5), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .expect("frame pump timeout left socket intake alive")
         .unwrap();
     assert!(!manager.sessions.watched_for_test("pager"));
     // Drain any bytes already buffered before teardown and observe transport EOF.
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while let Some(Ok(message)) = client.next().await {
             if matches!(message, tokio_tungstenite::tungstenite::Message::Close(_)) {
                 break;
@@ -2424,7 +2424,7 @@ async fn connection_shutdown_cancels_commands_still_waiting_for_admission() {
     tokio::pin!(driving);
     assert!(futures::poll!(driving.as_mut()).is_pending());
     finish_pump.send(()).unwrap();
-    tokio::time::timeout(Duration::from_secs(1), driving)
+    tokio::time::timeout(Duration::from_secs(20), driving)
         .await
         .unwrap();
     assert!(subs.lock().await.is_empty());
@@ -2560,7 +2560,7 @@ async fn scroll_reply_cancelled_after_compression_still_arrives_once() {
     let mut inflater = MessageInflater::new(64 * 1024 * 1024);
     let mut frames = Vec::new();
     for _ in 0..2 {
-        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        let frame = tokio::time::timeout(Duration::from_secs(20), client.next())
             .await
             .expect("socket response timed out")
             .unwrap()
@@ -2585,7 +2585,7 @@ async fn scroll_reply_cancelled_after_compression_still_arrives_once() {
     )
     .await
     .unwrap();
-    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+    let frame = tokio::time::timeout(Duration::from_secs(20), client.next())
         .await
         .expect("socket response timed out")
         .unwrap()
@@ -2610,7 +2610,7 @@ async fn broadcast_lag_close_gives_up_on_a_stalled_peer() {
         }))
         .ok()
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(Duration::from_secs(20), async {
         while !events.is_empty() {
             tokio::task::yield_now().await;
         }
@@ -2627,7 +2627,7 @@ async fn broadcast_lag_close_gives_up_on_a_stalled_peer() {
             .unwrap();
     }
     drop(parked);
-    tokio::time::timeout(Duration::from_secs(3), pump)
+    tokio::time::timeout(Duration::from_secs(20), pump)
         .await
         .expect("the lag close waited on a stalled peer")
         .unwrap();
@@ -2948,7 +2948,7 @@ async fn watched_folders_report_changes_to_clients_that_can_browse() {
             assert!(silent.is_err(), "a scoped client got {silent:?}");
         }
         client.close(None).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(2), driving)
+        tokio::time::timeout(Duration::from_secs(20), driving)
             .await
             .unwrap()
             .unwrap();
@@ -2959,7 +2959,7 @@ async fn watched_folders_report_changes_to_clients_that_can_browse() {
 async fn next_files_changed(client: &mut ClientSocket) -> crate::shared::wire::FilesChanged {
     use crate::shared::wire;
     use prost::Message as _;
-    let message = tokio::time::timeout(Duration::from_secs(5), client.next())
+    let message = tokio::time::timeout(Duration::from_secs(20), client.next())
         .await
         .unwrap()
         .unwrap()

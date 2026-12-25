@@ -93,7 +93,7 @@ async fn large_gitignore_classification_does_not_deadlock() {
 
     let mut visible = list_dir(&dir, true, false, 500, "", false).await.unwrap();
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         filter_gitignored(&dir, &mut visible, false),
     )
     .await
@@ -103,7 +103,7 @@ async fn large_gitignore_classification_does_not_deadlock() {
 
     let mut hidden = list_dir(&dir, true, false, 500, "", false).await.unwrap();
     tokio::time::timeout(
-        std::time::Duration::from_secs(5),
+        std::time::Duration::from_secs(20),
         filter_gitignored(&dir, &mut hidden, true),
     )
     .await

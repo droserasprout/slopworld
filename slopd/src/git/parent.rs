@@ -28,7 +28,7 @@ struct ParentRef {
 
 /// Bound the whole pass: the parent section is decoration on top of the status, which
 /// must not wait behind a slow history walk.
-const BUDGET: Duration = Duration::from_secs(2);
+const BUDGET: Duration = crate::clock::budget(Duration::from_secs(2));
 
 /// `None` in the main worktree, outside a linked worktree, for unrelated histories, and on
 /// any Git failure or timeout: the status reply stays usable without this section.

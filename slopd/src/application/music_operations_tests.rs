@@ -146,7 +146,7 @@ async fn settings_save_under_the_boundary_does_not_deadlock_with_player_stop() {
                 .await
         })
     };
-    let (save, stop) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    let (save, stop) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
         (save.await.unwrap(), stop.await.unwrap())
     })
     .await

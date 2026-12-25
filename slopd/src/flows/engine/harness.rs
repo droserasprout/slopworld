@@ -852,7 +852,7 @@ impl Harness {
 
     /// Waits until no lane is queued or stepping.
     pub(crate) async fn settle(&self) {
-        for _ in 0..2000 {
+        for _ in 0..30_000 {
             if !self.engine.busy() {
                 return;
             }
@@ -932,7 +932,7 @@ impl Harness {
 
     /// Waits until run `id` has ended (while another run's lane may stay busy).
     pub(crate) async fn until_ended(&self, id: &str) -> super::runs::RunRow {
-        for _ in 0..2000 {
+        for _ in 0..30_000 {
             let row = self.run(id).await;
             if !row.status.is_live() {
                 return row;

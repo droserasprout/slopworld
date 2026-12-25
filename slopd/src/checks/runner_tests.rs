@@ -48,20 +48,24 @@ async fn the_time_limit_kills_the_whole_process_group() {
     let dir = tempfile::tempdir().unwrap();
     let marker = dir.path().join("survived");
     let (_keep, cancel) = never_canceled();
-    // A background child would outlive a leader-only kill and write the marker.
-    let command = format!("(sleep 2; touch {}) & sleep 30", marker.display());
+    // A background child would outlive a leader-only kill and go on writing.
+    let command = format!(
+        "(while :; do echo x >> {}; sleep 0.05; done) & sleep 60",
+        marker.display()
+    );
     let started = Instant::now();
-    let ended = execute(
-        job(dir.path(), &command, Duration::from_millis(300)),
-        cancel,
-    )
-    .await
-    .unwrap();
+    let ended = execute(job(dir.path(), &command, Duration::from_secs(1)), cancel)
+        .await
+        .unwrap();
     assert_eq!(ended, Ended::TimedOut);
-    assert!(started.elapsed() < Duration::from_secs(10));
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(
-        !marker.exists(),
+    assert!(started.elapsed() < Duration::from_secs(30));
+    // Killed processes may take a moment to go.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let written = std::fs::read(&marker).unwrap_or_default().len();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        std::fs::read(&marker).unwrap_or_default().len(),
+        written,
         "a process of the group survived the time limit"
     );
 }
@@ -76,7 +80,7 @@ async fn cancellation_kills_a_running_check() {
     ));
     tokio::time::sleep(Duration::from_millis(200)).await;
     sender.send(true).unwrap();
-    let ended = tokio::time::timeout(Duration::from_secs(10), run)
+    let ended = tokio::time::timeout(Duration::from_secs(20), run)
         .await
         .unwrap()
         .unwrap()

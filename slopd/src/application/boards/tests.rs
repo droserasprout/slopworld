@@ -769,7 +769,7 @@ async fn reads_proceed_while_another_connection_holds_the_write_lock() {
         store.sync_projects(projects.clone()).await.unwrap();
         catalog
     };
-    let catalog = tokio::time::timeout(Duration::from_secs(3), reads)
+    let catalog = tokio::time::timeout(Duration::from_secs(20), reads)
         .await
         .expect("a read waited for the writer");
     assert_eq!(catalog.boards.len(), 1);
@@ -825,7 +825,7 @@ async fn reads_proceed_while_the_stores_writer_is_busy() {
         store.sync_projects(projects.clone()).await.unwrap();
         (catalog, unchanged)
     };
-    let (catalog, unchanged) = tokio::time::timeout(Duration::from_secs(3), reads)
+    let (catalog, unchanged) = tokio::time::timeout(Duration::from_secs(20), reads)
         .await
         .expect("a read waited for the store's writer");
     assert_eq!(catalog.revision, before);

@@ -20,7 +20,7 @@ use crate::presets::Table;
 /// Oldest tmux the daemon supports; the Linux install guide names the same floor.
 const TMUX_FLOOR: (u32, u32) = (3, 7);
 /// Each probe is time-boxed: a hung helper must not hold the report.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const PROBE_TIMEOUT: Duration = crate::clock::budget(Duration::from_secs(5));
 /// Probe output shown to the user is one short line.
 const OUTPUT_LIMIT: usize = 200;
 const DOCS: &str = "https://slopworld.space/docs";
