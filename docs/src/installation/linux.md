@@ -24,6 +24,10 @@ manager.
 curl -fsSL https://slopworld.space/install.py | python3 -
 ```
 
+On Arch, update the system first with `sudo pacman -Syu`. With old package lists, pacman
+cannot download what SlopWorld needs, and the installer does not upgrade your system for you.
+On Debian and Ubuntu the installer refreshes the lists itself, and dnf does so on Fedora.
+
 The installer shows three components. Move with Up and Down, toggle with Space, and press
 Enter to install:
 
@@ -192,7 +196,11 @@ url=https://github.com/droserasprout/slopworld/releases/download/{{#constant rel
 
 ### Arch Linux
 
+Update the system first. Do not refresh the lists alone with `pacman -Sy`: Arch does not
+support partial upgrades.
+
 ```sh
+sudo pacman -Syu
 for p in slopd slopctl; do wget "$url/$p-$v-x86_64.pkg.tar.zst"; done
 sudo pacman -U ./slopd-$v-x86_64.pkg.tar.zst ./slopctl-$v-x86_64.pkg.tar.zst
 ```
@@ -204,6 +212,7 @@ Older releases do not have tmux 3.7.
 ```sh
 arch=$(dpkg --print-architecture)
 for p in slopd slopctl; do wget "$url/$p-$v-$arch.deb"; done
+sudo apt update
 sudo apt install ./slopd-$v-$arch.deb ./slopctl-$v-$arch.deb
 ```
 
@@ -279,7 +288,11 @@ Without either lingering flag, the installer prints the command to turn it on. W
 - It downloads packages to a private directory in `/tmp`, checks them against the release's
   checksums, and deletes them afterwards. Checksums catch damage, not tampering; you can
   [verify a download](../development/releases.md#verify-a-download).
-- On Debian and Ubuntu it stops before changing anything if apt cannot install tmux 3.7.
+- On Debian and Ubuntu it runs `apt update` first, and stops before installing anything if
+  apt cannot install tmux 3.7. If apt cannot refresh its lists, it continues with the old ones.
+- On Arch it never refreshes the lists or upgrades the system. It warns if the lists are
+  missing or a week old. If pacman cannot install the packages, nothing changes: run
+  `sudo pacman -Syu`, then the installer again.
 - On a first installation it enables and starts `slopd.service`, then waits up to 30 seconds
   for it. On an update it restarts the daemon only if it was running.
 - If you run it as root, it installs the packages and prints the service commands for you to

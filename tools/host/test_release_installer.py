@@ -3,9 +3,11 @@
 import contextlib
 import hashlib
 import io
+import os
 import shlex
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -151,6 +153,7 @@ def test_download_failures_prevent_any_install_and_clean_temporary_files(damage:
         patch.object(installer, 'select_components', return_value=['slopd', 'slopctl']),
         patch.object(installer, 'download', side_effect=download),
         patch.object(installer, 'install_packages') as install,
+        patch.object(installer, 'refresh_package_lists', return_value=True),
         patch.object(installer, 'tmux_problem', return_value=None),
         patch.object(installer, 'setup_daemon', return_value=True),
     ):
@@ -224,6 +227,7 @@ def test_failed_install_cleans_downloads_and_propagates_failure(tmp_path: Path) 
         patch.object(installer, 'installed_versions', return_value={}),
         patch.object(installer, 'select_components', return_value=['slopctl']),
         patch.object(installer, 'fetch_packages', side_effect=fetch),
+        patch.object(installer, 'refresh_package_lists', return_value=True),
         patch.object(installer, 'install_packages', side_effect=subprocess.CalledProcessError(1, ['apt'])),
         pytest.raises(subprocess.CalledProcessError),
     ):
@@ -557,6 +561,7 @@ def cli_install(*arguments: str, installed: dict[str, str] | None = None) -> Abs
         patch('tools.host.release_installer.sys.argv', ['install.py', '--install', *arguments, '--version', '1.2.3']),
         patch.object(installer, 'detect_host', return_value=installer.Host('debian', 'amd64', 'Host')),
         patch.object(installer, 'installed_versions', return_value=installed or {}),
+        patch.object(installer, 'refresh_package_lists', return_value=True),
         patch.object(installer, 'fetch_packages', return_value=[]),
         patch.object(installer, 'install_packages'),
         patch.object(installer, 'remove_packages'),
@@ -617,6 +622,109 @@ def test_linger_flags_are_exclusive() -> None:
     with cli_install('slopd', '--linger', '--no-linger'), pytest.raises(SystemExit) as error:
         installer.main()
     assert error.value.code == 2
+
+
+def package_manager_run(
+    distribution: str, *arguments: str, failing: str = '', status: int = 100
+) -> tuple[list[str], AbstractContextManager[None]]:
+    """Run main() as root against fake package managers; return the commands they saw."""
+    commands: list[str] = []
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        text = shlex.join(word for word in command if word not in ('env', 'DEBIAN_FRONTEND=noninteractive'))
+        commands.append(text)
+        failed = bool(failing) and text.startswith(failing)
+        if failed and kwargs.get('check'):
+            raise subprocess.CalledProcessError(status, command)
+        return subprocess.CompletedProcess(command, status if failed else 0, '  Candidate: 3.7-1\n', '')
+
+    return commands, _patches(
+        patch('tools.host.release_installer.sys.argv', ['install.py', *arguments, '--version', '1.2.3']),
+        patch('tools.host.release_installer.os.geteuid', return_value=0),
+        patch('tools.host.release_installer.subprocess.run', side_effect=run),
+        patch.object(installer, 'detect_host', return_value=installer.Host(distribution, 'amd64', 'Host')),
+        patch.object(installer, 'installed_versions', return_value={}),
+        patch.object(installer, 'fetch_packages', return_value=[Path('/tmp/x/slopd')]),
+        patch.object(installer, 'stale_lists_notice', return_value=None),
+    )
+
+
+def test_apt_lists_are_refreshed_before_the_tmux_check_and_the_installation() -> None:
+    commands, host = package_manager_run('debian', '--install', 'slopd')
+    with host:
+        installer.main()
+    names = [' '.join(command.split()[:2]) for command in commands]
+    assert names == ['apt update', 'dpkg-query -W', 'apt-cache policy', 'apt install']
+
+
+@pytest.mark.parametrize('distribution,manager', [('arch', 'pacman'), ('fedora', 'dnf')])
+def test_other_package_managers_only_run_the_installation(distribution: str, manager: str) -> None:
+    commands, host = package_manager_run(distribution, '--install', 'slopd')
+    with host:
+        installer.main()
+    # Above all, no pacman -Sy and no unasked system upgrade.
+    assert [command.split()[0] for command in commands] == [manager]
+    assert '-S' not in commands[0]
+
+
+def test_a_removal_does_not_refresh_lists() -> None:
+    commands, host = package_manager_run('debian', '--remove', 'slopctl')
+    with host, patch.object(installer, 'installed_versions', return_value={'slopctl': '1.0.0'}):
+        installer.main()
+    assert [' '.join(command.split()[:2]) for command in commands] == ['apt remove']
+
+
+def test_a_broken_apt_source_does_not_stop_the_installation(capsys: pytest.CaptureFixture[str]) -> None:
+    commands, host = package_manager_run('debian', '--install', 'slopd', failing='apt update')
+    with host:
+        installer.main()
+    assert commands[-1].startswith('apt install')
+    assert 'continuing with the lists on this machine' in capsys.readouterr().out
+
+
+def test_a_refused_sudo_stops_at_the_refresh() -> None:
+    commands, host = package_manager_run('debian', '--install', 'slopd', failing='apt update', status=1)
+    with host, pytest.raises(subprocess.CalledProcessError):
+        installer.main()
+    assert len(commands) == 1
+
+
+def test_failures_after_a_failed_refresh_name_the_refresh() -> None:
+    host = installer.Host('debian', 'amd64', 'Host')
+    error = subprocess.CalledProcessError(100, ['apt'])
+    advice = installer.install_failure(host, error, refreshed=False)
+    assert advice is not None and 'sudo apt update' in advice
+    assert installer.install_failure(host, error, refreshed=True) is None
+    with (
+        cli_install('slopd'),
+        patch.object(installer, 'refresh_package_lists', return_value=False),
+        patch.object(installer, 'tmux_problem', return_value='OLD TMUX'),
+        pytest.raises(ValueError, match='sudo apt update'),
+    ):
+        installer.main()
+
+
+def test_a_failed_pacman_transaction_says_to_upgrade_and_rerun() -> None:
+    _, host = package_manager_run('arch', '--install', 'slopd', failing='pacman -U', status=1)
+    with host, pytest.raises(ValueError, match=r'sudo pacman -Syu\n') as error:
+        installer.main()
+    assert 'run this installer again' in str(error.value)
+
+
+@pytest.mark.parametrize('days,expected', [(None, 'missing'), (10, '10 days old'), (1, None)])
+def test_old_or_missing_pacman_lists_are_announced(tmp_path: Path, days: int | None, expected: str | None) -> None:
+    if days is not None:
+        # A repository that is no longer enabled leaves an old list behind.
+        for name, age in (('core.db', days), ('community.db', 900)):
+            (tmp_path / name).touch()
+            changed = time.time() - age * 86400 - 60
+            os.utime(tmp_path / name, (changed, changed))
+    notice = installer.stale_lists_notice(installer.Host('arch', 'amd64', 'Host'), tmp_path)
+    if expected is None:
+        assert notice is None
+    else:
+        assert notice is not None and expected in notice and 'sudo pacman -Syu' in notice
+    assert installer.stale_lists_notice(installer.Host('fedora', 'amd64', 'Host'), tmp_path) is None
 
 
 class UserManager:

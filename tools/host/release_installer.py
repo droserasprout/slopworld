@@ -40,6 +40,9 @@ DOCS = 'https://slopworld.space/docs'
 TMUX_MINIMUM = (3, 7)
 # The unit starts at once; the API answers after the daemon has opened its stores.
 READY_TIMEOUT = 30.0
+# Arch mirrors drop a package as soon as a newer one replaces it, so older lists name missing files.
+STALE_LISTS_DAYS = 7
+PACMAN_LISTS = Path('/var/lib/pacman/sync')
 
 
 @dataclass(frozen=True)
@@ -160,6 +163,69 @@ def plan_changes(host: Host, installed: dict[str, str], install: list[str], remo
         [name for name in COMPONENTS if name in wanted],
         [name for name in COMPONENTS if name in unwanted and name in installed],
     )
+
+
+def refresh_package_lists(host: Host, noninteractive: bool = False) -> bool:
+    """Refresh apt's lists before anything reads them; return False when apt could not.
+
+    dnf refreshes expired metadata by itself. pacman must not refresh alone: installing
+    from new lists on an old system is a partial upgrade, which Arch does not support.
+    """
+    if host.distribution != 'debian':
+        return True
+    try:
+        run_package_manager(['apt', 'update'], noninteractive)
+    except subprocess.CalledProcessError as error:
+        # 100 is apt's own failure, such as one broken third-party source; the lists
+        # may still do. Anything else, such as a refused sudo, would fail again later.
+        if error.returncode != 100:
+            raise
+        print('apt could not refresh its package lists; continuing with the lists on this machine.', flush=True)
+        return False
+    return True
+
+
+def pacman_lists_age(directory: Path = PACMAN_LISTS) -> int | None:
+    """Days since the newest repository change these lists know; None when there are no lists."""
+    # pacman gives each list the server's modification time, not the download time.
+    changed = [path.stat().st_mtime for path in directory.glob('*.db')]
+    return max(0, int((time.time() - max(changed)) / 86400)) if changed else None
+
+
+def stale_lists_notice(host: Host, directory: Path = PACMAN_LISTS) -> str | None:
+    """Warn before a pacman transaction that old lists will probably break."""
+    if host.distribution != 'arch':
+        return None
+    age = pacman_lists_age(directory)
+    if age is not None and age < STALE_LISTS_DAYS:
+        return None
+    state = 'missing' if age is None else f'{age} days old'
+    return (
+        f"pacman's package lists are {state}, so it may not find or download what SlopWorld needs.\n"
+        'If that happens, nothing is installed. Update the system, then run this installer again:\n'
+        '  sudo pacman -Syu'
+    )
+
+
+def install_failure(host: Host, error: subprocess.CalledProcessError, refreshed: bool) -> str | None:
+    """Say what to do about a failed install that old package lists may explain, else None."""
+    if host.distribution == 'arch':
+        return (
+            f'pacman did not install the packages (exit status {error.returncode}).\n'
+            'If it could not find or download a package above (for example "404" or "could not satisfy\n'
+            'dependencies"), the package lists on this machine are out of date. Update the whole system,\n'
+            'then run this installer again:\n'
+            '  sudo pacman -Syu\n'
+            'Do not use pacman -Sy alone: Arch does not support partial upgrades.'
+        )
+    if host.distribution == 'debian' and not refreshed:
+        return (
+            f'apt did not install the packages (exit status {error.returncode}), and it could not refresh its'
+            ' package lists before that.\n'
+            'Fix what this command reports, then run the installer again:\n'
+            '  sudo apt update'
+        )
+    return None
 
 
 def version_prefix(version: str) -> tuple[int, int] | None:
@@ -578,16 +644,27 @@ def main() -> None:
         return
     print('Install/update: ' + (', '.join(plan.install) or 'none'))
     print('Remove: ' + (', '.join(plan.remove) or 'none'))
-    # Preflight before any download, so an unsatisfiable dependency changes nothing.
+    # The tmux check and the installation both read the package lists, so refresh them first.
+    refreshed = refresh_package_lists(host, explicit) if plan.install else True
+    # Preflight before any download, so an unsatisfiable dependency installs nothing.
     if 'slopd' in plan.install and not args.no_tmux_check and (problem := tmux_problem(host)):
+        if not refreshed:
+            problem += '\napt could not refresh its package lists, so this may be wrong. Fix: sudo apt update'
         raise ValueError(problem)
+    if plan.install and (notice := stale_lists_notice(host)):
+        print(notice)
     # Verify and install before removing anything. Failed downloads/installations
     # must not trigger removals. Package transactions are not jointly atomic.
     if plan.install:
         version = version or release_version(args.version)
         with tempfile.TemporaryDirectory(prefix='slopworld-', dir='/tmp') as temporary:
             packages = fetch_packages(host, version, plan.install, Path(temporary))
-            install_packages(host, packages, explicit)
+            try:
+                install_packages(host, packages, explicit)
+            except subprocess.CalledProcessError as error:
+                if (advice := install_failure(host, error, refreshed)) is None:
+                    raise
+                raise ValueError(advice) from error
     remove_packages(host, plan.remove, explicit)
     print('Package changes completed.')
     if 'slopd' in plan.install:
