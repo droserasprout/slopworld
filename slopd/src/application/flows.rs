@@ -423,16 +423,15 @@ impl Flows {
                 "task session has no stable identity".to_owned(),
             )));
         }
-        let project = self
-            .config()
-            .await
+        let config = self.config().await;
+        let project = config
             .project(&session.project)
             .map(|project| project.id.clone());
         Ok(Caller::Agent(AgentCaller {
+            access: config.acting_permissions(&session).flows,
             identity: session.state_id,
             name: principal.to_owned(),
             project,
-            access: session.permissions.flows,
         }))
     }
 

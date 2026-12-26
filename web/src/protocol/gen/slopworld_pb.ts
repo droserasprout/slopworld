@@ -6348,21 +6348,21 @@ export type LandReq = Message<"slopworld.LandReq"> & {
   keepWorktree: boolean;
 
   /**
-   * Root only: land although a linked card has unchecked checklist items.
+   * Administrative: land although a linked card has unchecked checklist items.
    *
    * @generated from field: bool force_checklist = 5;
    */
   forceChecklist: boolean;
 
   /**
-   * Root only: land without passing checks; the reason is recorded on the cards.
+   * Administrative: land without passing checks; the reason is recorded on the cards.
    *
    * @generated from field: string skip_checks_reason = 6;
    */
   skipChecksReason: string;
 
   /**
-   * Root only: land although the branch moved since a linked card entered review.
+   * Administrative: land although the branch moved since a linked card entered review.
    *
    * @generated from field: bool force_review = 7;
    */

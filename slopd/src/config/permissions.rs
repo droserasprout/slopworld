@@ -169,6 +169,23 @@ impl AgentPermissions {
         }
     }
 
+    /// Every permission at its widest: what an agent with SlopWorld control may do.
+    pub(crate) fn full() -> Self {
+        Self {
+            followup: PermissionScope::AllAgents,
+            cancel: PermissionScope::AllAgents,
+            terminal: PermissionScope::AllAgents,
+            lifecycle: PermissionScope::AllAgents,
+            delete: PermissionScope::AllAgents,
+            board_access: BoardAccess::Admin,
+            boards: BoardScope::All,
+            spawn: ProjectScope::All,
+            worktrees: ProjectScope::All,
+            land: ProjectScope::All,
+            flows: ProjectScope::All,
+        }
+    }
+
     /// Landing takes both permissions, so it reaches only as far as the narrower one.
     pub(crate) fn landing(&self) -> ProjectScope {
         self.worktrees.min(self.land)

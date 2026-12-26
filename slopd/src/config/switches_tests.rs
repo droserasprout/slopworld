@@ -36,15 +36,7 @@ fn with_every_switch_off_only_the_protections_apply() {
             "{protection} missing from {names:?}"
         );
     }
-    for access in [
-        "ssh-agent",
-        "docker",
-        "systemd",
-        "x11",
-        "slopworld-control",
-        "wayland",
-        "audio",
-    ] {
+    for access in ["ssh-agent", "docker", "systemd", "x11", "wayland", "audio"] {
         assert!(
             !names.iter().any(|name| name == access),
             "{access} applied while off"
@@ -80,18 +72,14 @@ fn an_allowed_path_wins_over_another_switch_hide_list() {
 #[test]
 fn app_and_agent_presets_cannot_apply_what_a_switch_owns() {
     let session = SessionCfg {
-        sandbox: vec![
-            "containers".into(),
-            "slopworld-control".into(),
-            "codex".into(),
-        ],
+        sandbox: vec!["containers".into(), "x11".into(), "codex".into()],
         ..Default::default()
     };
     let names = resolved(&Config::default(), &session);
     assert!(
         !names
             .iter()
-            .any(|name| name == "containers" || name == "slopworld-control")
+            .any(|name| name == "containers" || name == "x11")
     );
     assert!(names.iter().any(|name| name == "codex"));
 }

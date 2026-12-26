@@ -62,9 +62,9 @@ slopctl worktree remove 'agent-*' --project repo --delete-files --delete-branch
 - `--delete-branch` also deletes the branch, if another local branch has its commits. For a
   checkout you added, it needs `--delete-files`.
 - `--delete-files` deletes the files and Git registration of a checkout you added. It needs
-  the root token.
+  the root token or [SlopWorld control](../sandbox/security.md#slopworld-control).
 - `--force` throws away uncommitted and extra files, a Git worktree lock, and commits that
-  no other local branch has. It needs the root token.
+  no other local branch has. It needs the root token or SlopWorld control.
 
 Nothing overrides attached sessions or submodules. The command exits nonzero if any removal
 fails.

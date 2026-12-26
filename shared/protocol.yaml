@@ -395,7 +395,7 @@ http:
         POST: [DecisionReply, Decision]
       path: "/api/decisions/:id/answer"
       methods: [POST]
-      scope: root
+      scope: user
     workers:
       protobuf:
         POST: [SpawnWorkerReq, WorkerResult]
@@ -636,19 +636,19 @@ http:
         POST: [Empty, BrowserPairing]
       path: "/api/web/pair"
       methods: [POST]
-      scope: root
+      scope: user
     web_sessions:
       protobuf:
         GET: [Empty, BrowserSessions]
       path: "/api/web/sessions"
       methods: [GET]
-      scope: root
+      scope: user
     web_session:
       protobuf:
         DELETE: [Empty, Ack]
       path: "/api/web/sessions/:id"
       methods: [DELETE]
-      scope: root
+      scope: user
   # Root-authenticated GET endpoints with non-Protobuf responses.
   media:
     font_catalog:

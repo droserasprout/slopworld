@@ -132,17 +132,14 @@ pub(super) async fn flow_caller(m: &App, name: &str) -> Result<FlowCaller, ApiEr
         .session_cfg(name)
         .await
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "task session no longer exists"))?;
-    let project = m
-        .config_authority
-        .read_config()
-        .await
-        .project(&session.project)
-        .map(|project| project.id.clone());
+    let config = m.config_authority.snapshot().await;
     Ok(FlowCaller::Agent {
         name: name.to_owned(),
+        access: config.acting_permissions(&session).flows,
+        project: config
+            .project(&session.project)
+            .map(|project| project.id.clone()),
         identity: session.state_id,
-        project,
-        access: session.permissions.flows,
     })
 }
 

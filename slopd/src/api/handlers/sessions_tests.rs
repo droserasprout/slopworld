@@ -233,7 +233,7 @@ async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_con
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
         error.error,
-        "Only the root token can create sessions through this request."
+        "Only the root token or an agent with SlopWorld control can create sessions through this request."
     );
     assert!(manager.sessions.config().await.sessions.is_empty());
     assert!(
@@ -397,7 +397,7 @@ async fn replacing_session_configuration_is_root_only_and_root_can_change_sandbo
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
         body,
-        json!({ "error": "Only the root token can replace session configuration." })
+        json!({ "error": "Only the root token or an agent with SlopWorld control can replace session configuration." })
     );
     assert_eq!(
         serde_json::to_value(manager.sessions.config().await.sessions.clone()).unwrap(),

@@ -153,8 +153,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
     let rules = access_rules(cfg, p, presets, worktrees, mounts, host_environment)?;
     // Host control: slopd's tmux server runs host commands and types into every pane, and
     // the config and endpoint files carry the root token. A worker can still be given
-    // presets that ask for them (the SlopWorld control switch, inherited or global, or a
-    // template preset); its task credential must remain its only daemon access.
+    // presets that ask for them; its task credential must remain its only daemon access.
     let host_control = !s.worker;
     let tmux = host_control && presets.iter().any(|pr| pr.tmux);
     let daemon_config = host_control && presets.iter().any(|pr| pr.daemon_config);

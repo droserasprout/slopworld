@@ -59,7 +59,7 @@ fn collect(endpoint: &Endpoint, session: &str) -> Vec<Value> {
             "doctor",
             doctor_level::FAIL,
             format!("the daemon did not run its checks: {error}"),
-            "Run slopctl doctor with the root token (the host identity), against a daemon of the same version",
+            "Run slopctl doctor with the root token (the host identity) or as an agent with SlopWorld control, against a daemon of the same version",
         )),
     }
     checks

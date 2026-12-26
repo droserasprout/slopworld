@@ -181,7 +181,7 @@ impl std::error::Error for SpawnRefused {}
 /// Create the task and child session as one operation.
 /// The daemon saves the task before it starts the worker.
 /// A failed start leaves a failed, queryable task and, when requested, a stopped session.
-/// Root callers can choose any project. Scoped agents need the `spawn` permission, which
+/// The user can choose any project. Scoped agents need the `spawn` permission, which
 /// also says whether they may choose another project than their own.
 /// Takes the session boundary per stage, so credentials are rechecked at each admission.
 pub(crate) async fn spawn_worker(
@@ -275,15 +275,20 @@ pub(crate) async fn spawn_worker(
     }))
 }
 
-/// Spawns waiting for a worker slot. Root acting as host sees every project; an agent
-/// sees its own project's entries and its own workers elsewhere.
+/// Spawns waiting for a worker slot. The user and an agent with SlopWorld control see every
+/// project; another agent sees its own project's entries and its own workers elsewhere.
 pub(crate) async fn worker_queue(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
 ) -> ApiResult<wire::WorkerQueueReply> {
     let caller = task_principal(&cap, &headers)?;
-    let project = if caller == crate::tasks::HOST && cap.may_create() {
+    let everything = if cap.may_create() {
+        caller == crate::tasks::HOST
+    } else {
+        m.sessions.administers(&cap).await
+    };
+    let project = if everything {
         None
     } else {
         Some(
@@ -333,11 +338,8 @@ pub(crate) async fn list_tasks(
     Query(q): Query<ListTasksQuery>,
 ) -> ApiResult<wire::TasksReply> {
     let who = task_identity(&m, &cap, &headers).await?;
-    if q.all && !cap.may_create() {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can list all tasks.",
-        ));
+    if q.all {
+        super::guard_admin(&m, &cap, "list all tasks").await?;
     }
     if q.all && q.direction.is_some() {
         return Err(err(
@@ -375,9 +377,14 @@ pub(crate) async fn one_task(
     Path(id): Path<String>,
 ) -> ApiResult<wire::TaskResult> {
     let who = task_identity(&m, &cap, &headers).await?;
-    // The operator can already list every task. Opening one from Planner or the
-    // host task board must use the same visibility, including agent-to-agent work.
-    let task = if cap.may_create() && who == crate::tasks::HOST {
+    // Who lists every task can open each of them, including agent-to-agent work. The user
+    // acting as a session sees what that session does.
+    let everything = if cap.may_create() {
+        who == crate::tasks::HOST
+    } else {
+        m.sessions.administers(&cap).await
+    };
+    let task = if everything {
         m.sessions.task_store().task_any_async(&id).await
     } else {
         m.sessions.task_store().task_for_async(&who, &id).await
@@ -443,11 +450,8 @@ pub(crate) async fn prune_tasks(
     Query(q): Query<PruneTasksQuery>,
 ) -> ApiResult<wire::TaskBatchResult> {
     let who = task_participant(&m, &cap, &headers).await?;
-    if q.all && !cap.may_create() {
-        return Err(err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can prune tasks for all participants.",
-        ));
+    if q.all {
+        super::guard_admin(&m, &cap, "prune tasks for all participants").await?;
     }
     let removed = m
         .sessions
@@ -530,7 +534,7 @@ pub(crate) async fn remove_task(
     let task = m
         .sessions
         .task_store()
-        .remove_task_async(&who, &id, cap.may_create())
+        .remove_task_async(&who, &id, m.sessions.administers(&cap).await)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(wire::TaskResult {
@@ -549,7 +553,7 @@ pub(crate) async fn remove_tasks(
     let removed = m
         .sessions
         .task_store()
-        .remove_tasks_async(&who, &q.ids, cap.may_create())
+        .remove_tasks_async(&who, &q.ids, m.sessions.administers(&cap).await)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(batch_view(removed, true)))

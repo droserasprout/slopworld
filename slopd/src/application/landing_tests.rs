@@ -209,6 +209,7 @@ fn host() -> Lander {
     Lander {
         name: crate::tasks::HOST.into(),
         root: true,
+        overrides: true,
         cap: crate::credentials::Cap::Root,
         actor: crate::flows::events::Actor::Host,
     }
@@ -218,6 +219,7 @@ fn agent(name: &str) -> Lander {
     Lander {
         name: name.into(),
         root: false,
+        overrides: false,
         cap: crate::credentials::Cap::Scoped(crate::credentials::AgentCredential {
             grantor: name.into(),
             revoked: Default::default(),

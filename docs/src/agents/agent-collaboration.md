@@ -119,7 +119,8 @@ The question appears in your [Inbox](../workspace/inbox.md#agents-asking).
 Every agent gets a token of its own when it starts, in `SLOPD_TOKEN`, with the daemon's
 address in `SLOPD_URL`. The token says who the agent is, and the agent's current permissions
 say what it may do. Host shells and administration use the root token instead, which can do
-everything.
+everything. An agent with [SlopWorld control](../sandbox/security.md#slopworld-control) can
+do nearly everything with its own token.
 
 An agent's token survives a daemon restart. It is revoked when the agent stops, exits or is
 removed. Stop an agent before you rename it. Tokens are stored in `<DATA>/credentials.toml`.

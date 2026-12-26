@@ -121,7 +121,8 @@ removes that protection or adds access:
 | Secrets and tokens | `hide-secrets`: password stores, keyrings, `.netrc`, registry tokens, shell and database client histories, `*_TOKEN`, `*_KEY`, `*_PAT`, `*_AUTH`, `*_CREDENTIALS` and similar variables | `hide-secrets` is off; other presets still hide what they list, such as `hide-cloud` |
 | Browser profiles | `hide-browsers` | profiles are visible to the agent |
 | Startup files | `protect-startup`: shell, session, window manager, Git and tmux startup files read-only | these files are writable |
-| Containers, desktop services, X11, Wayland, audio, devices, SlopWorld control | no access added | the matching preset |
+| Containers, desktop services, X11, Wayland, audio, devices | no access added | the matching preset |
+| SlopWorld control | no access added | no preset: the agent's token gets [authority over the daemon](security.md#slopworld-control) |
 
 App and capability presets re-expose what they need, such as `~/.claude` and
 `ANTHROPIC_API_KEY` for `claude`. `protect-startup` covers only the paths it lists,
@@ -189,7 +190,7 @@ Custom presets set `warning_level` (`none`, `sensitive`, `host_control`; default
 | Level | Supplied presets |
 | --- | --- |
 | Sensitive access | `forges`, `cloud`, `gpg`, `audio`, `devices` |
-| Host control | `ssh`, `containers`, `desktop`, `x11`, `slopworld-control` |
+| Host control | `ssh`, `containers`, `desktop`, `x11` |
 
 ## Android development
 
@@ -201,6 +202,9 @@ Wayland or X11. `host` network shares the host's ADB server; `private` cannot re
 
 No preset is needed; `just` uses `sccache` when installed. Live debugging needs Containers, Desktop services and SlopWorld
 control, each of which lets the agent run host commands (`systemd-run`, `docker run`).
+To reach the daemon's tmux server or read its settings file from inside the sandbox, add a
+custom preset with `tmux = true` or `daemon_config = true`; the latter reveals the root
+token. Workers get neither.
 
 ## Tool configuration
 

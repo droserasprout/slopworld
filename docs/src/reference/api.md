@@ -17,8 +17,12 @@ permissions authorize its actions on other agents and worktrees. Permission chan
 apply at once to running workers and open connections; admitted operations finish
 under the old ones.
 
-Root only: creating agents, changing permissions or configuration, registering
-external checkouts, host terminals. Removing, renaming or replacing an identity
+Creating agents, changing permissions or configuration, registering external
+checkouts and host terminals need the root token or an agent with
+[SlopWorld control](../sandbox/security.md#slopworld-control). Answering
+decisions, approving flows, browser sessions and changing the root token need
+the root token itself. Where this page says root, such an agent counts too,
+except for these and on the WebSocket. Removing, renaming or replacing an identity
 revokes its credentials and closes its WebSockets. Scopes:
 [Agent collaboration](../agents/agent-collaboration.md).
 

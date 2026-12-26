@@ -102,3 +102,61 @@ async fn replacement_parent_identity_does_not_inherit_own_worker_permissions() {
     manager.config_authority.write().await.sessions[0].state_id = "replacement".into();
     assert!(manager.worker_access(&cap, "child").await.is_none());
 }
+
+#[tokio::test]
+async fn slopworld_control_reaches_every_session_whatever_the_saved_permissions_say() {
+    let mut controller = SessionCfg::named("controller").in_project("repo");
+    controller.permissions = AgentPermissions::unstated();
+    controller.allow.insert("slopworld".into(), true);
+    let worker = SessionCfg {
+        worker: true,
+        allow: controller.allow.clone(),
+        permissions: AgentPermissions::unstated(),
+        ..SessionCfg::named("worker").in_project("repo")
+    };
+    let manager = test_manager(Config {
+        sessions: vec![
+            controller,
+            worker,
+            SessionCfg::named("outside").in_project("elsewhere"),
+        ],
+        ..Default::default()
+    });
+    let mut host = crate::session::Live::new(SessionCfg::named("shell"));
+    host.role = crate::session::SessionRole::HostShell;
+    manager.live.write().await.insert("shell".into(), host);
+    let cap = |name: &str| {
+        Cap::Scoped(AgentCredential {
+            grantor: name.into(),
+            revoked: Default::default(),
+        })
+    };
+    let control = cap("controller");
+    for name in ["outside", "shell"] {
+        assert!(manager.terminal_cap_ok(&control, name).await, "{name}");
+        assert!(manager.worker_lifecycle_ok(&control, name).await, "{name}");
+        assert!(!manager.cap_ok(&cap("worker"), name).await, "{name}");
+    }
+    assert!(manager.delete_agent_ok(&control, "outside").await);
+    assert!(!manager.delete_agent_ok(&control, "controller").await);
+    assert_eq!(
+        manager.land_scope(&control).await,
+        crate::config::ProjectScope::All
+    );
+    assert_eq!(
+        manager.land_scope(&cap("worker")).await,
+        crate::config::ProjectScope::Deny
+    );
+    // Turning the switch off leaves the saved permissions, and a revoked token nothing.
+    if let Cap::Scoped(grant) = &control {
+        grant
+            .revoked
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+    assert!(!manager.administers(&control).await);
+    manager.config_authority.write().await.sessions[0]
+        .allow
+        .clear();
+    assert!(!manager.administers(&cap("controller")).await);
+    assert!(!manager.cap_ok(&cap("controller"), "outside").await);
+}

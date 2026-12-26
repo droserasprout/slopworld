@@ -31,8 +31,8 @@ session bus to start programs on the host, unless you turn on **Desktop services
   same credential files. If an agent deletes the directory around them, repair the files or
   [reset its private state](../agents/session-lifecycle.md#private-state-and-recovery).
 - **Anything behind a switch marked Host control.** Those switches let an agent run commands
-  on the host, and so read the daemon's root token. This applies to workers too. The
-  **SlopWorld control** switch hands over the root token directly, but never to workers.
+  on the host, and so read the daemon's root token. This applies to workers too, except for
+  [SlopWorld control](#slopworld-control), which workers never get.
 
 [Warnings](sandbox-presets.md#access-warnings) on switches help, but they do not list every
 way a secret can leak.
@@ -50,6 +50,30 @@ it.
 The root token, `daemon.token` in the [settings file](../reference/config.md), controls
 everything, including shells on the host. Agents get tokens limited by their
 [permissions](../agents/agent-collaboration.md#parent-worker-access).
+
+### SlopWorld control {#slopworld-control}
+
+The **SlopWorld control** switch lets an agent run SlopWorld as you do, with its own token:
+every agent and host terminal, projects, templates, settings, files and Git, whatever its
+permissions say. `slopctl` in the agent then works as it does in your shell. The switch
+applies at once, without a restart. The agent's changes carry its name, and its access ends
+when you turn the switch off or remove the agent.
+
+Some things stay yours:
+
+- answering questions in the [Inbox](../workspace/inbox.md)
+- approving flows
+- pairing browsers and signing them out
+- changing the root token
+
+The switch does not hand over the root token, but it does not guard it either: the agent can
+run commands on the host, and those can read it. Change the token if you think an agent did.
+Agents, templates and settings it created stay after you turn the switch off.
+
+Workers never get SlopWorld control, whatever their template or the default for all agents
+says.
+
+### Provider logins
 
 The daemon itself reads provider logins outside the sandbox if you turn on [usage
 polling](../agents/usage.md#usage-polling).

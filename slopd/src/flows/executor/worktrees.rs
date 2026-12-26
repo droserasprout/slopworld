@@ -217,6 +217,7 @@ async fn land(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
         lander: Lander {
             name: ctx.actor.label(),
             root: false,
+            overrides: false,
             // Only consulted to stop attached sessions, which a run's land never asks for.
             cap: crate::credentials::Cap::Root,
             actor: ctx.actor.clone(),

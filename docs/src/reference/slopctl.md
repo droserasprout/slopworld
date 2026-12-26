@@ -40,7 +40,7 @@ ID` signs one out and closes its sockets. See
 
 ## Configuration
 
-With the root token, on the selected daemon:
+With the root token or as an agent with SlopWorld control, on the selected daemon:
 
 ```sh
 slopctl config get daemon.bind
@@ -138,7 +138,7 @@ plus a line naming the task if not the launch task. A permission, question or tr
 dialog makes it fail, naming the dialog; `task show` and `task wait` report the hold
 until it is answered.
 
-From the sender, the root token (any host shell) or the client, a follow-up to a
+From the sender, the root token (any host shell), SlopWorld control or the client, a follow-up to a
 `done`, `failed` or `checking` task reopens it as `queued`: the worker must accept and
 finish or fail it again, and `task wait ID` waits for that. If delivery fails or the
 worker stops first, the old result stays. Reopening a `checking` task cancels its
@@ -239,7 +239,7 @@ workspace events or is started with inputs. Commands take a flow name; `--projec
 ## Decisions
 
 Decisions are questions to the user in the [Inbox](../workspace/inbox.md). Agents ask, read their own and
-withdraw them; only the root token answers. See `slopctl decision --help`.
+withdraw them; only you answer, with the root token. See `slopctl decision --help`.
 
 ```sh
 id=$(slopctl decision ask "Land feature x?" --choice land --choice "changes=Request changes" \
@@ -275,7 +275,7 @@ terminal; `--json` prints it unchanged.
 
 ## Projects
 
-With the root token, `slopctl project list` prints one name per line (`--json`: a
+With the root token or SlopWorld control, `slopctl project list` prints one name per line (`--json`: a
 `projects` array of records), and `project show NAME` prints its configuration as JSON.
 
 ## Workers and templates
@@ -400,7 +400,7 @@ restart.
 
 ### Host check {#doctor}
 
-`slopctl doctor` (root token) checks that the host can run sandboxed agents and is
+`slopctl doctor` (root token or SlopWorld control) checks that the host can run sandboxed agents and is
 reached safely, changing nothing. Each check prints an `ok`, `warn` or `fail` line;
 problems name their fix. `slopctl` checks the daemon answers on the same version; the
 daemon runs the rest (`GET /api/doctor`) with its own `PATH`, namespaces and bind:

@@ -296,6 +296,7 @@ async fn settings_keep_gate_through_endpoint_update_and_preserve_workspace() {
             .edit_settings(
                 &worker.runtime,
                 SettingsEdit::Patch(toml::from_str("[daemon]\ntoken = 'rotated'").unwrap()),
+                TokenEdit::Allowed,
             )
             .await
     });

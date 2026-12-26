@@ -79,6 +79,8 @@ floor into a declaration. `web/src/views/settings/presetWarnings.ts` takes the h
 severity through all dependencies. Locked rows keep their warnings, and a missing reference
 is a separate, invalid state.
 
-The SlopWorld control switch mounts the endpoint read-only, but the file holds the root
-credential. Read-only access does not limit what the credential can do. Credentials of named
+The SlopWorld control switch has no presets: it is a role of the agent's token, which
+[agent grants](agent-grants.md) describe. A preset with `daemon_config` mounts the endpoint
+read-only, but the file holds the root credential, and read-only access does not limit what
+the credential can do. Credentials of named
 peers stay out of ordinary presets.

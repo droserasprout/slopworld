@@ -41,7 +41,7 @@ clears every alert. See [Notifications](../agents/notifications.md) for what rai
 
 ## Answer from the command line
 
-This needs the root token, so agents cannot answer for you.
+This needs the root token, so agents cannot answer for you, even with SlopWorld control.
 
 ```sh
 slopctl decision list

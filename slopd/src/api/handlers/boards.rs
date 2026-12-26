@@ -132,8 +132,9 @@ async fn agent_scope(
         .iter()
         .find(|(_, name)| *name == agent.project)
         .map(|(id, _)| id.clone());
-    let permissions = agent.permissions;
-    if edit.is_some_and(|e| Action::parse(&e.action).is_ok_and(Action::host_only))
+    let permissions = app.sessions.config().await.acting_permissions(&agent);
+    if (edit.is_some_and(|e| Action::parse(&e.action).is_ok_and(Action::host_only))
+        && !app.sessions.administers(cap).await)
         || !cap.is_valid()
         || permissions.board_access < required_access(edit)
         || edit.is_some_and(|e| !permissions.sees_board(&e.board, project.as_deref()))

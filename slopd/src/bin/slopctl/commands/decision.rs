@@ -34,7 +34,7 @@ pub(crate) enum DecisionArgs {
     },
     /// Show a decision: question, choices, links, deadline and answer
     Show { id: String },
-    /// Answer a decision (requires the root token); the first answer wins
+    /// Answer a decision (the user only: requires the root token); the first answer wins
     #[command(
         after_help = "CHOICE is one of the decision's choice keys; an open question takes no CHOICE, only --comment.\nA choice that requires a comment is refused without --comment.\nItems you do not name keep their defaults; a ticked item that requires text is refused without --item-text."
     )]

@@ -36,7 +36,7 @@ pub(crate) enum WorktreeArgs {
     },
     /// Remove worktrees by ID, name or name glob; branches and external files stay unless asked
     #[command(
-        after_help = "A managed worktree always loses its checkout; an external checkout is only unregistered unless --delete-files is given.\nQuote globs such as 'agent-*'; they match worktree names in the project, never main.\nEvery target is attempted; the command fails if any removal is refused.\n--delete-files and --force require the root token."
+        after_help = "A managed worktree always loses its checkout; an external checkout is only unregistered unless --delete-files is given.\nQuote globs such as 'agent-*'; they match worktree names in the project, never main.\nEvery target is attempted; the command fails if any removal is refused.\n--delete-files and --force require the root token or SlopWorld control."
     )]
     Remove {
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -49,7 +49,7 @@ pub(crate) enum WorktreeArgs {
     },
     /// Fast-forward the project's branch to a worktree, close its cards and remove it
     #[command(
-        after_help = "Land checks readiness first and lists every blocker: uncommitted files in either checkout, a branch that is not a fast-forward (rebase first), open checklist items or a branch that moved since review on linked cards, unfinished tasks, attached sessions, project checks without a passed run on this exact tree (`slopctl check run`), and unsigned commits when the project requires signatures.\nIt never merges, rebases, stashes or pushes. After the fast-forward it comments on each linked card and moves it to the board's done column, deletes ignored files in the worktree, then removes the worktree and its branch. A failed step after the fast-forward keeps the merge; run land again to finish.\nLanding needs the Land permission; --force-checklist, --force-review and --skip-checks need the root token."
+        after_help = "Land checks readiness first and lists every blocker: uncommitted files in either checkout, a branch that is not a fast-forward (rebase first), open checklist items or a branch that moved since review on linked cards, unfinished tasks, attached sessions, project checks without a passed run on this exact tree (`slopctl check run`), and unsigned commits when the project requires signatures.\nIt never merges, rebases, stashes or pushes. After the fast-forward it comments on each linked card and moves it to the board's done column, deletes ignored files in the worktree, then removes the worktree and its branch. A failed step after the fast-forward keeps the merge; run land again to finish.\nLanding needs the Land permission; --force-checklist, --force-review and --skip-checks need the root token or SlopWorld control."
     )]
     Land {
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]

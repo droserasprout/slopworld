@@ -59,7 +59,7 @@ actions! {
 }
 
 impl Action {
-    /// Enabling and disabling a board belong to the host, whatever an agent's access.
+    /// Enabling and disabling a board are administrative, whatever an agent's board access.
     pub(crate) fn host_only(self) -> bool {
         matches!(self, Self::EnableBoard | Self::DisableBoard)
     }

@@ -96,7 +96,7 @@ pub(crate) enum FlowArgs {
     },
     /// Turn a flow off; live runs continue
     Disable(FlowName),
-    /// Approve the version of a flow you reviewed, named by its review hash (requires the root token)
+    /// Approve the version of a flow you reviewed, named by its review hash (the user only: requires the root token)
     #[command(
         after_help = "Review the source and the files it loads first (`slopctl flow show NAME` prints the review hash as `review`), then pass that hash. If the flow or a file it loads changed since, nothing is approved."
     )]

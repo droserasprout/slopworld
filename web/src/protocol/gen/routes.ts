@@ -449,7 +449,7 @@ export const routes = {
   },
   decisionAnswer: {
     path: "/api/decisions/:id/answer",
-    scope: "root",
+    scope: "user",
     POST: [DecisionReplySchema, DecisionSchema],
   },
   workers: {
@@ -652,17 +652,17 @@ export const routes = {
   },
   webPair: {
     path: "/api/web/pair",
-    scope: "root",
+    scope: "user",
     POST: [EmptySchema, BrowserPairingSchema],
   },
   webSessions: {
     path: "/api/web/sessions",
-    scope: "root",
+    scope: "user",
     GET: [EmptySchema, BrowserSessionsSchema],
   },
   webSession: {
     path: "/api/web/sessions/:id",
-    scope: "root",
+    scope: "user",
     DELETE: [EmptySchema, AckSchema],
   },
 } as const;

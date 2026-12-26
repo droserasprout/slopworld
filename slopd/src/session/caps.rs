@@ -7,7 +7,39 @@ impl SessionRuntime {
     pub async fn cap_ok(&self, cap: &crate::credentials::Cap, session: &str) -> bool {
         // Callers serialize this check and its session operation with lifecycle changes.
         let is_host = self.is_host(session).await;
-        cap.allows(session, is_host)
+        cap.allows(session, is_host) || self.administers(cap).await
+    }
+
+    /// Whether the caller has administrative authority now: the user, or an agent with
+    /// SlopWorld control. An agent stays itself, so its changes keep its name, and what only
+    /// the user may do checks [`Cap::may_create`](crate::credentials::Cap::may_create) or the
+    /// `host` identity instead.
+    pub(crate) async fn administers(&self, cap: &crate::credentials::Cap) -> bool {
+        if cap.may_create() {
+            return true;
+        }
+        if !cap.is_valid() {
+            return false;
+        }
+        let Some(principal) = cap.principal() else {
+            return false;
+        };
+        if self.is_host(principal).await {
+            return false;
+        }
+        match self.session_cfg(principal).await {
+            Some(session) => self.config().await.controls(&session),
+            None => false,
+        }
+    }
+
+    /// The named agent's permissions as they apply now ([`Config::acting_permissions`]).
+    pub(crate) async fn acting_permissions(
+        &self,
+        name: &str,
+    ) -> Option<crate::config::AgentPermissions> {
+        let session = self.session_cfg(name).await?;
+        Some(self.config().await.acting_permissions(&session))
     }
 
     pub(crate) async fn terminal_cap_ok(
@@ -50,7 +82,7 @@ impl SessionRuntime {
         let own =
             target.worker && !target.parent_id.is_empty() && target.parent_id == caller.state_id;
         let project = !caller.project.is_empty() && caller.project == target.project;
-        let p = caller.permissions;
+        let p = self.config().await.acting_permissions(&caller);
         let access = crate::config::WorkerAccess {
             followup: p.followup.allows(own, project),
             cancel: p.cancel.allows(own, project),
@@ -83,12 +115,17 @@ impl SessionRuntime {
         };
         // No scope reaches the caller itself.
         principal != name
-            && caller.permissions.delete.allows(
-                target.worker
-                    && !target.parent_id.is_empty()
-                    && target.parent_id == caller.state_id,
-                !caller.project.is_empty() && caller.project == target.project,
-            )
+            && self
+                .config()
+                .await
+                .acting_permissions(&caller)
+                .delete
+                .allows(
+                    target.worker
+                        && !target.parent_id.is_empty()
+                        && target.parent_id == caller.state_id,
+                    !caller.project.is_empty() && caller.project == target.project,
+                )
     }
 
     /// Whose worktrees the caller may manage.
@@ -102,7 +139,7 @@ impl SessionRuntime {
             .await
     }
 
-    /// Everything for root; for a live grant, what its own session's permissions say now.
+    /// Everything for root; for a live grant, what its own session may do now.
     async fn scope(
         &self,
         cap: &crate::credentials::Cap,
@@ -117,9 +154,9 @@ impl SessionRuntime {
         let Some(principal) = cap.principal() else {
             return ProjectScope::Deny;
         };
-        self.session_cfg(principal)
+        self.acting_permissions(principal)
             .await
-            .map_or(ProjectScope::Deny, |s| granted(&s.permissions))
+            .map_or(ProjectScope::Deny, |permissions| granted(&permissions))
     }
 
     pub(crate) async fn worker_diagnostics_ok(

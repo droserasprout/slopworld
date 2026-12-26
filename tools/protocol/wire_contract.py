@@ -98,7 +98,7 @@ def validate(data: dict[str, Any]) -> None:
                 for m in route['methods']
             )
             or not isinstance(route['scope'], str)
-            or route['scope'] not in {'root', 'scoped'}
+            or route['scope'] not in {'root', 'user', 'scoped'}
             or not isinstance(route.get('caller', False), bool)
         ):
             raise ValueError(f'invalid route {name}')

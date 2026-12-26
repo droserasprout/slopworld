@@ -60,7 +60,7 @@ async fn require_cancel_permission(
     who: &str,
     id: &str,
 ) -> Result<bool, OperationError> {
-    if cap.may_create() {
+    if m.sessions.administers(cap).await {
         return Ok(false);
     }
     let Some(task) = m
@@ -109,8 +109,8 @@ pub(crate) async fn followup_target(
 pub(crate) struct FollowupDestination {
     pub(crate) name: String,
     pub(crate) recipient: String,
-    /// Only the sender, the root token or the client reopens a finished or checking task;
-    /// others just deliver.
+    /// Only the sender, the user or an agent with SlopWorld control reopens a finished or
+    /// checking task; others just deliver.
     pub(crate) may_reopen: bool,
 }
 
@@ -120,6 +120,7 @@ pub(crate) async fn followup_destination(
     caller: &str,
     id: &str,
 ) -> Result<FollowupDestination, OperationError> {
+    let administers = m.sessions.administers(cap).await;
     let task = m
         .sessions
         .task_store()
@@ -128,7 +129,7 @@ pub(crate) async fn followup_destination(
         .map_err(|e| err(Failure::Internal, e))?;
     // One answer for unknown and unpermitted tasks, so IDs cannot be probed.
     let Some(task) = task else {
-        return Err(if cap.may_create() {
+        return Err(if administers {
             err(Failure::Missing, "Task is unavailable.")
         } else {
             followup_denied()
@@ -140,7 +141,7 @@ pub(crate) async fn followup_destination(
         .await
         .into_iter()
         .find(|view| view.launch.state_id == task.to_id);
-    if !cap.may_create() {
+    if !administers {
         let access = match &target {
             Some(target) => m.sessions.worker_access(cap, &target.name).await,
             None => None,
@@ -161,7 +162,7 @@ pub(crate) async fn followup_destination(
     if cfg.state_id != task.to_id {
         return Err(err(Failure::Forbidden, "Worker identity changed."));
     }
-    let may_reopen = cap.may_create()
+    let may_reopen = administers
         || m.sessions
             .sender_participant(caller)
             .await
@@ -317,7 +318,7 @@ pub(crate) async fn cancel(
             supervised.push(id.clone());
         }
     }
-    let (by, force) = (Writer::from(&who), cap.may_create());
+    let (by, force) = (Writer::from(&who), m.sessions.administers(cap).await);
     let tasks = if supervised.is_empty() {
         m.sessions
             .task_store()

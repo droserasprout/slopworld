@@ -131,24 +131,36 @@ function PresetRules(props: { name: string; catalog: readonly SandboxPreset[]; s
 }
 
 function SwitchHelp(props: { entry: SandboxSwitch; catalog: readonly SandboxPreset[] }) {
+  // SlopWorld control has no preset: the daemon gives the agent's own token a role.
+  const sandboxed = () => props.entry.off.length + props.entry.on.length > 0;
   return (
     <div class="switch-help">
       <p>
         <strong>On allows:</strong> {props.entry.allows}
       </p>
-      <h3>While off</h3>
       <Show
-        when={props.entry.off.length}
-        fallback={<p class="field-hint">No extra rule: the fixed protections already keep it out.</p>}
+        when={sandboxed()}
+        fallback={
+          <p class="field-hint">
+            This changes what SlopWorld lets the agent do, not its sandbox. Answering Inbox questions, approving flows,
+            pairing browsers and changing the root token stay yours.
+          </p>
+        }
       >
-        <For each={props.entry.off}>{(name) => <PresetRules name={name} catalog={props.catalog} />}</For>
-      </Show>
-      <h3>While on</h3>
-      <Show
-        when={props.entry.on.length}
-        fallback={<p class="field-hint">No extra rule: the protection above is simply not applied.</p>}
-      >
-        <For each={props.entry.on}>{(name) => <PresetRules name={name} catalog={props.catalog} />}</For>
+        <h3>While off</h3>
+        <Show
+          when={props.entry.off.length}
+          fallback={<p class="field-hint">No extra rule: the fixed protections already keep it out.</p>}
+        >
+          <For each={props.entry.off}>{(name) => <PresetRules name={name} catalog={props.catalog} />}</For>
+        </Show>
+        <h3>While on</h3>
+        <Show
+          when={props.entry.on.length}
+          fallback={<p class="field-hint">No extra rule: the protection above is simply not applied.</p>}
+        >
+          <For each={props.entry.on}>{(name) => <PresetRules name={name} catalog={props.catalog} />}</For>
+        </Show>
       </Show>
     </div>
   );

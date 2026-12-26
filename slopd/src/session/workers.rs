@@ -220,9 +220,9 @@ impl SessionRuntime {
         } else {
             match self.session_cfg(caller).await {
                 Some(session) => workers::Caller::Agent {
+                    permissions: self.config().await.acting_permissions(&session),
                     project: session.project,
                     identity: session.state_id,
-                    permissions: session.permissions,
                 },
                 None => workers::Caller::Missing,
             }

@@ -57,7 +57,7 @@ enum CliCommand {
     /// Create agents and control their sessions
     #[command(subcommand)]
     Agent(AgentCommand),
-    /// Inspect configured projects (requires the root token)
+    /// Inspect configured projects (requires the root token or SlopWorld control)
     #[command(subcommand)]
     Project(ProjectArgs),
     /// Collaborate on project boards and archives
@@ -84,7 +84,7 @@ enum CliCommand {
     /// Ask the user questions in the Inbox and wait for answers; the user answers them
     #[command(
         subcommand,
-        after_help = "Agents ask, read their own decisions and withdraw them; only the root token answers."
+        after_help = "Agents ask, read their own decisions and withdraw them; only the user answers, with the root token."
     )]
     Decision(DecisionArgs),
     /// Show account quota: each provider's usage windows, reset times and the reading's age
@@ -103,7 +103,7 @@ enum CliCommand {
     },
     /// Check that the daemon host can run sandboxed agents and is reached safely
     #[command(
-        after_help = "Read-only (requires the root token). One ok, warn or fail line per check, with the fix for each warning and failure.\nThe daemon runs its checks from its own environment: sandbox (bwrap, user namespaces, pasta, /dev/net/tun), tmux, systemd, lingering, transport, and each template's command and profile login.\nExits 1 when any check fails, 0 otherwise. --json prints the same checks."
+        after_help = "Read-only (requires the root token or SlopWorld control). One ok, warn or fail line per check, with the fix for each warning and failure.\nThe daemon runs its checks from its own environment: sandbox (bwrap, user namespaces, pasta, /dev/net/tun), tmux, systemd, lingering, transport, and each template's command and profile login.\nExits 1 when any check fails, 0 otherwise. --json prints the same checks."
     )]
     Doctor,
     /// Print the agent briefing: identity, current task and cards, and the SlopWorld flow
@@ -114,13 +114,13 @@ enum CliCommand {
     /// Inspect sanitized sandbox launch plans and live process trees
     #[command(subcommand)]
     Sandbox(SandboxCommand),
-    /// Read or persist daemon settings (requires the root token)
+    /// Read or persist daemon settings (requires the root token or SlopWorld control)
     #[command(
         subcommand,
         after_help = "KEY uses dotted paths; escape dots in map keys as ~1 and tildes as ~0.\nString settings take literal text; other types take JSON.\nOnly individual values under daemon and defaults can be set.\nToken reads are redacted. Changing daemon.token invalidates the old token; reconnect saved peers.\nChanging daemon.bind takes effect after restarting the daemon."
     )]
     Config(ConfigArgs),
-    /// Pair browsers and manage browser sessions (requires the root token)
+    /// Pair browsers and manage browser sessions (the user only: requires the root token)
     #[command(subcommand)]
     Web(WebCommand),
     /// Read local daemon logs, even while the daemon is down
@@ -286,11 +286,11 @@ enum TaskCommand {
     Followup(TaskUpdate),
     /// Cancel a task without stopping its worker; ID is required
     Cancel { id: Option<String> },
-    /// Remove one terminal task you sent; ID is required. The root token also removes others' and unfinished tasks
+    /// Remove one terminal task you sent; ID is required. The root token or SlopWorld control also removes others' and unfinished tasks
     Remove { id: Option<String> },
     /// Remove terminal tasks the caller sent; received and unfinished tasks always stay
     Prune {
-        /// Also remove every other participant's terminal tasks (requires the root token)
+        /// Also remove every other participant's terminal tasks (requires the root token or SlopWorld control)
         #[arg(long)]
         all_participants: bool,
     },

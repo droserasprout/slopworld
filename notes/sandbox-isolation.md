@@ -26,7 +26,7 @@ Bubblewrap applies mounts in order, so later ones win:
    and agent sockets stay reachable.
 5. `protected_paths`, hidden without exception: the config root and the whole data root. A
    new store under `<data>` needs no entry.
-6. Capabilities, which deliberately reveal daemon files for the debug preset, then private
+6. Capabilities, which deliberately reveal daemon files to a preset that asks, then private
    and shared binds, the private-network resolver, image imports and a fresh `/proc`.
 
 **Rules** resolve to real paths, so a rule on a symlink applies to its target. A missing
@@ -144,9 +144,9 @@ that cannot be removed shows only in the DELETE error and the log.
 
 ## Host control
 
-The debug preset deliberately exposes control of the host. A read-only credential still
-grants its full authority. Its `daemon_config` option mounts existing config and endpoint
-files, never their parent catalogs. Its `tmux` option binds only slopd's socket into a fresh
+A custom preset can deliberately expose control of the host; no supplied one does. A
+read-only credential still grants its full authority. The `daemon_config` option mounts
+existing config and endpoint files, never their parent catalogs. The `tmux` option binds only slopd's socket into a fresh
 `/tmp/tmux-<uid>`, so the user's other tmux servers stay hidden. `assemble_plan` withholds
 both from workers in one place, whatever a switch, preset or template asks.
 

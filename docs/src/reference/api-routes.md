@@ -5,7 +5,8 @@ Find endpoint paths and message types here. See the [API contract](api.md)
 for encoding, errors, and authorization. `Empty` means no body.
 
 Route access groups describe middleware placement. `scoped` does not promise
-access to every scoped credential: handlers also enforce permissions.
+access to every scoped credential: handlers also enforce permissions. `root` admits
+the root token and agents with SlopWorld control, `user` the root token alone.
 See [Authorization](api.md#authorization).
 Routes served without a token are listed under [Public routes](api.md#public-routes).
 
@@ -13,78 +14,78 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/audio` | `root-only` | `Empty` | `AudioState` |
-| `GET` | `/api/audio/outputs` | `root-only` | `Empty` | `AudioOutputs` |
+| `GET` | `/api/audio` | `root` | `Empty` | `AudioState` |
+| `GET` | `/api/audio/outputs` | `root` | `Empty` | `AudioOutputs` |
 | `GET` | `/api/boards` | `scoped` | `Empty` | `BoardCatalog` |
 | `POST` | `/api/boards` | `scoped` | `BoardEdit` | `BoardCatalog` |
 | `GET` | `/api/boards/attachments/:id` | `scoped` | `Empty` | `BoardAttachmentData` |
 | `GET` | `/api/briefing` | `scoped` | `Empty` | `BriefingReply` |
-| `GET` | `/api/capabilities` | `root-only` | `Empty` | `Capabilities` |
+| `GET` | `/api/capabilities` | `root` | `Empty` | `Capabilities` |
 | `GET` | `/api/checks` | `scoped` | `Empty` | `CheckRuns` |
 | `POST` | `/api/checks` | `scoped` | `StartChecksReq` | `StartChecksReply` |
 | `GET` | `/api/checks/:id/log` | `scoped` | `Empty` | `CheckLog` |
-| `GET` | `/api/client/preferences/:device` | `root-only` | `Empty` | `ClientPreferences` |
-| `PUT` | `/api/client/preferences/:device` | `root-only` | `ClientPreferencesUpdate` | `ClientPreferences` |
-| `GET` | `/api/doctor` | `root-only` | `Empty` | `DoctorReport` |
+| `GET` | `/api/client/preferences/:device` | `root` | `Empty` | `ClientPreferences` |
+| `PUT` | `/api/client/preferences/:device` | `root` | `ClientPreferencesUpdate` | `ClientPreferences` |
+| `GET` | `/api/doctor` | `root` | `Empty` | `DoctorReport` |
 | `GET` | `/api/health` | `scoped` | `Empty` | `Health` |
-| `DELETE` | `/api/host/avatar` | `root-only` | `Empty` | `HostAvatar` |
-| `GET` | `/api/host/avatar` | `root-only` | `Empty` | `HostAvatar` |
-| `PUT` | `/api/host/avatar` | `root-only` | `HostAvatarUpload` | `HostAvatar` |
-| `GET` | `/api/jukebox` | `root-only` | `Empty` | `JukeboxCatalog` |
-| `GET` | `/api/jukebox/likes` | `root-only` | `Empty` | `JukeboxLikes` |
-| `POST` | `/api/jukebox/likes` | `root-only` | `JukeboxLike` | `Ack` |
-| `PUT` | `/api/jukebox/likes` | `root-only` | `JukeboxLikesEdit` | `Ack` |
-| `GET` | `/api/jukebox/presets` | `root-only` | `Empty` | `JukeboxCatalog` |
-| `POST` | `/api/jukebox/presets` | `root-only` | `Station` | `Ack` |
-| `DELETE` | `/api/jukebox/presets/:id` | `root-only` | `Empty` | `Ack` |
-| `PUT` | `/api/jukebox/presets/:id` | `root-only` | `Station` | `Ack` |
-| `POST` | `/api/jukebox/recognize` | `root-only` | `RecognizeReq` | `RecognizeResult` |
-| `POST` | `/api/librespot` | `root-only` | `RedrawReq` | `LibrespotResult` |
-| `POST` | `/api/ncspot` | `root-only` | `RedrawReq` | `SessionResult` |
-| `GET` | `/api/profiles` | `root-only` | `Empty` | `ProfilesReply` |
-| `POST` | `/api/profiles` | `root-only` | `CreateProfileReq` | `Ack` |
-| `DELETE` | `/api/profiles/:app/:name` | `root-only` | `Empty` | `Ack` |
-| `POST` | `/api/profiles/:app/:name/import` | `root-only` | `Empty` | `Ack` |
+| `DELETE` | `/api/host/avatar` | `root` | `Empty` | `HostAvatar` |
+| `GET` | `/api/host/avatar` | `root` | `Empty` | `HostAvatar` |
+| `PUT` | `/api/host/avatar` | `root` | `HostAvatarUpload` | `HostAvatar` |
+| `GET` | `/api/jukebox` | `root` | `Empty` | `JukeboxCatalog` |
+| `GET` | `/api/jukebox/likes` | `root` | `Empty` | `JukeboxLikes` |
+| `POST` | `/api/jukebox/likes` | `root` | `JukeboxLike` | `Ack` |
+| `PUT` | `/api/jukebox/likes` | `root` | `JukeboxLikesEdit` | `Ack` |
+| `GET` | `/api/jukebox/presets` | `root` | `Empty` | `JukeboxCatalog` |
+| `POST` | `/api/jukebox/presets` | `root` | `Station` | `Ack` |
+| `DELETE` | `/api/jukebox/presets/:id` | `root` | `Empty` | `Ack` |
+| `PUT` | `/api/jukebox/presets/:id` | `root` | `Station` | `Ack` |
+| `POST` | `/api/jukebox/recognize` | `root` | `RecognizeReq` | `RecognizeResult` |
+| `POST` | `/api/librespot` | `root` | `RedrawReq` | `LibrespotResult` |
+| `POST` | `/api/ncspot` | `root` | `RedrawReq` | `SessionResult` |
+| `GET` | `/api/profiles` | `root` | `Empty` | `ProfilesReply` |
+| `POST` | `/api/profiles` | `root` | `CreateProfileReq` | `Ack` |
+| `DELETE` | `/api/profiles/:app/:name` | `root` | `Empty` | `Ack` |
+| `POST` | `/api/profiles/:app/:name/import` | `root` | `Empty` | `Ack` |
 | `GET` | `/api/usage` | `scoped` | `Empty` | `UsageSnapshot` |
-| `POST` | `/api/web/pair` | `root-only` | `Empty` | `BrowserPairing` |
-| `GET` | `/api/web/sessions` | `root-only` | `Empty` | `BrowserSessions` |
-| `DELETE` | `/api/web/sessions/:id` | `root-only` | `Empty` | `Ack` |
-| `GET` | `/api/whereis` | `root-only` | `Empty` | `WhereIsReply` |
+| `POST` | `/api/web/pair` | `user` | `Empty` | `BrowserPairing` |
+| `GET` | `/api/web/sessions` | `user` | `Empty` | `BrowserSessions` |
+| `DELETE` | `/api/web/sessions/:id` | `user` | `Empty` | `Ack` |
+| `GET` | `/api/whereis` | `root` | `Empty` | `WhereIsReply` |
 
 ## Workspace and files
 
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/browse` | `root-only` | `Empty` | `BrowseResult` |
-| `DELETE` | `/api/files` | `root-only` | `FileReq` | `Ack` |
-| `POST` | `/api/files` | `root-only` | `FileReq` | `Ack` |
-| `PUT` | `/api/files` | `root-only` | `FileReq` | `Ack` |
-| `GET` | `/api/files/find` | `root-only` | `Empty` | `FindFilesResult` |
-| `GET` | `/api/files/stat` | `root-only` | `Empty` | `FileStatResult` |
-| `PUT` | `/api/files/text` | `root-only` | `SaveTextReq` | `Ack` |
-| `GET` | `/api/git` | `root-only` | `Empty` | `GitResult` |
-| `POST` | `/api/git` | `root-only` | `GitMutationReq` | `Ack` |
-| `POST` | `/api/git/patch` | `root-only` | `GitPatchReq` | `TextResult` |
-| `GET` | `/api/image` | `root-only` | `Empty` | `ImageResult` |
-| `GET` | `/api/read` | `root-only` | `Empty` | `TextResult` |
-| `GET` | `/api/search` | `root-only` | `Empty` | `SearchResult` |
+| `GET` | `/api/browse` | `root` | `Empty` | `BrowseResult` |
+| `DELETE` | `/api/files` | `root` | `FileReq` | `Ack` |
+| `POST` | `/api/files` | `root` | `FileReq` | `Ack` |
+| `PUT` | `/api/files` | `root` | `FileReq` | `Ack` |
+| `GET` | `/api/files/find` | `root` | `Empty` | `FindFilesResult` |
+| `GET` | `/api/files/stat` | `root` | `Empty` | `FileStatResult` |
+| `PUT` | `/api/files/text` | `root` | `SaveTextReq` | `Ack` |
+| `GET` | `/api/git` | `root` | `Empty` | `GitResult` |
+| `POST` | `/api/git` | `root` | `GitMutationReq` | `Ack` |
+| `POST` | `/api/git/patch` | `root` | `GitPatchReq` | `TextResult` |
+| `GET` | `/api/image` | `root` | `Empty` | `ImageResult` |
+| `GET` | `/api/read` | `root` | `Empty` | `TextResult` |
+| `GET` | `/api/search` | `root` | `Empty` | `SearchResult` |
 
 ## Configuration and state
 
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/config` | `root-only` | `Empty` | `ConfigResult` |
-| `PUT` | `/api/config` | `root-only` | `ReplaceConfigRequest` | `Ack` |
-| `PUT` | `/api/config/patch` | `root-only` | `ConfigPatch` | `Ack` |
-| `GET` | `/api/presets` | `root-only` | `Empty` | `PresetsReply` |
-| `DELETE` | `/api/presets/:kind/:name` | `root-only` | `Empty` | `Ack` |
-| `PUT` | `/api/presets/:kind/:name` | `root-only` | `PresetRequest` | `Ack` |
-| `POST` | `/api/presets/:kind/:name/copy` | `root-only` | `CopyPresetReq` | `Ack` |
-| `POST` | `/api/settings/preview` | `root-only` | `SettingsPreviewRequest` | `SettingsPreview` |
-| `GET` | `/api/state` | `root-only` | `Empty` | `StoredStates` |
-| `DELETE` | `/api/state/:kind/:key` | `root-only` | `Empty` | `Ack` |
-| `DELETE` | `/api/state/trash` | `root-only` | `Empty` | `Ack` |
-| `POST` | `/api/state/trash/:key/restore` | `root-only` | `Empty` | `SessionResult` |
+| `GET` | `/api/config` | `root` | `Empty` | `ConfigResult` |
+| `PUT` | `/api/config` | `root` | `ReplaceConfigRequest` | `Ack` |
+| `PUT` | `/api/config/patch` | `root` | `ConfigPatch` | `Ack` |
+| `GET` | `/api/presets` | `root` | `Empty` | `PresetsReply` |
+| `DELETE` | `/api/presets/:kind/:name` | `root` | `Empty` | `Ack` |
+| `PUT` | `/api/presets/:kind/:name` | `root` | `PresetRequest` | `Ack` |
+| `POST` | `/api/presets/:kind/:name/copy` | `root` | `CopyPresetReq` | `Ack` |
+| `POST` | `/api/settings/preview` | `root` | `SettingsPreviewRequest` | `SettingsPreview` |
+| `GET` | `/api/state` | `root` | `Empty` | `StoredStates` |
+| `DELETE` | `/api/state/:kind/:key` | `root` | `Empty` | `Ack` |
+| `DELETE` | `/api/state/trash` | `root` | `Empty` | `Ack` |
+| `POST` | `/api/state/trash/:key/restore` | `root` | `Empty` | `SessionResult` |
 
 ## Flows and Inbox
 
@@ -94,7 +95,7 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `POST` | `/api/decisions` | `scoped` | `DecisionAsk` | `Decision` |
 | `DELETE` | `/api/decisions/:id` | `scoped` | `Empty` | `Ack` |
 | `GET` | `/api/decisions/:id` | `scoped` | `Empty` | `Decision` |
-| `POST` | `/api/decisions/:id/answer` | `root-only` | `DecisionReply` | `Decision` |
+| `POST` | `/api/decisions/:id/answer` | `user` | `DecisionReply` | `Decision` |
 | `GET` | `/api/flows` | `scoped` | `Empty` | `FlowsReply` |
 | `POST` | `/api/flows` | `scoped` | `FlowSave` | `FlowSource` |
 | `DELETE` | `/api/flows/:project/:name` | `scoped` | `Empty` | `Ack` |
@@ -104,46 +105,46 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `POST` | `/api/flows/:project/:name/start` | `scoped` | `FlowStart` | `RunSummary` |
 | `POST` | `/api/flows/:project/:name/test` | `scoped` | `Empty` | `FlowCheckReply` |
 | `POST` | `/api/flows/check` | `scoped` | `FlowCheckRequest` | `FlowCheckReply` |
-| `GET` | `/api/inbox` | `root-only` | `Empty` | `InboxReply` |
+| `GET` | `/api/inbox` | `root` | `Empty` | `InboxReply` |
 | `GET` | `/api/runs` | `scoped` | `Empty` | `RunsReply` |
 | `GET` | `/api/runs/:id` | `scoped` | `Empty` | `RunDetail` |
 | `POST` | `/api/runs/:id` | `scoped` | `RunAction` | `RunSummary` |
-| `POST` | `/api/runs/remove` | `root-only` | `RunsRemove` | `RunsRemoved` |
+| `POST` | `/api/runs/remove` | `root` | `RunsRemove` | `RunsRemoved` |
 
 ## Library and actions
 
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
-| `POST` | `/api/file-action` | `root-only` | `FileActionReq` | `OutputResult` |
-| `GET` | `/api/library` | `root-only` | `Empty` | `LibraryReply` |
-| `POST` | `/api/library` | `root-only` | `LibraryItem` | `Ack` |
-| `DELETE` | `/api/library/:name` | `root-only` | `Empty` | `Ack` |
-| `PUT` | `/api/library/:name` | `root-only` | `LibraryItem` | `Ack` |
-| `POST` | `/api/library/:name/run` | `root-only` | `RunWhere` | `SessionResult` |
-| `GET` | `/api/open-apps` | `root-only` | `Empty` | `AppsReply` |
-| `POST` | `/api/run` | `root-only` | `RunReq` | `SessionResult` |
+| `POST` | `/api/file-action` | `root` | `FileActionReq` | `OutputResult` |
+| `GET` | `/api/library` | `root` | `Empty` | `LibraryReply` |
+| `POST` | `/api/library` | `root` | `LibraryItem` | `Ack` |
+| `DELETE` | `/api/library/:name` | `root` | `Empty` | `Ack` |
+| `PUT` | `/api/library/:name` | `root` | `LibraryItem` | `Ack` |
+| `POST` | `/api/library/:name/run` | `root` | `RunWhere` | `SessionResult` |
+| `GET` | `/api/open-apps` | `root` | `Empty` | `AppsReply` |
+| `POST` | `/api/run` | `root` | `RunReq` | `SessionResult` |
 
 ## Radio relay
 
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/fonts` | `root-only` | `Empty` | `JSON installed font families, ordered fallbacks and Unicode coverage` |
-| `GET` | `/api/fonts/:hash` | `root-only` | `Empty` | `Content-addressed OpenType font bytes` |
-| `GET` | `/media/radio` | `root-only` | `Empty` | `Encoded station audio` |
-| `GET` | `/media/radio/title` | `root-only` | `Empty` | `JSON listener title` |
-| `GET` | `/media/spotify` | `root-only` | `Empty` | `Spotify's Ogg Vorbis for one track, relayed from librespot unchanged` |
-| `GET` | `/media/spotify/title` | `root-only` | `Empty` | `JSON listener title` |
+| `GET` | `/api/fonts` | `root` | `Empty` | `JSON installed font families, ordered fallbacks and Unicode coverage` |
+| `GET` | `/api/fonts/:hash` | `root` | `Empty` | `Content-addressed OpenType font bytes` |
+| `GET` | `/media/radio` | `root` | `Empty` | `Encoded station audio` |
+| `GET` | `/media/radio/title` | `root` | `Empty` | `JSON listener title` |
+| `GET` | `/media/spotify` | `root` | `Empty` | `Spotify's Ogg Vorbis for one track, relayed from librespot unchanged` |
+| `GET` | `/media/spotify/title` | `root` | `Empty` | `JSON listener title` |
 
 ## Projects and worktrees
 
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/projects` | `root-only` | `Empty` | `ProjectsReply` |
-| `POST` | `/api/projects` | `root-only` | `Project` | `Ack` |
-| `DELETE` | `/api/projects/:name` | `root-only` | `Empty` | `Ack` |
-| `GET` | `/api/projects/:name` | `root-only` | `Empty` | `Project` |
-| `PUT` | `/api/projects/:name` | `root-only` | `Project` | `Ack` |
-| `POST` | `/api/projects/preview` | `root-only` | `ProjectPreviewReq` | `ProjectPreviewResult` |
+| `GET` | `/api/projects` | `root` | `Empty` | `ProjectsReply` |
+| `POST` | `/api/projects` | `root` | `Project` | `Ack` |
+| `DELETE` | `/api/projects/:name` | `root` | `Empty` | `Ack` |
+| `GET` | `/api/projects/:name` | `root` | `Empty` | `Project` |
+| `PUT` | `/api/projects/:name` | `root` | `Project` | `Ack` |
+| `POST` | `/api/projects/preview` | `root` | `ProjectPreviewReq` | `ProjectPreviewResult` |
 | `GET` | `/api/worktrees` | `scoped` | `Empty` | `WorktreesReply` |
 | `POST` | `/api/worktrees` | `scoped` | `CreateWorktreeReq` | `Worktree` |
 | `DELETE` | `/api/worktrees/:id` | `scoped` | `Empty` | `Ack` |
@@ -156,13 +157,13 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
 | `GET` | `/api/sessions` | `scoped` | `Empty` | `SessionsReply` |
-| `POST` | `/api/sessions` | `root-only` | `SessionConfig` | `Ack` |
+| `POST` | `/api/sessions` | `root` | `SessionConfig` | `Ack` |
 | `DELETE` | `/api/sessions/:name` | `scoped` | `Empty` | `Ack` |
 | `GET` | `/api/sessions/:name` | `scoped` | `Empty` | `SessionView` |
-| `PUT` | `/api/sessions/:name` | `root-only` | `SessionConfig` | `Ack` |
+| `PUT` | `/api/sessions/:name` | `root` | `SessionConfig` | `Ack` |
 | `GET` | `/api/sessions/:name/cwd` | `scoped` | `Empty` | `PathResult` |
 | `PUT` | `/api/sessions/:name/label` | `scoped` | `LabelReq` | `Ack` |
-| `PUT` | `/api/sessions/:name/permissions` | `root-only` | `AgentPermissionsReq` | `Ack` |
+| `PUT` | `/api/sessions/:name/permissions` | `root` | `AgentPermissionsReq` | `Ack` |
 | `POST` | `/api/sessions/:name/restart` | `scoped` | `Empty` | `Ack` |
 | `POST` | `/api/sessions/:name/resume` | `scoped` | `Empty` | `Ack` |
 | `GET` | `/api/sessions/:name/sandbox` | `scoped` | `Empty` | `SandboxReport` |
@@ -190,11 +191,11 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 
 | Method | Path | Route access group | Request body | Response |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/templates` | `root-only` | `Empty` | `TemplatesReply` |
-| `POST` | `/api/templates` | `root-only` | `SaveTemplateRequest` | `TemplateResult` |
-| `DELETE` | `/api/templates/:name` | `root-only` | `Empty` | `Ack` |
-| `PUT` | `/api/templates/:name` | `root-only` | `AgentTemplate` | `TemplateResult` |
-| `POST` | `/api/templates/:name/create` | `root-only` | `CreateAgentTemplateReq` | `SessionResult` |
+| `GET` | `/api/templates` | `root` | `Empty` | `TemplatesReply` |
+| `POST` | `/api/templates` | `root` | `SaveTemplateRequest` | `TemplateResult` |
+| `DELETE` | `/api/templates/:name` | `root` | `Empty` | `Ack` |
+| `PUT` | `/api/templates/:name` | `root` | `AgentTemplate` | `TemplateResult` |
+| `POST` | `/api/templates/:name/create` | `root` | `CreateAgentTemplateReq` | `SessionResult` |
 | `GET` | `/api/templates/spawnable` | `scoped` | `Empty` | `TemplatesReply` |
 
 ## WebSocket

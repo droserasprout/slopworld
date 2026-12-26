@@ -2,6 +2,7 @@
 use crate::api::protobuf::{ApiError, Proto, domain, reply};
 use crate::shared::wire;
 
+use axum::Extension;
 use axum::extract::State;
 use axum::http::StatusCode;
 
@@ -9,6 +10,7 @@ use serde_json::json;
 
 use super::super::types::*;
 use super::{ApiResult, App, ack_result, err};
+use crate::credentials::Cap;
 
 pub(crate) async fn get_config(State(m): State<App>) -> ApiResult<wire::ConfigResult> {
     // Keep the raw text and parsed values from different snapshots when a user edits the file
@@ -86,26 +88,30 @@ pub(crate) async fn whereis() -> ApiResult<wire::WhereIsReply> {
 
 pub(crate) async fn put_config(
     State(m): State<App>,
+    Extension(cap): Extension<Cap>,
     Proto(req): Proto<wire::ReplaceConfigRequest>,
 ) -> ApiResult<wire::Ack> {
     let req: ConfigReq = domain(req)?;
-    ack_result(
-        crate::application::Configuration::new(&m)
-            .replace_config(&req.text)
-            .await,
-    )
+    ack_result(editor(&m, &cap).replace_config(&req.text).await)
+}
+
+/// The root token is the user's: an agent that set it would hold it, and lock the user out.
+fn editor(m: &App, cap: &Cap) -> crate::application::Configuration {
+    let configuration = crate::application::Configuration::new(m);
+    if cap.may_create() {
+        configuration
+    } else {
+        configuration.keeping_root_token()
+    }
 }
 
 /// Apply only the fields named by the client, leaving unmentioned fields untouched.
 pub(crate) async fn put_config_patch(
     State(m): State<App>,
+    Extension(cap): Extension<Cap>,
     Proto(req): Proto<wire::ConfigPatch>,
 ) -> ApiResult<wire::Ack> {
-    ack_result(
-        crate::application::Configuration::new(&m)
-            .patch_config(config_patch(req)?)
-            .await,
-    )
+    ack_result(editor(&m, &cap).patch_config(config_patch(req)?).await)
 }
 
 /// Assemble only selected editable leaves. Decode escaped map keys before looking up source values.

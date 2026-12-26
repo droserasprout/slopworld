@@ -86,6 +86,13 @@ pub(crate) enum SettingsEdit {
     Replace(String),
 }
 
+/// Whether a settings edit may change the root token.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TokenEdit {
+    Allowed,
+    Refused,
+}
+
 impl Transactions {
     pub(crate) fn new(
         records: Arc<records::Records>,
@@ -377,6 +384,7 @@ impl Transactions {
         &self,
         runtime: &impl Runtime,
         edit: SettingsEdit,
+        token: TokenEdit,
     ) -> Result<()> {
         let gate = self.persist.clone().lock_owned().await;
         let records = &self.records;
@@ -391,6 +399,10 @@ impl Transactions {
         };
         runtime.validate(&old, &prepared.candidate).await?;
         let change = prepare_candidate(&old, prepared.candidate)?;
+        anyhow::ensure!(
+            token == TokenEdit::Allowed || !change.root_token_changed,
+            "Only the user can change the root token."
+        );
         crate::storage::transaction::commit_in_operation(
             &records.binding,
             vec![crate::storage::transaction::Change {

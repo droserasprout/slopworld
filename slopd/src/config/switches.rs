@@ -66,12 +66,13 @@ pub const SWITCHES: &[Switch] = &[
         on: &["x11"],
     },
     Switch {
-        id: "slopworld",
+        id: CONTROL,
         group: SwitchGroup::Host,
         label: "SlopWorld control",
-        allows: "The daemon's root credential and its tmux server: every agent and host shell.",
+        allows: "Run SlopWorld as you do: every agent, project and setting, and commands on the host. Applies at once. Workers never get it.",
         off: &[],
-        on: &["slopworld-control"],
+        // A role of the agent's own token, not access inside the sandbox: `Config::controls`.
+        on: &[],
     },
     Switch {
         id: "gpg",
@@ -146,6 +147,9 @@ pub const SWITCHES: &[Switch] = &[
         on: &[],
     },
 ];
+
+/// The switch that gives an agent's own token administrative authority.
+pub(crate) const CONTROL: &str = "slopworld";
 
 /// Whether a switch is on: the agent's own choice, else the global one, else off.
 pub fn allowed(id: &str, global: &BTreeMap<String, bool>, agent: &BTreeMap<String, bool>) -> bool {

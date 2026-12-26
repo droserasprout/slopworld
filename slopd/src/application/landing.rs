@@ -19,13 +19,16 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// Who lands. Only the root token may force a checklist or a moved review; stopping
-/// attached sessions needs lifecycle access to each, checked against `cap`.
+/// Who lands. Stopping attached sessions needs lifecycle access to each, checked against `cap`.
 #[derive(Clone, Debug)]
 pub(crate) struct Lander {
     /// The agent's session name, or `host`; cards record it as the author.
     pub name: String,
+    /// The user, who sits in no checkout. An agent never lands the one it is attached to.
     pub root: bool,
+    /// May land past an open checklist, a moved review or missing checks: the user, or an
+    /// agent with SlopWorld control.
+    pub overrides: bool,
     pub cap: crate::credentials::Cap,
     /// Who lands, resolved at admission; flow events and board edits record it.
     pub actor: crate::flows::events::Actor,
@@ -185,7 +188,7 @@ impl Readiness {
         self.worktree_blockers(options, &mut found);
         self.target_blockers(&mut found);
         if !self.already_landed() {
-            self.review_blockers(lander.root, &mut found);
+            self.review_blockers(lander.overrides, &mut found);
         }
         for (_, line) in &self.tasks {
             block(&mut found, "task_running", line.clone(), false);
@@ -282,9 +285,10 @@ impl Readiness {
         }
     }
 
-    /// Overriding these is root-only; the handler refuses the flags for anyone else.
-    fn review_blockers(&self, root: bool, found: &mut Vec<Blocker>) {
-        self.check_blockers(root, found);
+    /// Only an administrative lander `overrides` these; the handler refuses the flags for
+    /// anyone else.
+    fn review_blockers(&self, overrides: bool, found: &mut Vec<Blocker>) {
+        self.check_blockers(overrides, found);
         for card in self.cards.iter().filter(|c| !c.open_items.is_empty()) {
             block(
                 found,
@@ -296,7 +300,7 @@ impl Readiness {
                     plural(card.open_items.len()),
                     card.open_items.join("; ")
                 ),
-                root,
+                overrides,
             );
         }
         for (key, since) in &self.moved {
@@ -311,12 +315,12 @@ impl Readiness {
                      move the card out of review and back."
                 ),
             };
-            block(found, "review_moved", message, root);
+            block(found, "review_moved", message, overrides);
         }
     }
 
-    /// Missing checks are overridable by root with a reason; unsigned commits are not.
-    fn check_blockers(&self, root: bool, found: &mut Vec<Blocker>) {
+    /// Missing checks can be overridden with a reason; unsigned commits cannot.
+    fn check_blockers(&self, overrides: bool, found: &mut Vec<Blocker>) {
         let missing: Vec<&str> = self
             .checks
             .iter()
@@ -332,7 +336,7 @@ impl Readiness {
                     missing.join(", "),
                     self.worktree.name
                 ),
-                root,
+                overrides,
             );
         }
         if !self.require_signed || self.git.target.is_none() || self.git.contained {

@@ -16,8 +16,12 @@ use super::radio::{self, radio, radio_title};
 use super::ws::ws_upgrade;
 use super::{App, err};
 
-/// Every root-only group refuses other credentials with this message, before any handler.
-const ROOT_ONLY: &str = "Only the root token can access this route.";
+/// Every root group refuses other credentials with this message, before any handler.
+const ROOT_ONLY: &str =
+    "Only the root token or an agent with SlopWorld control can access this route.";
+/// The user groups refuse every agent, SlopWorld control or not.
+const USER_ONLY: &str =
+    "Only the user can do this. It needs the root token; no agent permission or switch allows it.";
 
 pub(crate) fn router(m: App) -> Router {
     scoped_routes(m.clone())
@@ -28,6 +32,8 @@ pub(crate) fn router(m: App) -> Router {
         .merge(root_routes(m.clone()))
         .merge(root_preview_routes(m.clone()))
         .merge(root_io_routes(m.clone()))
+        .merge(user_routes(m.clone()))
+        .merge(user_io_routes(m.clone()))
         .merge(followup_routes())
         .merge(worker_routes())
         .with_state(m)
@@ -116,7 +122,7 @@ fn shared_routes(m: App) -> Router<App> {
 }
 
 fn root_preview_routes(m: App) -> Router<App> {
-    // Root-only previews are POSTs only because they carry a form; they write nothing, so
+    // Root previews are POSTs only because they carry a form; they write nothing, so
     // they share the boundary instead of taking it exclusively as root mutations do.
     Router::new()
         .route(routes::SETTINGS_PREVIEW, post(settings_preview))
@@ -145,8 +151,8 @@ fn board_routes(m: App) -> Router<App> {
 
 // Flows, runs and decisions (SW-690): shared like `shared_routes`, but a flow's save and
 // settings change are staged and its delete exclusive (`flow_request`); handlers check the
-// `flows` permission themselves. Answering (in `root_routes`) and removing runs
-// (in `root_io_routes`) are root-only.
+// `flows` permission themselves. Removing runs is in `root_io_routes`, and answering in
+// `user_routes`.
 fn flow_routes(m: App) -> Router<App> {
     Router::new()
         .route(routes::FLOWS, get(list_flows).post(save_flow))
@@ -219,7 +225,8 @@ async fn staged_request(m: App, req: Request, next: Next) -> Response {
 }
 
 fn root_routes(m: App) -> Router<App> {
-    // Host controls and configuration default to root-only access.
+    // Host controls and configuration default to administrative access: the user and agents
+    // with SlopWorld control.
     let fonts = FontStore::system();
     Router::new()
         .route(routes::AGENT_PERMISSIONS, put(set_agent_permissions))
@@ -246,7 +253,6 @@ fn root_routes(m: App) -> Router<App> {
         )
         .route(routes::LIBRARY_ITEM_RUN, post(run_library_item))
         .route(routes::INBOX, get(inbox))
-        .route(routes::DECISION_ANSWER, post(answer_decision))
         .route(routes::RUN, post(run))
         .route(routes::OPEN_APPS, get(open_apps))
         .route(routes::STATE, get(stored_states))
@@ -313,11 +319,6 @@ fn root_io_routes(m: App) -> Router<App> {
     // Removing ended runs touches only the flow store, and must not hold up every session.
     Router::new()
         .route(routes::FLOW_RUNS_REMOVE, post(remove_runs))
-        // Browser sessions have their own lock and root-generation check; a revocation
-        // must not wait behind, or hold up, session lifecycle changes.
-        .route(routes::WEB_PAIR, post(mint_browser_pairing))
-        .route(routes::WEB_SESSIONS, get(list_browser_sessions))
-        .route(routes::WEB_SESSION, delete(revoke_browser_session))
         .route(routes::STATE_TRASH, delete(empty_trash))
         .route(routes::STATE_ITEM, delete(delete_stored_state))
         // A save carries the editor's baseline and its new text, each up to the read limit.
@@ -362,18 +363,93 @@ fn root_io_routes(m: App) -> Router<App> {
         .layer(middleware::from_fn_with_state(m, require_root_io))
 }
 
-/// Root admission without the session boundary, for `root_io_routes`.
+/// What stays the user's even from an agent with SlopWorld control: it must not answer its
+/// own questions. Two more such actions share a route with administrative ones, so their
+/// owners refuse agents: approving a flow (`flows::access`) and changing the root token
+/// (`handlers::config`).
+fn user_routes(m: App) -> Router<App> {
+    Router::new()
+        .route(routes::DECISION_ANSWER, post(answer_decision))
+        .layer(middleware::from_fn_with_state(m, require_user))
+}
+
+/// Browser sessions are the user's keys: one an agent paired would outlive the agent. They
+/// have their own lock and root-generation check; a revocation must not wait behind, or hold
+/// up, session lifecycle changes, so these skip the session boundary.
+fn user_io_routes(m: App) -> Router<App> {
+    Router::new()
+        .route(routes::WEB_PAIR, post(mint_browser_pairing))
+        .route(routes::WEB_SESSIONS, get(list_browser_sessions))
+        .route(routes::WEB_SESSION, delete(revoke_browser_session))
+        .layer(middleware::from_fn_with_state(m, require_user_io))
+}
+
+/// Who a root or user group admits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    /// Callers with administrative authority ([`administers`]).
+    ///
+    /// [`administers`]: crate::session::SessionRuntime::administers
+    Root,
+    /// The user alone.
+    User,
+}
+
+impl Group {
+    async fn check(self, m: &App, cap: &Cap) -> Result<(), Response> {
+        let (admitted, refusal) = match self {
+            Group::Root => (m.sessions.administers(cap).await, ROOT_ONLY),
+            Group::User => (cap.may_create(), USER_ONLY),
+        };
+        if admitted {
+            Ok(())
+        } else {
+            Err(err(StatusCode::FORBIDDEN, refusal).into_response())
+        }
+    }
+}
+
+/// Admits a root group's caller and gives the request a root generation. `auth` sets it for
+/// the user; an agent's administrative request takes the current one, so a token rotation
+/// ends it too.
+async fn admit_root(m: &App, cap: &Cap, req: &mut Request) -> Result<(), Response> {
+    Group::Root.check(m, cap).await?;
+    if root_generation(req).is_none() {
+        req.extensions_mut()
+            .insert(super::RootGeneration(m.config_authority.root_generation()));
+    }
+    Ok(())
+}
+
+/// Admission without the session boundary, for `root_io_routes`.
 async fn require_root_io(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    if let Err(refused) = admit_root(&m, &cap, &mut req).await {
+        return refused;
+    }
+    unbounded_request(&m, &cap, req, next).await
+}
+
+/// Admission without the session boundary, for `user_io_routes`.
+async fn require_user_io(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
     req: Request,
     next: Next,
 ) -> Response {
-    if !cap.may_create() {
-        return err(StatusCode::FORBIDDEN, ROOT_ONLY).into_response();
+    if let Err(refused) = Group::User.check(&m, &cap).await {
+        return refused;
     }
+    unbounded_request(&m, &cap, req, next).await
+}
+
+async fn unbounded_request(m: &App, cap: &Cap, req: Request, next: Next) -> Response {
     // State deletion rechecks this again once it holds the session boundary.
-    if !m.config_authority.still_admits(&cap, root_generation(&req)) {
+    if !m.config_authority.still_admits(cap, root_generation(&req)) {
         return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
     }
     next.run(req).await
@@ -394,6 +470,18 @@ async fn shared_request(State(m): State<App>, req: Request, next: Next) -> Respo
 }
 
 async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Response {
+    grouped_request(m, req, next, shared, None).await
+}
+
+/// `group` is checked again under the boundary: an agent's switch may have been turned off
+/// while the upload arrived or the request waited.
+async fn grouped_request(
+    m: App,
+    req: Request,
+    next: Next,
+    shared: bool,
+    group: Option<Group>,
+) -> Response {
     // Read uploads before taking the session boundary: a stalled client must not block
     // lifecycle changes or revocation. Use the extractor to preserve Axum's body limit.
     let (parts, body) = req.into_parts();
@@ -414,6 +502,11 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
         {
             return err(StatusCode::UNAUTHORIZED, "capability revoked").into_response();
         }
+        if let (Some(group), Some(cap)) = (group, req.extensions().get::<Cap>())
+            && let Err(refused) = group.check(&m, cap).await
+        {
+            return refused;
+        }
         next.run(req).await
     };
     if shared {
@@ -427,41 +520,54 @@ async fn bounded_request(m: App, req: Request, next: Next, shared: bool) -> Resp
     }
 }
 
-/// Root admission under the shared session boundary, for `root_preview_routes`.
+/// Admission under the shared session boundary, for `root_preview_routes`.
 async fn require_root_shared(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
-    req: Request,
+    mut req: Request,
     next: Next,
 ) -> Response {
-    if !cap.may_create() {
-        return err(StatusCode::FORBIDDEN, ROOT_ONLY).into_response();
+    if let Err(refused) = admit_root(&m, &cap, &mut req).await {
+        return refused;
     }
-    // `bounded_request` rechecks root rotation under the boundary.
-    bounded_request(m, req, next, true).await
+    // Root rotation and the role are rechecked under the boundary.
+    grouped_request(m, req, next, true, Some(Group::Root)).await
 }
 
-/// The default-deny half of the API: everything but the session read/drive routes is the client's.
-/// Therefore, a scoped grant gets 403 here before a handler runs. The capability was resolved and
-/// hung on the request by `auth`, which is the outer layer, so it is always present by now.
+/// The default-deny half of the API: everything but the session read/drive routes is the
+/// client's, and an agent's only with SlopWorld control. Any other scoped grant gets 403 here
+/// before a handler runs. The capability was resolved and hung on the request by `auth`, which
+/// is the outer layer, so it is always present by now.
 async fn require_root(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    if let Err(refused) = admit_root(&m, &cap, &mut req).await {
+        return refused;
+    }
+    if req.method() == axum::http::Method::GET || req.method() == axum::http::Method::HEAD {
+        // Root reads retain their independent snapshot/I/O behavior.
+        next.run(req).await
+    } else {
+        // Drain uploads before locking, then recheck root rotation and the role under the
+        // same boundary held through mutations and owned cancellation cleanup.
+        grouped_request(m, req, next, false, Some(Group::Root)).await
+    }
+}
+
+/// Admission of the user alone, for `user_routes`, whose handlers all mutate.
+async fn require_user(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
     req: Request,
     next: Next,
 ) -> Response {
-    if cap.may_create() {
-        if req.method() == axum::http::Method::GET || req.method() == axum::http::Method::HEAD {
-            // Root reads retain their independent snapshot/I/O behavior.
-            next.run(req).await
-        } else {
-            // Drain uploads before locking, then recheck root rotation under the
-            // same boundary held through mutations and owned cancellation cleanup.
-            bounded_request(m, req, next, false).await
-        }
-    } else {
-        err(StatusCode::FORBIDDEN, ROOT_ONLY).into_response()
+    if let Err(refused) = Group::User.check(&m, &cap).await {
+        return refused;
     }
+    grouped_request(m, req, next, false, Some(Group::User)).await
 }
 
 #[cfg(test)]

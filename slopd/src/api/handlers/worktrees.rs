@@ -70,11 +70,8 @@ pub(crate) async fn create_worktree(
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
             }
             let scope = require_manage(&m, &cap).await?;
-            if !q.path.is_empty() && !cap.may_create() {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "Only the root token can register an external checkout.",
-                ));
+            if !q.path.is_empty() {
+                super::guard_admin(&m, &cap, "register an external checkout").await?;
             }
             let project = Workers::new(&m)
                 .project_in_scope(&caller, &q.project, scope)
@@ -114,13 +111,15 @@ pub(crate) async fn remove_worktree(
                 return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
             }
             let scope = require_manage(&m, &cap).await?;
-            // Registration of external checkouts is root-only; so is deleting their files,
+            // Registering external checkouts is administrative; so is deleting their files,
             // and discarding uncommitted or unmerged work anywhere.
-            if (q.delete_files || q.force) && !cap.may_create() {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "Only the root token can delete external checkout files or force a removal.",
-                ));
+            if q.delete_files || q.force {
+                super::guard_admin(
+                    &m,
+                    &cap,
+                    "delete external checkout files or force a removal",
+                )
+                .await?;
             }
             let project = Workers::new(&m)
                 .project_in_scope(&caller, &q.project, scope)
@@ -140,7 +139,7 @@ pub(crate) async fn remove_worktree(
 }
 
 /// Landing moves the project's base branch: it needs worktree management and the `land`
-/// permission (root has both). Overrides are root-only. Admission takes the shared
+/// permission (root has both). Overrides are administrative. Admission takes the shared
 /// boundary briefly; the land itself holds neither guard across Git.
 pub(crate) async fn land_worktree(
     State(m): State<App>,
@@ -166,13 +165,13 @@ pub(crate) async fn land_worktree(
                     "Landing is denied: it needs the Land permission.",
                 ));
             }
-            if (q.force_checklist || q.force_review || !q.skip_checks_reason.trim().is_empty())
-                && !cap.may_create()
-            {
-                return Err(err(
-                    StatusCode::FORBIDDEN,
-                    "Only the root token can land past an open checklist, a moved review or missing checks.",
-                ));
+            if q.force_checklist || q.force_review || !q.skip_checks_reason.trim().is_empty() {
+                super::guard_admin(
+                    &m,
+                    &cap,
+                    "land past an open checklist, a moved review or missing checks",
+                )
+                .await?;
             }
             let project = Workers::new(&m)
                 .project_in_scope(&caller, &q.project, scope)
@@ -190,6 +189,7 @@ pub(crate) async fn land_worktree(
         lander: Lander {
             name: cap.principal().unwrap_or(crate::tasks::HOST).to_owned(),
             root: cap.may_create(),
+            overrides: m.sessions.administers(&cap).await,
             cap: cap.clone(),
             actor,
         },

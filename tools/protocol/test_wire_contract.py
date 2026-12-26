@@ -144,12 +144,12 @@ class WireContractTests(unittest.TestCase):
 
         routes = {(route.method, route.path): route.scope for route in api_routes()}
         expected = {
-            (method, route['path']): 'root-only' if route['scope'] == 'root' else 'scoped'
+            (method, route['path']): route['scope']
             for route in self.data['http']['routes'].values()
             for method in route['methods']
         }
         expected[('GET', '/ws')] = 'scoped'
-        expected.update({('GET', entry['path']): 'root-only' for entry in self.data['http']['media'].values()})
+        expected.update({('GET', entry['path']): 'root' for entry in self.data['http']['media'].values()})
         self.assertEqual(routes, expected)
 
     def test_caller_routes_match_handlers_that_resolve_a_task_identity(self) -> None:

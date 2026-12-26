@@ -119,6 +119,8 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
                 'root_routes',
                 'root_io_routes',
                 'root_preview_routes',
+                'user_routes',
+                'user_io_routes',
                 'followup_routes',
                 'worker_routes',
                 'scoped_routes',
@@ -128,7 +130,12 @@ def api_routes(files: dict[Path, str] | None = None) -> list[Route]:
                 'snapshot_routes',
             }:
                 raise ValueError(f'unknown API route family: {family}')
-            scope = 'root-only' if family in {'root_routes', 'root_io_routes', 'root_preview_routes'} else 'scoped'
+            if family in {'user_routes', 'user_io_routes'}:
+                scope = 'user'
+            elif family in {'root_routes', 'root_io_routes', 'root_preview_routes'}:
+                scope = 'root'
+            else:
+                scope = 'scoped'
             for method_match in method_pattern.finditer(body):
                 routes.append(
                     Route(
@@ -156,7 +163,8 @@ def render() -> str:
         'for encoding, errors, and authorization. `Empty` means no body.',
         '',
         'Route access groups describe middleware placement. `scoped` does not promise',
-        'access to every scoped credential: handlers also enforce permissions.',
+        'access to every scoped credential: handlers also enforce permissions. `root` admits',
+        'the root token and agents with SlopWorld control, `user` the root token alone.',
         'See [Authorization](api.md#authorization).',
         'Routes served without a token are listed under [Public routes](api.md#public-routes).',
         '',

@@ -22,9 +22,11 @@ def test_unknown_route_family_fails() -> None:
 @pytest.mark.parametrize(
     ('family', 'scope'),
     [
-        ('root_routes', 'root-only'),
-        ('root_io_routes', 'root-only'),
-        ('root_preview_routes', 'root-only'),
+        ('root_routes', 'root'),
+        ('root_io_routes', 'root'),
+        ('root_preview_routes', 'root'),
+        ('user_routes', 'user'),
+        ('user_io_routes', 'user'),
         ('scoped_routes', 'scoped'),
         ('followup_routes', 'scoped'),
         ('worker_routes', 'scoped'),

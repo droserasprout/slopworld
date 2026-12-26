@@ -71,26 +71,19 @@ pub(super) async fn guard(
     }
 }
 
-/// Only the root token can create sessions through this request.
-pub(super) fn guard_create(cap: &Cap) -> Result<(), crate::api::protobuf::ApiError> {
-    if cap.may_create() {
+/// Refuse `what` to a caller without administrative authority
+/// ([`administers`](crate::session::SessionRuntime::administers)).
+pub(super) async fn guard_admin(
+    m: &App,
+    cap: &Cap,
+    what: &str,
+) -> Result<(), crate::api::protobuf::ApiError> {
+    if m.sessions.administers(cap).await {
         Ok(())
     } else {
         Err(err(
             StatusCode::FORBIDDEN,
-            "Only the root token can create sessions through this request.",
-        ))
-    }
-}
-
-/// Replacing sandbox configuration requires root authority.
-pub(super) fn guard_root(cap: &Cap) -> Result<(), crate::api::protobuf::ApiError> {
-    if cap.may_create() {
-        Ok(())
-    } else {
-        Err(err(
-            StatusCode::FORBIDDEN,
-            "Only the root token can replace session configuration.",
+            format!("Only the root token or an agent with SlopWorld control can {what}."),
         ))
     }
 }

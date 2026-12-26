@@ -71,7 +71,7 @@ fn a_refused_report_keeps_the_client_checks_and_fails() {
         ("200 OK", health()),
         (
             "403 Forbidden",
-            json!({"error": "Only the root token can access this route."}).to_string(),
+            json!({"error": "Only the root token or an agent with SlopWorld control can access this route."}).to_string(),
         ),
     ]);
     let checks = collect(&endpoint, "agent");

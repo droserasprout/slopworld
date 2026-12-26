@@ -248,10 +248,6 @@ const BUILTIN: &[(&str, &str)] = &[
     ("containers", include_str!("../presets/containers.toml")),
     ("desktop", include_str!("../presets/desktop.toml")),
     ("x11", include_str!("../presets/x11.toml")),
-    (
-        "slopworld-control",
-        include_str!("../presets/slopworld-control.toml"),
-    ),
     ("gpg", include_str!("../presets/gpg.toml")),
     ("forges", include_str!("../presets/forges.toml")),
     ("cloud", include_str!("../presets/cloud.toml")),

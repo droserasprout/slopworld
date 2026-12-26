@@ -1518,11 +1518,11 @@ message LandReq {
   bool stop_sessions = 3;
   // Keep the worktree and its branch after the fast-forward.
   bool keep_worktree = 4;
-  // Root only: land although a linked card has unchecked checklist items.
+  // Administrative: land although a linked card has unchecked checklist items.
   bool force_checklist = 5;
-  // Root only: land without passing checks; the reason is recorded on the cards.
+  // Administrative: land without passing checks; the reason is recorded on the cards.
   string skip_checks_reason = 6;
-  // Root only: land although the branch moved since a linked card entered review.
+  // Administrative: land although the branch moved since a linked card entered review.
   bool force_review = 7;
 }
 message LandReply {

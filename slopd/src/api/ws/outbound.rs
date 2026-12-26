@@ -34,7 +34,7 @@ pub(super) async fn scope_live_event(
         Event::Sessions { sessions: views } => {
             let mut filtered: Option<Vec<_>> = None;
             for (index, view) in views.iter().enumerate() {
-                if view.host || !sessions.worker_diagnostics_ok(cap, &view.name).await {
+                if !sessions.worker_diagnostics_ok(cap, &view.name).await {
                     filtered.get_or_insert_with(|| views.iter().take(index).cloned().collect());
                 } else if let Some(visible) = &mut filtered {
                     visible.push(view.clone());
@@ -49,7 +49,7 @@ pub(super) async fn scope_live_event(
         Event::SessionTitles { titles } => {
             let mut visible = Vec::new();
             for title in titles {
-                if !title.host && sessions.worker_diagnostics_ok(cap, &title.name).await {
+                if sessions.worker_diagnostics_ok(cap, &title.name).await {
                     visible.push(title.clone());
                 }
             }

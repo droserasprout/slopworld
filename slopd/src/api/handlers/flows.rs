@@ -240,9 +240,9 @@ pub(crate) async fn check_flow(
     if let Some(agent) = cap.principal() {
         let access = m
             .sessions
-            .session_cfg(agent)
+            .acting_permissions(agent)
             .await
-            .map(|session| session.permissions.flows)
+            .map(|permissions| permissions.flows)
             .unwrap_or_default();
         if !access.allowed() {
             return Err(err(
@@ -687,8 +687,9 @@ pub(crate) async fn act_on_run(
     Ok(Proto(flow_runs::summary(&view)))
 }
 
-/// Removes ended runs for good, with their timelines, logs and inputs. Root only
-/// (`root_io_routes`): agents must not erase the record of what their flows did. Runs that must
+/// Removes ended runs for good, with their timelines, logs and inputs. Administrative
+/// (`root_io_routes`): the `flows` permission does not let an agent erase the record of what
+/// its flows did. Runs that must
 /// stay are named with the reason; unknown IDs are ignored, so a repeated request succeeds.
 pub(crate) async fn remove_runs(
     State(m): State<App>,
@@ -783,17 +784,14 @@ async fn decision_caller(m: &App, name: String) -> Result<DecisionCaller, ApiErr
             "task session has no stable identity",
         ));
     }
-    let project = m
-        .config_authority
-        .read_config()
-        .await
-        .project(&session.project)
-        .map(|project| (project.id.clone(), project.name.clone()));
+    let config = m.config_authority.snapshot().await;
     Ok(DecisionCaller::Agent {
+        permissions: config.acting_permissions(&session),
+        project: config
+            .project(&session.project)
+            .map(|project| (project.id.clone(), project.name.clone())),
         identity: session.state_id,
         name,
-        project,
-        permissions: session.permissions,
     })
 }
 
@@ -1122,7 +1120,7 @@ pub(crate) async fn withdraw_decision(
     Ok(Proto(wire::Ack { ok: true }))
 }
 
-/// Root only (`root_routes`): only the user answers.
+/// The user alone answers (`user_routes`): an agent must not settle its own questions.
 pub(crate) async fn answer_decision(
     State(m): State<App>,
     Path(id): Path<String>,

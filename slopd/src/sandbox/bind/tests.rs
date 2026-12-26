@@ -517,9 +517,9 @@ fn worker_identity_is_exported_to_the_sandbox() {
     assert!(a.contains(&"--share-net".into()));
 }
 
-/// SW-292: slopd's tmux server and the root config are host control. A worker never
-/// gets them, whether the SlopWorld control switch reaches it from the global defaults
-/// or a template preset asks for them directly; a non-worker with the switch still does.
+/// SW-292: slopd's tmux server and the root config are host control. A worker never gets
+/// them, whichever preset asks; an agent that is no worker does. The SlopWorld control switch
+/// mounts neither for anyone (SW-748): it gives the agent's own token a role instead.
 #[test]
 fn workers_never_get_host_control_binds() {
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {
@@ -569,10 +569,14 @@ fn workers_never_get_host_control_binds() {
         .unwrap()
         .mounts
     };
-    let control = plan(false, &[]);
-    assert!(control.contains(&host_socket), "{control:?}");
-    assert!(control.contains(&config_file), "{control:?}");
-    for mounts in [plan(true, &[]), plan(true, &["template-control"])] {
+    let preset = plan(false, &["template-control"]);
+    assert!(preset.contains(&host_socket), "{preset:?}");
+    assert!(preset.contains(&config_file), "{preset:?}");
+    for mounts in [
+        plan(false, &[]),
+        plan(true, &[]),
+        plan(true, &["template-control"]),
+    ] {
         assert!(!mounts.contains(&host_socket), "{mounts:?}");
         assert!(!mounts.contains(&config_file), "{mounts:?}");
     }

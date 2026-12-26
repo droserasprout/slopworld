@@ -67,9 +67,9 @@ pub(crate) async fn list_spawnable_templates(
             ProjectScope::All
         } else {
             m.sessions
-                .session_cfg(&caller)
+                .acting_permissions(&caller)
                 .await
-                .map_or(ProjectScope::Deny, |s| s.permissions.spawn)
+                .map_or(ProjectScope::Deny, |permissions| permissions.spawn)
         };
         let project = Workers::new(&m)
             .project_in_scope(&caller, project, spawn)

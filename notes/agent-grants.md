@@ -10,13 +10,23 @@ collaboration](../docs/src/agents/agent-collaboration.md) documents the permissi
 - The root credential has administrative authority. An agent credential grants access to the
   agent itself, and its permissions decide the rest. No other flag or manual grant can
   authorize another target.
+- The SlopWorld control switch (`config/switches.rs` `CONTROL`) gives an agent's own
+  credential administrative authority. `Config::controls` decides it from the current switch,
+  never for a worker, and `SessionRuntime::administers` asks it at each admission. The agent
+  stays its own principal, so its changes keep its name. Read permissions through
+  `acting_permissions`, not from the saved session, or the switch is missed.
+- `Cap::may_create` means the user. Use it only for what stays the user's, for the `host`
+  identity and for the WebSocket's client-only events; use `administers` for the rest.
+  `user_routes` and `user_io_routes` in `api/router.rs` refuse agents by group.
+  `flows/access.rs` refuses them approval, and `Configuration::keeping_root_token` a token
+  change.
 - "Own workers" compares stable parent identity. "Project" adds the agents of the caller's
   accepted project, never the terminal headers. "All" adds every other agent. Host terminals
   are excluded.
 - Deletion excludes the caller itself.
 - A worktree or flow action resolves the project it names within the caller's scope and
   rechecks both before it commits. Landing takes the narrower of `worktrees` and `land`.
-  Registering an external checkout is root-only.
+  Registering an external checkout is administrative.
 - A spawn takes the `spawn` scope. The checkout it creates needs `worktrees` to reach that
   project too.
 
@@ -37,7 +47,8 @@ Token rotation must stop work that the old token started but that was not yet ad
 counts as a new generation even if a later rotation restores the same token.
 
 - Root HTTP mutations drain their upload before they take the session boundary, then recheck
-  the credential generation inside it. Accepted owned work keeps the boundary to completion.
+  the credential generation, and an agent's switch, inside it. An agent's administrative
+  request carries the generation it was admitted under, so a rotation ends it too. Accepted owned work keeps the boundary to completion.
 - Removing flow runs takes no boundary, so its handler rechecks the credential after the
   upload.
 - Root snapshots keep their independent read path.

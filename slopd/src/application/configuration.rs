@@ -1,7 +1,7 @@
 //! Configuration edits, catalog reload and publication coordination.
 //! Transactions own persistence; sessions retain live validation, invalidation and leases.
 use super::Application;
-use crate::config::transactions::{ConfigMutation, PreparedConfigChange, SettingsEdit};
+use crate::config::transactions::{ConfigMutation, PreparedConfigChange, SettingsEdit, TokenEdit};
 use crate::config::{Config, patch::json_to_toml};
 use anyhow::Result;
 use serde_json::Value;
@@ -9,11 +9,20 @@ use serde_json::Value;
 #[derive(Clone)]
 pub(crate) struct Configuration {
     app: Application,
+    token: TokenEdit,
 }
 impl Configuration {
     pub(crate) fn new(application: &Application) -> Self {
         Self {
             app: application.clone(),
+            token: TokenEdit::Allowed,
+        }
+    }
+    /// Refuse settings edits that change the root token.
+    pub(crate) fn keeping_root_token(self) -> Self {
+        Self {
+            token: TokenEdit::Refused,
+            ..self
         }
     }
 }
@@ -136,7 +145,7 @@ impl Configuration {
                     .app
                     .workspace
                     .configuration
-                    .edit_settings(&manager.runtime(), edit)
+                    .edit_settings(&manager.runtime(), edit, manager.token)
                     .await?;
                 manager.finish_config_change().await;
                 Ok(())

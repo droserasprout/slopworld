@@ -162,6 +162,23 @@ impl Config {
         }
     }
 
+    /// Whether the agent's own token carries administrative authority: its SlopWorld control
+    /// switch is on now. Never for a worker, whichever template or default turned it on: its
+    /// task credential must remain its only daemon access.
+    pub(crate) fn controls(&self, s: &SessionCfg) -> bool {
+        use super::switches::{CONTROL, allowed};
+        !s.worker && allowed(CONTROL, &self.defaults.allow, &s.allow)
+    }
+
+    /// What the agent may do now: its saved permissions, or everything with SlopWorld control.
+    pub(crate) fn acting_permissions(&self, s: &SessionCfg) -> super::AgentPermissions {
+        if self.controls(s) {
+            super::AgentPermissions::full()
+        } else {
+            s.permissions.clone()
+        }
+    }
+
     /// Resolve global, command, then agent presets, deduplicated with dependencies first.
     pub fn sandbox_of(&self, s: &SessionCfg, _p: &ProjectCfg) -> Vec<String> {
         self.sandbox_in(s, &crate::presets::table())

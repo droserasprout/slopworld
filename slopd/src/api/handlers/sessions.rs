@@ -91,7 +91,7 @@ pub(crate) async fn create(
     Extension(cap): Extension<Cap>,
     Proto(value): Proto<wire::SessionConfig>,
 ) -> ApiResult<wire::Ack> {
-    super::guard_create(&cap)?;
+    super::guard_admin(&m, &cap, "create sessions through this request").await?;
     let s = domain::<crate::config::SessionCfg>(value)?;
     super::ack_result(SessionEdits::new(&m).add(s).await)
 }
@@ -102,7 +102,7 @@ pub(crate) async fn update(
     Path(name): Path<String>,
     Proto(value): Proto<wire::SessionConfig>,
 ) -> ApiResult<wire::Ack> {
-    super::guard_root(&cap)?;
+    super::guard_admin(&m, &cap, "replace session configuration").await?;
     let s = domain::<crate::config::SessionCfg>(value)?;
     super::ack_result(SessionEdits::new(&m).update(&name, s).await)
 }
@@ -139,9 +139,7 @@ pub(crate) async fn reset_state(
     Extension(cap): Extension<Cap>,
     Path(name): Path<String>,
 ) -> ApiResult {
-    if !cap.allows(&name, m.sessions.is_host(&name).await) {
-        return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
-    }
+    super::guard(&m, &cap, &name).await?;
     super::ack_result(SessionEdits::new(&m).reset_state(&name).await)
 }
 
@@ -230,9 +228,7 @@ pub(crate) async fn set_label(
     Proto(q): Proto<wire::LabelReq>,
 ) -> ApiResult<wire::Ack> {
     let q: super::super::types::LabelReq = domain(q)?;
-    if !cap.allows(&name, m.sessions.is_host(&name).await) {
-        return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
-    }
+    super::guard(&m, &cap, &name).await?;
     super::ack_result(SessionEdits::new(&m).set_label(&name, q.label).await)
 }
 
