@@ -65,11 +65,34 @@ struct StatusRow {
     source: Option<String>,
 }
 
-/// Counts may be partial when any tracked or per-file Git diff fails.
+impl StatusRow {
+    fn untracked(&self) -> bool {
+        self.status == "??"
+    }
+}
+
+/// Counts may be partial when any tracked or per-file Git diff fails. A path removed from the
+/// index but kept on disk has two rows, `D` and `??`, so each kind keeps its own counts.
 #[derive(Default)]
 struct Counts {
-    by_path: HashMap<String, (Option<u32>, Option<u32>)>,
+    tracked: HashMap<String, untracked::LineCounts>,
+    untracked: HashMap<String, untracked::LineCounts>,
     complete: bool,
+}
+
+impl Counts {
+    fn of(&self, row: &StatusRow) -> untracked::LineCounts {
+        let counts = if row.untracked() {
+            &self.untracked
+        } else {
+            &self.tracked
+        };
+        counts.get(&row.path).copied().unwrap_or_default()
+    }
+
+    fn all(&self) -> impl Iterator<Item = &untracked::LineCounts> {
+        self.tracked.values().chain(self.untracked.values())
+    }
 }
 
 /// Enough for any working tree a person is actually reading. Past it the tree is not a tree
@@ -175,15 +198,11 @@ pub async fn status_with_counts(
     let counts_complete = counts.as_ref().is_some_and(|counts| counts.complete);
     let counts = counts.unwrap_or_default();
     let changed = rows.len();
-    let added = counts.by_path.values().filter_map(|c| c.0).sum();
-    let deleted = counts.by_path.values().filter_map(|c| c.1).sum();
+    let added = counts.all().filter_map(|c| c.0).sum();
+    let deleted = counts.all().filter_map(|c| c.1).sum();
     let mut changes = Vec::new();
     for row in rows.into_iter().take(LIMIT) {
-        let (added, deleted) = counts
-            .by_path
-            .get(&row.path)
-            .copied()
-            .unwrap_or((None, None));
+        let (added, deleted) = counts.of(&row);
         changes.push(Change {
             source: row.source,
             path: row.path,
@@ -442,7 +461,7 @@ async fn numstat(root: &Path, rows: &[StatusRow]) -> Counts {
         .await
         .expect("numstat slots stay open");
     let mut tracked = Vec::new();
-    for row in rows.iter().filter(|row| row.status != "??") {
+    for row in rows.iter().filter(|row| !row.untracked()) {
         tracked.push(row.path.as_str());
         if let Some(source) = row.source.as_deref() {
             tracked.push(source);
@@ -500,22 +519,31 @@ async fn numstat(root: &Path, rows: &[StatusRow]) -> Counts {
             },
         }
     };
-    let mut counts = parse_numstat(&out);
+    let mut tracked = parse_numstat(&out);
 
-    let untracked = rows
+    // Staged additions without a `HEAD` are read from disk too, for their tracked row.
+    let on_disk = rows
         .iter()
-        .filter_map(|row| {
-            (row.status == "??" || (!has_head && row.status.contains('A'))).then_some(&row.path)
-        })
-        .filter(|path| !path.ends_with('/') && !is_directory(root, path))
-        .cloned()
-        .collect::<Vec<_>>();
-    let untracked = untracked::count(root, untracked).await;
-    complete &= untracked.complete;
-    counts.extend(untracked.by_path);
+        .filter(|row| row.untracked() || (!has_head && row.status.contains('A')))
+        .filter(|row| !row.path.ends_with('/') && !is_directory(root, &row.path));
+    let (new, staged): (Vec<_>, Vec<_>) = on_disk.partition(|row| row.untracked());
+    let staged: HashSet<&str> = staged.iter().map(|row| row.path.as_str()).collect();
+    let paths = new
+        .iter()
+        .map(|row| row.path.clone())
+        .chain(staged.iter().map(|path| (*path).to_owned()))
+        .collect();
+    let counted = untracked::count(root, paths).await;
+    complete &= counted.complete;
+    let (staged, untracked): (HashMap<_, _>, HashMap<_, _>) = counted
+        .by_path
+        .into_iter()
+        .partition(|(path, _)| staged.contains(path.as_str()));
+    tracked.extend(staged);
 
     Counts {
-        by_path: counts,
+        tracked,
+        untracked,
         complete,
     }
 }

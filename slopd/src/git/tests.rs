@@ -164,7 +164,32 @@ async fn failed_file_count_marks_numstat_incomplete() {
     )
     .await;
     assert!(!counts.complete);
-    assert!(counts.by_path.is_empty());
+    assert!(counts.all().next().is_none());
+}
+
+#[tokio::test]
+async fn a_path_removed_from_the_index_but_kept_on_disk_counts_both_rows() {
+    let dir = crate::test_support::fixture("git-cached-removal");
+    std::fs::write(dir.join("foo"), "line\n".repeat(10)).unwrap();
+    crate::test_support::run_git(&dir, &["init", "-q"]);
+    crate::test_support::run_git(&dir, &["add", "foo"]);
+    crate::test_support::run_git(&dir, &["commit", "-qm", "foo"]);
+    crate::test_support::run_git(&dir, &["rm", "-q", "--cached", "foo"]);
+    std::fs::write(dir.join("foo"), "line\n".repeat(13)).unwrap();
+
+    let status = status(&dir).await.unwrap().unwrap();
+    let counts = |untracked: bool| {
+        let row = status
+            .changes
+            .iter()
+            .find(|change| change.path == "foo" && (change.status == "??") == untracked)
+            .unwrap();
+        (row.added, row.deleted)
+    };
+    assert_eq!(counts(false), (Some(0), Some(10)));
+    assert_eq!(counts(true), (Some(13), Some(0)));
+    assert_eq!((status.added, status.deleted), (13, 10));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[tokio::test]
