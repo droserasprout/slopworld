@@ -308,6 +308,8 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   await expect(agent.getByRole("checkbox", { name: "Persistent /tmp" })).toBeChecked();
   await input(agent, "Name").fill("editor-from-template");
   await pick(page, agent, "Project", project);
+  await agent.getByRole("tab", { name: "Permissions" }).click();
+  await segment(agent, "Spawn workers", "Deny").check();
   await agent.getByRole("button", { name: "Save", exact: true }).click();
   await expect(agent).toHaveCount(0);
   expect(await savedSession(page, "editor-from-template")).toMatchObject({
@@ -323,6 +325,11 @@ test("a template saves, reloads, creates an agent and spawns a worker that leave
   const spawn = page.getByRole("dialog", { name: "Spawn worker" });
   await expect(selector(spawn, "Caller")).toHaveText(/You \(host\)/);
   await pick(page, spawn, "Template", template);
+  // A caller that may not spawn says so, and the choice of template outlives the visit.
+  await pick(page, spawn, "Caller", /^editor-from-template/);
+  await expect(spawn.getByText("editor-from-template is not allowed to spawn workers.")).toBeVisible();
+  await pick(page, spawn, "Caller", "You (host)");
+  await expect(selector(spawn, "Template")).toContainText(template);
   await input(spawn, "Worker name").fill("editor-one-shot");
   await pick(page, spawn, "Worktree", "Main checkout");
   await expect(input(spawn, "Base revision")).toHaveCount(0);

@@ -60,9 +60,12 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
     agents()
       .filter((agent) => !agent.host && agent.project === project())
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-  const available = () => {
+  const denied = () => {
     const permissions = callers().find((agent) => agent.name === caller())?.launch?.permissions;
-    if (caller() && permissionLevel(permissions ?? {}, "spawn") === "deny") return [];
+    return !!caller() && permissionLevel(permissions ?? {}, "spawn") === "deny";
+  };
+  const available = () => {
+    if (denied()) return [];
     return [...(templates() ?? [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   };
   const selection = () => template() ?? available()[0]?.name ?? "";
@@ -98,12 +101,6 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
       }
     },
   );
-
-  const chooseCaller = (value: string) => {
-    const selected = selection();
-    setCaller(value);
-    setTemplate(available().some(({ name }) => name === selected) ? selected : "");
-  };
 
   return (
     <form
@@ -173,10 +170,10 @@ function WorkerDialog(props: { close: () => void; project: string; caller?: stri
       }}
     >
       <fieldset class="agent-fields" disabled={submit.busy()}>
-        <Field label="Caller">
+        <Field label="Caller" error={denied() ? `${caller()} is not allowed to spawn workers.` : undefined}>
           <Selector
             value={caller}
-            onChange={chooseCaller}
+            onChange={setCaller}
             disabled={!!props.caller}
             options={[
               { value: "", label: "You (host)" },
