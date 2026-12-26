@@ -6,49 +6,36 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
-Update the desktop app together with the daemon. An agent saved from an older app loses its **Spawn workers**, **Manage worktrees** and **Land worktrees** permissions.
+Update the desktop app together with the daemon: saving an agent from an older app resets some of its permissions.
 
 ### Added
 
 - Agent permissions have an **All** level that reaches every project.
-- With the **SlopWorld control** switch on, `slopctl` in an agent can do what you can, except answer Inbox questions, approve flows, pair browsers and change the root token. The switch applies at once.
-- Code has a **Files / Git** switch: checkouts list either their files or their changes and commits.
-- Library entries have readable previews: prompts as formatted Markdown or source, commands in colour, and labelled settings.
-- `Alt+Shift+O` moves the keyboard to the newest notice, so its button works without a mouse.
+- With **SlopWorld control** on, `slopctl` in an agent can do almost everything you can. Inbox answers, flow approvals, browser pairing and the root token stay yours.
+- Code has a **Files / Git** switch.
+- Library entries have readable previews.
 
 ### Changed
 
-- New agents and templates may act on every agent, worktree and flow of their project. Existing ones keep their permissions.
-- The Permissions tab of the agent editor is one list with every level of a permission, one click each.
-- **Spawn workers** is a permission like the others. It replaces the list of allowed templates and the switch for nested workers: a worker can start its own if its template's permission allows it. An agent that could use only some templates can now use any.
-- An agent sees the board of its own project or all boards. An agent that had other boards selected now sees its project's.
-- **SlopWorld control** no longer puts the daemon's root token and tmux socket in the sandbox. A custom sandbox preset with `tmux` or `daemon_config` still can. Agents already running with the switch on keep that access until they restart.
-- Saving a new agent starts it and opens its terminal.
-- Projects and checkouts in Code start folded.
-- Failure notices stay longer, up to 20 seconds for long errors.
-- On Arch the installer runs `sudo pacman -Syu` first, and pacman asks before it upgrades. On Debian and Ubuntu it refreshes the package lists.
-- The `slopd` packages depend on fontconfig, and on Arch also on a font.
+- New agents and templates may act on everything in their project. Existing ones keep their permissions.
+- **Spawn workers** is a permission like the others and covers every template.
+- An agent sees the board of its own project or all boards, not a selection.
+- **SlopWorld control** no longer puts the daemon's root token and tmux socket in the sandbox.
+- Saving a new agent starts it.
+- On Arch the installer upgrades the system with `pacman -Syu` first, after asking.
 
 ### Removed
 
-- The built-in sandbox preset `slopworld-control`. Agents that list it, or use a custom preset that requires it, do not start until you remove the name. The **SlopWorld control** switch does not need it.
+- The `slopworld-control` sandbox preset. Agents and custom presets that name it must drop it to start.
 
 ### Fixed
 
-- Installer: running it again finishes a setup that failed. It starts the daemon and prints a pairing link.
-- Installer: a daemon that exits right after it starts is reported with its last error, not as a success.
-- Installer: removing `slopd` stops the daemon and no longer leaves a broken service link. Agents keep running.
-- Browsers could not load fonts from a daemon on a server without fontconfig.
+- The installer finishes a setup that failed, reports a daemon that does not start, and stops the daemon when it removes it.
+- The installer no longer fails on outdated package lists.
+- The `slopd` packages were missing the fontconfig dependency.
 - Saving a sandbox preset in Settings dropped its profile paths.
-- Settings forms did not show **Unsaved changes** and **Saved**, and counted a switch turned on and off again as a change.
-- Usage settings did not list optional usage windows found by polling.
-- **Spawn worker** says when the chosen caller may not spawn workers, and keeps the template when you change the caller.
-- Dialogs and the command palette lost the keyboard after a failed save, a click outside or closing a dialog on top.
-- An open card shows its own errors and keeps a title that could not be saved.
-- `F1` and **Filter Projects** did not reach a hidden agent list. On narrow screens, new shells and agents opened behind the list.
-- **Split right** and **Split down** opened a second copy of a screen such as Board.
-- Dates on cards, archived cards and flow runs ignored the time zone and format in Settings.
-- Digits could appear in the emoji font while fonts loaded.
+- Dialogs lost keyboard focus, and some errors were hidden or vanished too soon.
+- Smaller fixes in Settings, the agent list and narrow screens.
 
 ## [0.3.0] - 2026-12-25
 
