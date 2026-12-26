@@ -932,9 +932,9 @@
     },
     {
       "name": "inventory",
-      "version": "0.3.27",
+      "version": "0.3.29",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/inventory/0.3.27"
+      "url": "https://crates.io/crates/inventory/0.3.29"
     },
     {
       "name": "ipnet",
@@ -1292,9 +1292,9 @@
     },
     {
       "name": "proc-macro2",
-      "version": "1.0.107",
+      "version": "1.0.109",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/proc-macro2/1.0.107"
+      "url": "https://crates.io/crates/proc-macro2/1.0.109"
     },
     {
       "name": "prost",
@@ -1310,9 +1310,9 @@
     },
     {
       "name": "pxfm",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "license": "BSD-3-Clause OR Apache-2.0",
-      "url": "https://crates.io/crates/pxfm/0.2.3"
+      "url": "https://crates.io/crates/pxfm/0.2.4"
     },
     {
       "name": "quick-error",
@@ -3280,9 +3280,9 @@
     },
     {
       "name": "proc-macro2",
-      "version": "1.0.107",
+      "version": "1.0.109",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/proc-macro2/1.0.107"
+      "url": "https://crates.io/crates/proc-macro2/1.0.109"
     },
     {
       "name": "quick-xml",
@@ -3592,9 +3592,9 @@
     },
     {
       "name": "siphasher",
-      "version": "1.0.5",
+      "version": "1.0.6",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/siphasher/1.0.5"
+      "url": "https://crates.io/crates/siphasher/1.0.6"
     },
     {
       "name": "slab",
@@ -4296,9 +4296,9 @@
     },
     {
       "name": "@codemirror/view",
-      "version": "6.44.4",
+      "version": "6.44.5",
       "license": "MIT",
-      "url": "https://www.npmjs.com/package/@codemirror/view/v/6.44.4"
+      "url": "https://www.npmjs.com/package/@codemirror/view/v/6.44.5"
     },
     {
       "name": "@lezer/common",
