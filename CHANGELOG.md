@@ -4,40 +4,40 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog], and this project adheres to [Semantic Versioning].
 
-## [Unreleased]
+## [0.3.1] - 2026-12-26
 
 Update the desktop app together with the daemon: saving an agent from an older app resets some of its permissions.
 
 ### Added
 
+- **SlopWorld control** lets an agent's `slopctl` do almost everything you can, without the root token. Inbox answers, flow approvals and browser pairing stay yours.
 - Agent permissions have an **All** level that reaches every project.
-- With **SlopWorld control** on, `slopctl` in an agent can do almost everything you can. Inbox answers, flow approvals, browser pairing and the root token stay yours.
-- Code has a **Files / Git** switch.
+- Code has a **Files / Git** switch, and its projects start folded.
 - Library entries have readable previews.
+- The file editor warns when the file changed on disk.
 
 ### Changed
 
+- Saving a new agent starts it.
 - New agents and templates may act on everything in their project. Existing ones keep their permissions.
 - **Spawn workers** is a permission like the others and covers every template.
-- An agent sees the board of its own project or all boards, not a selection.
-- **SlopWorld control** no longer puts the daemon's root token and tmux socket in the sandbox.
-- Saving a new agent starts it.
-- On Arch the installer upgrades the system with `pacman -Syu` first, after asking.
+- Agents see their own project's board or all boards. Hand-picked boards are dropped.
+- On Arch the installer runs `pacman -Syu` first, after asking.
 
 ### Removed
 
-- The `slopworld-control` sandbox preset. Agents and custom presets that name it must drop it to start.
+- The `slopworld-control` sandbox preset. Agents and presets that name it do not start until you remove it.
 
 ### Fixed
 
-- The installer finishes a setup that failed, reports a daemon that does not start, and stops the daemon when it removes it.
-- The installer no longer fails on outdated package lists.
-- The `slopd` packages were missing the fontconfig dependency.
-- Saving a sandbox preset in Settings dropped its profile paths.
-- The daemon could freeze for several seconds when a worker queued by a flow started.
-- Renaming a project made the workers waiting in it fail; now it is refused until they start.
-- Dialogs lost keyboard focus, and some errors were hidden or vanished too soon.
-- Smaller fixes in Settings, the agent list and narrow screens.
+- The installer recovers from a failed setup, copes with old package lists, and stops the daemon when removing it.
+- Fonts failed to load on servers without fontconfig.
+- Saving a sandbox preset dropped its profile paths.
+- Renaming an agent closed its terminal in other windows.
+- Files opened at a line jumped back to it on every reload.
+- Dialogs lost keyboard focus and hid some errors.
+- The daemon could freeze for seconds when a flow's queued worker started.
+- Renaming a project broke the workers waiting in it.
 
 ## [0.3.0] - 2026-12-25
 
@@ -48,4 +48,5 @@ First release of SlopWorld as a standalone web application. The RimWorld mod is 
 [semantic versioning]: https://semver.org/spec/v2.0.0.html
 
 <!-- Versions -->
+[0.3.1]: https://github.com/droserasprout/slopworld/releases/tag/v0.3.1
 [0.3.0]: https://github.com/droserasprout/slopworld/releases/tag/v0.3.0
