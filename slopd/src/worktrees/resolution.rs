@@ -79,12 +79,12 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
     super::validated_metadata_paths(checkout, Some(Path::new(&w.repository)))?;
     let original = std::path::PathBuf::from(expand(&p.dir)).canonicalize()?;
     for mount in &p.mounts {
+        // The sandbox expands destinations, so `~/...` and `$HOME/...` are absolute too.
+        let fixed_in_original = Path::new(&expand(&mount.to)).is_absolute()
+            && Path::new(&crate::config::mount_target(p, &mount.to)).starts_with(&original);
         if mount.mode == crate::config::MountMode::Cache {
             crate::sandbox::cache::validate(p, mount)?;
-            let target = std::path::PathBuf::from(crate::config::mount_target(p, &mount.to));
-            if std::path::Path::new(&expand(&mount.to)).is_absolute()
-                && target.starts_with(&original)
-            {
+            if fixed_in_original {
                 bail!("cache destination must be relative to follow the selected worktree");
             }
             continue;
@@ -93,10 +93,7 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
             // Hide rows have no source. The sandbox hides `to` against the resolved
             // worktree directory; an absolute path inside the original checkout would
             // silently keep pointing there instead of following the worktree.
-            let target = std::path::PathBuf::from(crate::config::mount_target(p, &mount.to));
-            if std::path::Path::new(&expand(&mount.to)).is_absolute()
-                && target.starts_with(&original)
-            {
+            if fixed_in_original {
                 bail!(
                     "Hidden path {} is inside the original checkout. Make it relative to the project directory so it follows the selected worktree.",
                     mount.to
@@ -115,11 +112,7 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
                     mount.to
                 )
             })?;
-        let target = std::path::PathBuf::from(crate::config::mount_target(p, &mount.to));
-        if source.starts_with(&original)
-            || original.starts_with(&source)
-            || (std::path::Path::new(&mount.to).is_absolute() && target.starts_with(&original))
-        {
+        if source.starts_with(&original) || original.starts_with(&source) || fixed_in_original {
             bail!(
                 "Project mount {} -> {} exposes the original checkout. Edit the mount before selecting a worktree.",
                 mount.from,

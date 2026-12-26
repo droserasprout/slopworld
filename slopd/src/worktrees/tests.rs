@@ -1372,6 +1372,24 @@ async fn hidden_paths_follow_the_selected_worktree_and_refuse_absolute_original_
         .unwrap_err();
     assert!(err.to_string().contains("relative"), "{err}");
 
+    // Nor would a mount there, however its destination is written: the sandbox expands `~`.
+    let home = dirs::home_dir().unwrap();
+    let up = "/..".repeat(home.components().count() - 1);
+    let mut from_home = project.clone();
+    from_home.mounts[0] = Mount {
+        from: "/usr".into(),
+        to: format!("~{up}{}", original_env.display()),
+        mode: MountMode::Ro,
+    };
+    let err = manager
+        .resolve_worktree(&from_home, &w.id)
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("exposes the original checkout"),
+        "{err}"
+    );
+
     // A failing bind source names its row instead of a bare OS error.
     let mut missing = project.clone();
     missing.mounts.push(Mount {
