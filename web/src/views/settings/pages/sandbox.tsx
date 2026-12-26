@@ -57,9 +57,11 @@ function fieldsOf(entry?: SandboxPreset) {
 export const sandboxPresetForm = {
   entries: (catalog: PresetsReply) => catalog.presets,
   fieldsOf,
-  definition: (_: SandboxPreset | undefined, fields: Fields) => ({
+  definition: (entry: SandboxPreset | undefined, fields: Fields) => ({
     case: "sandbox" as const,
     value: {
+      // The form has no field for these, and the daemon replaces the whole preset.
+      profile: entry?.profile ?? [],
       ...Object.fromEntries(lists.map(([key]) => [key, lines(fields[key] ?? "")])),
       description: fields.description,
       warningLevel: fields.warningLevel || undefined,

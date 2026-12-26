@@ -1,10 +1,11 @@
 //! Integrations › Usage: one table of usage windows. Polling and
 //! intervals are daemon draft fields; display names and icons are this device's.
 
-import { Show } from "solid-js";
+import { onSettled, Show } from "solid-js";
 import { useApp } from "../../../app/context";
 import { object } from "../../../app/services/preferences";
 import { usageIcons } from "../../../app/services/usageAppearance";
+import type { ConfigResult, UsageSnapshot } from "../../../protocol/gen/slopworld_pb";
 import { Checkbox, TextInput } from "../../../ui/kit/Fields";
 import { IconPicker } from "../../../ui/kit/IconPicker";
 import { type Column, Table } from "../../../ui/kit/Table";
@@ -15,26 +16,41 @@ import { controls, SettingRow } from "../controls";
 const seconds = (value: string) =>
   Number(value) >= 10 && Number(value) <= 2_147_483_647 ? undefined : "Enter a value from 10 to 2,147,483,647 seconds.";
 
-export function UsageSettings() {
-  const { hub } = useApp();
-  const config = useValue(daemonSettings(hub).config.value);
-  const c = controls();
-  const rows = () => {
-    const reply = config();
-    const entries =
-      reply?.metadata?.usageCatalog.map(({ key, label, defaultPoll }) => ({ key, label, defaultPoll })) ?? [];
-    const known = new Set(entries.map(({ key }) => key));
-    // Saved windows the catalog does not list stay editable for a provider it does list;
-    // keys of other providers stay in the file unshown.
-    const provider = (key: string) => key.split("_")[0];
-    const providers = new Set(entries.map(({ key }) => provider(key)));
-    return [
-      ...entries,
-      ...Object.keys(reply?.values?.daemon?.usageItems ?? {})
-        .filter((key) => !known.has(key) && providers.has(provider(key)))
-        .map((key) => ({ key, label: key, defaultPoll: false })),
-    ];
+interface Row {
+  key: string;
+  label: string;
+  defaultPoll: boolean;
+}
+
+/** The windows to list: the built-in ones, those a poll discovered, then others saved in the file. */
+export function usageRows(
+  reply: Pick<ConfigResult, "metadata" | "values"> | null,
+  snapshot: Pick<UsageSnapshot, "catalog"> | null,
+): Row[] {
+  const rows = new Map<string, Row>();
+  const add = (row: Row) => {
+    if (!rows.has(row.key)) rows.set(row.key, row);
   };
+  for (const { key, label, defaultPoll } of reply?.metadata?.usageCatalog ?? []) add({ key, label, defaultPoll });
+  // Windows of a provider the catalog does not list stay in the file unshown.
+  const provider = (key: string) => key.split("_")[0];
+  const providers = new Set([...rows.keys()].map(provider));
+  const optional = (key: string, label: string) => {
+    if (providers.has(provider(key))) add({ key, label, defaultPoll: false });
+  };
+  // One setting covers a window of every account: drop the account from the key and the label.
+  for (const { key, label } of snapshot?.catalog ?? []) optional(key.split("~")[0]!, label.split(" · ")[0]!);
+  for (const key of Object.keys(reply?.values?.daemon?.usageItems ?? {})) optional(key, key);
+  return [...rows.values()];
+}
+
+export function UsageSettings() {
+  const { hub, services } = useApp();
+  const config = useValue(daemonSettings(hub).config.value);
+  const snapshot = useValue(services.usage.value);
+  onSettled(() => services.usage.retain());
+  const c = controls();
+  const rows = () => usageRows(config(), snapshot());
   const fields = (): readonly ConfigField[] => [
     { path: "daemon.usage_poll_secs", label: "Global polling interval (seconds)", kind: "number", validate: seconds },
     ...rows().flatMap(({ key, label, defaultPoll }): ConfigField[] => {
@@ -69,11 +85,6 @@ export function UsageSettings() {
     if (Object.keys(choices).length) c.set("device", kind, choices);
     else c.reset("device", kind);
   };
-  interface Row {
-    key: string;
-    label: string;
-    defaultPoll: boolean;
-  }
   const path = (key: string) => `daemon.usage_items.${configKey(key)}`;
   const table = (bind: (path: string) => FieldBinding) => {
     const global = bind("daemon.usage_poll_secs");

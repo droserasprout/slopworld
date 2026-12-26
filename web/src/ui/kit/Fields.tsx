@@ -170,7 +170,7 @@ export function Status(props: { busy?: boolean; error?: string | null; children?
         <Show when={props.busy}>
           <span class="spinner" aria-hidden="true" />
         </Show>
-        {props.error ?? props.children}
+        {props.error || props.children}
       </div>
     </Show>
   );

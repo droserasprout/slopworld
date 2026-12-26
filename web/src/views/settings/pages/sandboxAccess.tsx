@@ -30,6 +30,17 @@ const fixedProtections = [
 
 const switchPath = (id: string) => `defaults.allow.${id}`;
 
+/** A switch the config does not name is off, so ticking and unticking it is no change. */
+export function switchFields(switches: readonly SandboxSwitch[]): readonly ConfigField[] {
+  return switches.map(({ id, label }) => ({
+    path: switchPath(id),
+    label,
+    kind: "boolean",
+    factoryValue: () => "false",
+    read: (config) => String(config.defaults?.allow[id] === true),
+  }));
+}
+
 /** Presets only switches apply: app and agent lists naming them are ignored by the daemon. */
 export function switchOwned(switches: readonly SandboxSwitch[], catalog: readonly SandboxPreset[]): Set<string> {
   const owned = new Set<string>();
@@ -232,13 +243,6 @@ export function SandboxAccessSettings() {
       return reach.length ? [{ command, reach }] : [];
     });
   };
-  const fields = (): readonly ConfigField[] =>
-    switches().map((entry) => ({
-      path: switchPath(entry.id),
-      label: entry.label,
-      kind: "boolean" as const,
-      factoryValue: () => "false",
-    }));
   return (
     <>
       <div class="sandbox-readme">
@@ -251,7 +255,7 @@ export function SandboxAccessSettings() {
       <Show when={switches().length} fallback={<Status busy>Loading switches</Status>}>
         <DaemonForm
           id="sandbox-access"
-          fields={fields()}
+          fields={switchFields(switches())}
           body={(bind) => {
             const on = (entry: SandboxSwitch) => bind(switchPath(entry.id)).value() === "true";
             const hostOn = () => switches().filter((entry) => entry.group === "host" && on(entry));

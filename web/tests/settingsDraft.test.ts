@@ -3,11 +3,14 @@ import { expect, it } from "vitest";
 import { Hub } from "../src/hub/hub";
 import {
   AckSchema,
+  ConfigResultSchema,
   ConfigSchema,
   EventSchema,
   type PresetRequest,
   PresetRequestSchema,
   PresetsReplySchema,
+  SandboxSwitchSchema,
+  UsageSnapshotSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
 import {
@@ -161,7 +164,9 @@ it("saves a preset's edits onto the daemon's current definition, keeping fields 
       if (method === "GET" && path.endsWith("/presets"))
         return toBinary(
           PresetsReplySchema,
-          create(PresetsReplySchema, { presets: rw ? [{ name: "dev", source: "user", rw }] : [] }),
+          create(PresetsReplySchema, {
+            presets: rw ? [{ name: "dev", source: "user", rw, profile: [".claude"] }] : [],
+          }),
         );
       return toBinary(AckSchema, create(AckSchema, { ok: true }));
     },
@@ -181,7 +186,7 @@ it("saves a preset's edits onto the daemon's current definition, keeping fields 
   });
   const sent = puts[0]?.definition;
   expect(sent?.case).toBe("sandbox");
-  expect(sent?.value).toMatchObject({ description: "edited", rw: ["a", "b"] });
+  expect(sent?.value).toMatchObject({ description: "edited", rw: ["a", "b"], profile: [".claude"] });
 
   rw = null;
   await expect(
@@ -201,4 +206,40 @@ it("knows when any settings form holds unsaved edits, so the page does not reloa
   expect(settings.unsaved()).toBe(true);
   draft.edit("pager", "auto");
   expect(settings.unsaved()).toBe(false);
+});
+
+it("reads a sandbox switch the config does not name as off, so toggling it back is no edit", async () => {
+  const { switchFields } = await import("../src/views/settings/pages/sandboxAccess");
+  const fields = switchFields([create(SandboxSwitchSchema, { id: "ssh", label: "SSH" })]);
+  const draft = new Draft();
+  draft.load(configFields(create(ConfigSchema, {}), fields));
+  draft.edit("defaults.allow.ssh", "true");
+  expect(draft.changes()).toEqual({ "defaults.allow.ssh": "true" });
+  draft.edit("defaults.allow.ssh", "false");
+  expect(draft.changes()).toEqual({});
+  const on = create(ConfigSchema, { defaults: { allow: { ssh: true } } });
+  expect(configFields(on, fields)).toEqual({ "defaults.allow.ssh": "true" });
+});
+
+it("lists usage windows a poll discovered once, without the account they were seen for", async () => {
+  const { usageRows } = await import("../src/views/settings/pages/usage");
+  const reply = create(ConfigResultSchema, {
+    metadata: { usageCatalog: [{ key: "claude_week", label: "Claude weekly", defaultPoll: true }] },
+    values: { daemon: { usageItems: { claude_week_opus: { poll: true }, claude_old: {}, other_week: {} } } },
+  });
+  const snapshot = create(UsageSnapshotSchema, {
+    catalog: [
+      { key: "claude_week", label: "Claude weekly · work" },
+      { key: "claude_week_opus", label: "Claude Opus weekly · work" },
+      { key: "claude_week_opus~home", label: "Claude Opus weekly · home" },
+      { key: "claude_week_sonnet~home", label: "Claude Sonnet weekly · home" },
+    ],
+  });
+  expect(usageRows(reply, snapshot)).toEqual([
+    { key: "claude_week", label: "Claude weekly", defaultPoll: true },
+    { key: "claude_week_opus", label: "Claude Opus weekly", defaultPoll: false },
+    { key: "claude_week_sonnet", label: "Claude Sonnet weekly", defaultPoll: false },
+    { key: "claude_old", label: "claude_old", defaultPoll: false },
+  ]);
+  expect(usageRows(null, null)).toEqual([]);
 });

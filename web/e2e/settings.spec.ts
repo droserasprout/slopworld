@@ -105,7 +105,9 @@ test("Instructions stores an edited rule, switches one off and resets to the bui
   await expect(save).toBeDisabled();
   await text.fill("Keep cards short.");
   await include.uncheck();
+  await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
   await save.click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await expect.poll(async () => (await stored())?.board?.text).toBe("Keep cards short.");
   expect(await stored()).toMatchObject({ delegation: { enabled: false } });
 
@@ -116,6 +118,22 @@ test("Instructions stores an edited rule, switches one off and resets to the bui
   await expect.poll(async () => (await stored())?.board?.text).toBe("");
   await expect(text).toHaveValue(builtin);
   expect(await stored()).toMatchObject({ delegation: { enabled: true, text: "" } });
+});
+
+test("a sandbox switch ticked and unticked again leaves nothing to save", async ({ page }) => {
+  await openClient(page);
+  await page.keyboard.press("Control+`");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("textbox").fill("Settings: Sandbox");
+  await palette.getByText(/^Settings: .*Sandbox$/).click();
+  const audio = page.getByRole("checkbox", { name: "Audio", exact: true });
+  const unsaved = page.getByText("Unsaved changes", { exact: true });
+  await expect(audio).not.toBeChecked();
+  await audio.check();
+  await expect(unsaved).toBeVisible();
+  await audio.uncheck();
+  await expect(unsaved).toBeHidden();
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
 test("disabling an app feature removes its tuning from the launch command line", async ({ page, request }) => {
