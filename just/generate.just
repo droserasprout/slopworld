@@ -32,6 +32,11 @@ generate-favicon:
 generate-docs-art:
     cd web && node ../tools/assets/docs_art.mjs
 
+# Redraw the pictures shown when a link to the site is shared (needs client-install)
+[group('generate')]
+generate-previews:
+    cd web && node ../tools/assets/previews.mjs
+
 # Generate third-party attributions for the desktop and web About page
 [group('generate')]
 generate-client-attributions:

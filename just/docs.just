@@ -5,6 +5,7 @@
 docs-build: client-demo
     cd docs && mdbook build
     uv run --locked python -m tools.docs.check_book
+    uv run --locked python -m tools.docs.previews
     rm -rf docs/site
     cp -R site docs/site
     cp -R docs/book docs/site/docs

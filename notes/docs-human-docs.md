@@ -35,6 +35,13 @@ The still art in `docs/src/images/theme/` is drawn by the landing's own code. Ru
 section shows the moon until it has one. The Introduction's cards are the README's first
 list, with icons matched by link.
 
+A shared link shows a picture from `site/previews/`: one for the landing page, one for each
+section of the book. Run `just generate-previews` after changing the art, a section's name or
+the order of the sections. `tools/docs/previews.py` runs in `just docs-build`, not in
+`docs-serve`: it gives every page its title, its first paragraph as the description, its
+address and its section's picture. Addresses leave out `.html`, because Cloudflare Pages
+redirects those and a preview service would follow the redirect in circles.
+
 Rebase `index.hbs` when mdBook is upgraded and update the workflow's pin with it, or the
 override will hide fixes in the upstream template. Details of the cursor and scrollbar stay
 beside their stylesheet and script.
