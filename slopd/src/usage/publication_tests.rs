@@ -236,3 +236,45 @@ fn a_second_account_gets_its_own_rows_and_its_own_staleness() {
     let first_second = keys.iter().position(|key| key.contains('~')).unwrap();
     assert!(last_first < first_second, "{keys:?}");
 }
+
+#[test]
+fn each_further_accounts_rows_stay_together() {
+    let first = parse(&serde_json::from_str(REAL).unwrap(), "max".into());
+    let account = |suffix: &str| {
+        let mut snapshot = first.clone();
+        for window in &mut snapshot.windows {
+            window.key.push_str(suffix);
+        }
+        // As a poll publishes it: a catalog that knows this account alone.
+        snapshot.catalog = resolved_catalog(&snapshot.windows);
+        snapshot
+    };
+    let (default, work, home) = (account(""), account("~work"), account("~home"));
+    let merged = merge(
+        [
+            ("anthropic", &default),
+            ("anthropic~work", &work),
+            ("anthropic~home", &home),
+        ],
+        &enabled_daemon(),
+    );
+    let mut accounts: Vec<&str> = merged
+        .rows
+        .iter()
+        .filter(|row| row.window.is_some())
+        .map(|row| crate::usage::accounts::suffix(&row.key))
+        .collect();
+    accounts.dedup();
+    assert_eq!(accounts, ["", "~work", "~home"]);
+    let order = |suffix: &str| {
+        merged
+            .rows
+            .iter()
+            .filter(|row| row.window.is_some())
+            .filter(|row| crate::usage::accounts::suffix(&row.key) == suffix)
+            .map(|row| crate::usage::accounts::base(&row.key).to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order("~work"), order(""));
+    assert_eq!(order("~home"), order(""));
+}

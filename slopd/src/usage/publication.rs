@@ -1,5 +1,5 @@
 //! Usage readout aggregation and poll diagnostics; scheduling owns retry decisions.
-use super::rows::{provider_enabled, resolve_rows, resolved_catalog};
+use super::rows::{provider_enabled, rank_accounts, resolve_rows, resolved_catalog};
 use super::schedule::PollTransition;
 use super::{Snapshot, Unit};
 
@@ -111,6 +111,8 @@ pub(super) fn merge<'a>(
             out.catalog.push(entry);
         }
     }
+    // Each part ranked its own account as the only further one.
+    rank_accounts(&mut out.catalog);
     out.rows = resolve_rows(&out, d);
     out.rows.retain(|row| {
         let source = super::rows::account_source(&row.key).unwrap_or_else(|| row.provider.clone());

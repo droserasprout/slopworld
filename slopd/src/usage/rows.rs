@@ -5,6 +5,7 @@ use super::{
     CLAUDE_SESSION, CLAUDE_SPEND, CLAUDE_WEEK, CatalogEntry, OPENAI_SESSION, OPENAI_WEEK, Snapshot,
     Unit, UsageRow, Window,
 };
+use std::collections::HashMap;
 
 pub fn catalog() -> Vec<CatalogEntry> {
     [
@@ -69,30 +70,12 @@ pub(super) fn provider_enabled(d: &crate::config::Daemon, source: &str) -> bool 
 
 pub(super) fn resolved_catalog(windows: &[Window]) -> Vec<CatalogEntry> {
     let mut entries = catalog();
-    // Further accounts in the order they were read, so each one's rows stay together.
-    let mut accounts: Vec<&str> = Vec::new();
-    for window in windows {
-        let suffix = super::accounts::suffix(&window.key);
-        if !suffix.is_empty() && !accounts.contains(&suffix) {
-            accounts.push(suffix);
-        }
-    }
     for window in windows {
         if entries.iter().any(|entry| entry.key == window.key) {
             continue;
         }
         let provider = source_for_key(&window.key).unwrap_or("unknown");
-        // Another account's rows follow the first account's, in the same order.
-        let base = super::accounts::base(&window.key);
-        let account = accounts
-            .iter()
-            .position(|suffix| *suffix == super::accounts::suffix(&window.key));
-        let rank = match (entries.iter().find(|entry| entry.key == base), account) {
-            (Some(entry), Some(account)) => {
-                entry.rank + 1000 * i32::try_from(account + 1).unwrap_or(i32::MAX / 1000 - 1)
-            }
-            _ => entries.iter().map(|entry| entry.rank).max().unwrap_or(0) + 1,
-        };
+        let rank = entries.iter().map(|entry| entry.rank).max().unwrap_or(0) + 1;
         entries.push(CatalogEntry {
             key: window.key.clone(),
             label: window.label.clone(),
@@ -102,8 +85,41 @@ pub(super) fn resolved_catalog(windows: &[Window]) -> Vec<CatalogEntry> {
             default_poll: false,
         });
     }
+    rank_accounts(&mut entries);
     entries.sort_by_key(|entry| entry.rank);
     entries
+}
+
+/// Ranks each further account's rows after the first account's, in the same order. Accounts
+/// follow the order of `entries`, so one account's catalog cannot rank them: the merged one
+/// must be ranked again.
+pub(super) fn rank_accounts(entries: &mut [CatalogEntry]) {
+    const BLOCK: i32 = 1000;
+    let base_ranks: HashMap<String, i32> = entries
+        .iter()
+        .filter(|entry| super::accounts::suffix(&entry.key).is_empty())
+        .map(|entry| (entry.key.clone(), entry.rank))
+        .collect();
+    let mut accounts: Vec<String> = Vec::new();
+    for entry in entries {
+        let suffix = super::accounts::suffix(&entry.key);
+        if suffix.is_empty() {
+            continue;
+        }
+        let account = accounts
+            .iter()
+            .position(|known| known == suffix)
+            .unwrap_or_else(|| {
+                accounts.push(suffix.to_owned());
+                accounts.len() - 1
+            });
+        // A window the first account lacks keeps its place within its own account.
+        let rank = base_ranks
+            .get(super::accounts::base(&entry.key))
+            .copied()
+            .unwrap_or(entry.rank % BLOCK);
+        entry.rank = rank + BLOCK * i32::try_from(account + 1).unwrap_or(i32::MAX / BLOCK - 1);
+    }
 }
 
 pub(super) fn resolve_rows(snapshot: &Snapshot, d: &crate::config::Daemon) -> Vec<UsageRow> {
