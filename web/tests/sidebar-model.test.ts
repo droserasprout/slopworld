@@ -223,6 +223,6 @@ describe("view history in the workspace", () => {
   it("focuses the tree for Agents without a last session", () => {
     const { model, workspace } = setup();
     model.focusLast("agents");
-    expect(workspace.treeFocusRequest.get()).toBe(1);
+    expect(workspace.treeFocusRequest.get().at).toBeGreaterThan(0);
   });
 });

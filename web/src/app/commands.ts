@@ -131,7 +131,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       category: "View",
       enabled: () => services.projects.hasCurrentCatalog(),
       run: () => {
-        if (!workspace.sidebarVisible.get()) workspace.toggleSidebar();
+        workspace.revealAgents();
         requestAnimationFrame(() => {
           document.getElementById("sidebar-project-filter")?.click();
         });
@@ -186,6 +186,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       title: "Split right",
       category: "Pane",
       keys: ["Alt+Shift+\\"],
+      enabled: () => workspace.canSplit(),
       run: () => workspace.splitFocused("right"),
     },
     {
@@ -193,6 +194,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       title: "Split down",
       category: "Pane",
       keys: ["Alt+Shift+-"],
+      enabled: () => workspace.canSplit(),
       run: () => workspace.splitFocused("down"),
     },
     {

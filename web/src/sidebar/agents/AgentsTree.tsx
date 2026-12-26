@@ -253,7 +253,9 @@ export function AgentsTree() {
     const offTree = app.workspace.treeFocusRequest.subscribe(() => list.focus());
     // On a narrow screen the list opens over the workspace, which then takes no input. Text
     // meant for the pane lands in the filter: on the list its letters would run agent commands.
-    if (narrowScreen.get() && !touchScreen()) filterField.focus();
+    // F1 asks for the list itself, and its request came before the list was drawn.
+    if (Date.now() - app.workspace.treeFocusRequest.get().at < 500) list.focus();
+    else if (narrowScreen.get() && !touchScreen()) filterField.focus();
     return () => {
       offFocus();
       offTree();

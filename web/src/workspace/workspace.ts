@@ -7,6 +7,7 @@
 
 import { object, type PreferencesService, readLocal, writeLocal } from "../app/services/preferences";
 import { Value } from "../hub/value";
+import { narrowScreen } from "../platform/narrow";
 import {
   activate,
   addTab,
@@ -279,12 +280,15 @@ export class Workspace {
     this.focus(g.panes[(index + step + g.panes.length) % g.panes.length]!.id);
   }
 
+  /** A screen covers the workspace, so it has no side to show a second copy on. */
+  canSplit(): boolean {
+    const current = this.focusedPane();
+    return !!current && !isScreen(current);
+  }
+
   splitFocused(side: Side): void {
-    const root = this.layout.get();
-    const focused = this.focused.get();
-    if (!root || !focused) return;
-    const current = findPane(root, focused)?.pane;
-    if (!current) return;
+    const current = this.focusedPane();
+    if (!current || !this.canSplit()) return;
     this.open(current.view, { ...current.props }, { side });
   }
 
@@ -336,13 +340,18 @@ export class Workspace {
     this.screenFocusRequest.set({ search, at: Date.now() });
   }
 
-  /** Bumped when keyboard focus should move to the sidebar tree (F1). */
-  readonly treeFocusRequest = new Value(0);
+  /** Set when keyboard focus should move to the sidebar tree (F1), which may not be drawn yet. */
+  readonly treeFocusRequest = new Value<{ readonly at: number }>({ at: 0 });
 
   focusTree(): void {
-    if (!this.sidebarVisible.get()) this.sidebarVisible.set(true);
-    this.treeFocusRequest.set(this.treeFocusRequest.get() + 1);
-    this.#persist();
+    this.treeFocusRequest.set({ at: Date.now() });
+    this.revealAgents();
+  }
+
+  /** Show the agent list: over a narrow screen, else as the sidebar column. */
+  revealAgents(): void {
+    if (narrowScreen.get()) this.agentsOpen.set(true);
+    else if (!this.sidebarVisible.get()) this.toggleSidebar();
   }
 
   toggleSidebar(): void {

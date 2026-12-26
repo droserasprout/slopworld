@@ -449,6 +449,29 @@ test("on a narrow screen the open agent list takes the keyboard from the termina
   await expect(input).toBeFocused();
 });
 
+test("F1 focuses the agent list where it was hidden, and Filter Projects opens it", async ({ page }) => {
+  // On a wide window as the sidebar.
+  await page.getByRole("button", { name: "Hide agents" }).click();
+  await expect(page.locator("aside.sidebar")).toBeHidden();
+  await page.keyboard.press("F1");
+  await expect(tree(page)).toBeFocused();
+
+  // On a narrow one over the pane.
+  await page.setViewportSize({ width: 700, height: 760 });
+  await expect(page.locator("aside.sidebar")).toBeHidden();
+  await page.keyboard.press("F1");
+  await expect(tree(page)).toBeFocused();
+  await page.locator(".bottom-bar").getByRole("button", { name: "Agents" }).click();
+  await expect(page.locator("aside.sidebar")).toBeHidden();
+
+  await page.keyboard.press("Control+`");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await palette.getByRole("textbox").fill("View: Filter Projects");
+  await palette.getByText("View: Filter Projects", { exact: true }).click();
+  await expect(page.locator("aside.sidebar")).toBeVisible();
+  await expect(page.getByRole("menu")).toBeVisible();
+});
+
 test("on a narrow screen what the agent list opens is shown, not left behind it", async ({ page }) => {
   await page.setViewportSize({ width: 700, height: 760 });
   const agents = page.locator(".bottom-bar").getByRole("button", { name: "Agents" });

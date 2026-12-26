@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PreferencesService } from "../src/app/services/preferences";
 import { Value } from "../src/hub/value";
+import { narrowScreen } from "../src/platform/narrow";
 import { findPane, findView, groups, type LayoutNode } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
@@ -188,6 +189,36 @@ describe("workspace store persistence", () => {
     workspace.focus(terminal);
     expect(activeOf(workspace.layout.get())).toEqual(before);
     expect([editor, reader, terminal].every((id) => findPane(workspace.layout.get()!, id))).toBe(true);
+  });
+
+  it("does not split a screen into a second copy of itself", () => {
+    const workspace = new Workspace(() => true);
+    expect(workspace.canSplit()).toBe(false);
+    workspace.open("terminal", { session: "a" });
+    workspace.open("board");
+    expect(workspace.canSplit()).toBe(false);
+    workspace.splitFocused("right");
+    const panes = () => groups(workspace.layout.get()!).flatMap((group) => group.panes.map(({ view }) => view));
+    expect(panes()).toEqual(["terminal", "board"]);
+    workspace.close();
+    workspace.splitFocused("right");
+    expect(panes()).toEqual(["terminal", "terminal"]);
+  });
+
+  it("shows the agent list over a narrow screen and as the sidebar on a wide one", () => {
+    const workspace = new Workspace(() => true);
+    workspace.toggleSidebar();
+    try {
+      narrowScreen.set(true);
+      workspace.focusTree();
+      expect([workspace.agentsOpen.get(), workspace.sidebarVisible.get()]).toEqual([true, false]);
+      workspace.agentsOpen.set(false);
+      narrowScreen.set(false);
+      workspace.focusTree();
+      expect([workspace.agentsOpen.get(), workspace.sidebarVisible.get()]).toEqual([false, true]);
+    } finally {
+      narrowScreen.set(false);
+    }
   });
 
   it("keeps the file open in Code when a file of another group closes", () => {
