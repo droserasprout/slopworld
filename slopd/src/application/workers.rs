@@ -88,41 +88,49 @@ pub(crate) struct RunCaller {
     pub permissions: AgentPermissions,
 }
 
-/// A queued run spawn's grant could not be read now (its flow's check found no free child,
-/// or the read failed): no verdict, so the spawn stays queued and is tried again, as the
-/// run's own step is.
-#[derive(Debug)]
-struct GrantUnavailable(String);
-
-impl std::fmt::Display for GrantUnavailable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "reading the flow's grant: {}", self.0)
-    }
+/// A run as it may spawn now, and the flow files that say so.
+struct CurrentRun {
+    run: RunCaller,
+    files: crate::flows::library::ProjectFiles,
 }
 
-impl std::error::Error for GrantUnavailable {}
+/// What dispatch may do with a queued entry under the exclusive boundary.
+enum Dispatch {
+    /// Let it leave the queue if its task ended or its worker runs; never start it.
+    Settle,
+    /// Start it too. A flow run's spawn comes with its run's grant, read before the boundary,
+    /// or why the run may no longer spawn.
+    Start(Option<Result<Box<CurrentRun>>>),
+}
 
 impl RunCaller {
     /// The run as it may spawn now, from one read of the run's grant, as the run's next
     /// step reads it: within its pinned limits. A run without pinned limits, or a flow that is
-    /// gone, refuses; a grant that cannot be read now is
-    /// [`GrantUnavailable`].
-    async fn current(&self, app: &super::Application) -> Result<Self> {
+    /// gone, refuses (the inner error). The outer one is no verdict: the flow's check found no
+    /// free child, or the read failed. The read may wait on evaluation children, so it never
+    /// runs under the exclusive boundary.
+    async fn current(&self, app: &super::Application) -> Result<Result<Box<CurrentRun>>> {
+        use crate::flows::engine::host::Gone;
         let Some(limits) = &self.limits else {
-            bail!("{}", crate::flows::engine::host::Gone::Unpinned.message());
+            return Ok(Err(anyhow!("{}", Gone::Unpinned.message())));
         };
-        let grant = super::flows::Flows::new(app)
-            .run_grant(crate::flows::engine::host::RunGrant {
+        let read = super::flows::Flows::new(app)
+            .read_run_grant(crate::flows::engine::host::RunGrant {
                 project: &self.project_id,
                 flow: &self.flow,
                 limits,
             })
             .await
-            .map_err(|error| GrantUnavailable(format!("{error:#}")))?
-            .map_err(|gone| anyhow!("{}", gone.message()))?;
-        Ok(Self {
-            permissions: grant.permissions,
-            ..self.clone()
+            .context("reading the flow's grant")?;
+        Ok(match read {
+            Ok((grant, files)) => Ok(Box::new(CurrentRun {
+                run: Self {
+                    permissions: grant.permissions,
+                    ..self.clone()
+                },
+                files,
+            })),
+            Err(gone) => Err(anyhow!("{}", gone.message())),
         })
     }
 
@@ -977,28 +985,57 @@ impl Workers {
                 self.entry(&key).await,
                 Entry::Gone { .. } | Entry::Started(_)
             ) {
-                self.bounded(key, false).await;
+                self.bounded(key, Dispatch::Settle).await;
             }
         }
         while let Some(key) = queue.front()
             && matches!(self.entry(&key).await, Entry::Waiting(_))
             && self.slot_free().await
         {
-            if !self.bounded(key, true).await {
+            let run = match queue.run(&key) {
+                None => None,
+                Some(run) => match run.current(&self.app).await {
+                    Ok(current) => Some(current),
+                    // No verdict yet: the entry keeps its place and the next tick tries again.
+                    Err(error) => {
+                        tracing::info!("queued worker {} waits: {error:#}", key.session);
+                        break;
+                    }
+                },
+            };
+            if !self.bounded(key, Dispatch::Start(run)).await {
                 break;
             }
         }
     }
 
-    /// Settle (or with `start`, start) one entry under the exclusive boundary.
-    async fn bounded(&self, key: QueuedKey, start: bool) -> bool {
+    /// The workers waiting for a slot in the project with this name, sorted.
+    pub(crate) async fn waiting_in(&self, project: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        for key in self.app.services.worker_queue.keys_in(project) {
+            // By identity: the worker may have been renamed, or removed and not yet dropped.
+            if let Some(session) = self
+                .app
+                .sessions
+                .session_cfg_by_identity(&key.identity)
+                .await
+            {
+                names.push(session.name);
+            }
+        }
+        names.sort();
+        names
+    }
+
+    /// Settle or start one entry under the exclusive boundary.
+    async fn bounded(&self, key: QueuedKey, dispatch: Dispatch) -> bool {
         let workers = self.clone();
         self.configuration()
             .session_request(
                 self.app
                     .sessions
                     .owned_session_operation(Box::pin(async move {
-                        workers.dispatch_entry(&key, start).await
+                        workers.dispatch_entry(&key, dispatch).await
                     })),
             )
             .await
@@ -1050,8 +1087,9 @@ impl Workers {
     }
 
     /// Under the exclusive boundary and worker guard, read the entry again, then drop,
-    /// release or (with `start`, for the head) start it. Returns whether the queue moved.
-    async fn dispatch_entry(&self, key: &QueuedKey, start: bool) -> bool {
+    /// release or (if `dispatch` says so, for the head) start it. Returns whether the queue
+    /// moved.
+    async fn dispatch_entry(&self, key: &QueuedKey, dispatch: Dispatch) -> bool {
         let sessions = &self.app.sessions;
         let _spawn = sessions.worker_registration_guard().await;
         let queue = &self.app.services.worker_queue;
@@ -1069,21 +1107,27 @@ impl Workers {
                 }
                 return true;
             }
-            Entry::Waiting(_) if !start || !self.slot_free().await => return false,
             Entry::Waiting(session) => *session,
         };
+        let Dispatch::Start(run) = dispatch else {
+            return false;
+        };
+        if !self.slot_free().await {
+            return false;
+        }
+        // The grant was read before the boundary: after a change to the flows, it is read again
+        // on the next tick.
+        if let Some(Ok(current)) = &run
+            && !self.grant_stands(current).await
+        {
+            return false;
+        }
         let Some(mut entry) = queue.pop_front_if(key) else {
             return true;
         };
         let config = self.configuration().config().await;
-        let session = match self.recheck_queued(&config, &entry, &session).await {
+        let session = match self.recheck_queued(&config, &entry, &session, run).await {
             Ok(current) => current,
-            // No verdict yet: the entry keeps its place and the next dispatch tries again.
-            Err(error) if error.is::<GrantUnavailable>() => {
-                tracing::info!("queued worker {} waits: {error:#}", session.name);
-                queue.push_front(entry);
-                return false;
-            }
             Err(error) => {
                 sessions
                     .record_worker_failure(
@@ -1109,6 +1153,17 @@ impl Workers {
             tracing::warn!("queued worker {} failed to start: {error:#}", session.name);
         }
         true
+    }
+
+    /// Whether the flow files a run's grant was read from are still the saved ones.
+    async fn grant_stands(&self, current: &CurrentRun) -> bool {
+        super::flows::Flows::new(&self.app)
+            .unchanged(&current.run.project_id, &current.files)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!("rereading the flow files of a queued spawn: {error:#}");
+                false
+            })
     }
 
     /// A queued worker started directly (`agent start`) bypassed the cap but never got
@@ -1138,8 +1193,9 @@ impl Workers {
         config: &Config,
         entry: &QueuedStart,
         session: &SessionCfg,
+        run: Option<Result<Box<CurrentRun>>>,
     ) -> Result<SessionCfg> {
-        self.queued_access(config, entry, session).await?;
+        self.queued_access(config, entry, session, run).await?;
         self.app
             .sessions
             .session_cfg_by_identity(&session.state_id)
@@ -1152,11 +1208,12 @@ impl Workers {
         config: &Config,
         entry: &QueuedStart,
         session: &SessionCfg,
+        run: Option<Result<Box<CurrentRun>>>,
     ) -> Result<()> {
         let sessions = &self.app.sessions;
-        // A run parent is no session: its grant is read again now.
-        if let Some(run) = &entry.request.run {
-            let run = run.current(&self.app).await?;
+        // A run parent is no session: its grant was read again for this dispatch.
+        if let Some(current) = run {
+            let run = current?.run;
             let mut request = entry.request.clone();
             let context = run.caller();
             request.run = Some(run);

@@ -8,18 +8,6 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// Running one-shot workers and errands hold their project by name in live state only,
-/// so renames and removals wait until they end.
-fn check_unsaved_users(name: &str, users: &[String]) -> Result<()> {
-    if !users.is_empty() {
-        bail!(
-            "project {name} still has running temporary agents: {}. Wait for them to finish or stop them first.",
-            users.join(", ")
-        );
-    }
-    Ok(())
-}
-
 pub(crate) fn list(cfg: &Config) -> Vec<ProjectView> {
     cfg.projects
         .iter()
@@ -264,10 +252,7 @@ impl Projects {
         let cfg = self.configuration().config().await;
         let replacement = ProjectReplacement::prepare(&cfg, name, p)?;
         if replacement.next.name != name {
-            check_unsaved_users(
-                name,
-                &self.app.sessions.unsaved_project_users(&cfg, name).await,
-            )?;
+            self.check_users(&cfg, name).await?;
             if self
                 .app
                 .sessions
@@ -315,6 +300,29 @@ impl Projects {
             };
         }
         directories.commit();
+        Ok(())
+    }
+
+    /// Running one-shot workers and errands hold their project by name in live state only, and
+    /// workers waiting for a slot in the request that starts them, so renames and removals
+    /// wait for both.
+    async fn check_users(&self, cfg: &Config, name: &str) -> Result<()> {
+        let running = self.app.sessions.unsaved_project_users(cfg, name).await;
+        if !running.is_empty() {
+            bail!(
+                "project {name} still has running temporary agents: {}. Wait for them to finish or stop them first.",
+                running.join(", ")
+            );
+        }
+        let waiting = super::workers::Workers::new(&self.app)
+            .waiting_in(name)
+            .await;
+        if !waiting.is_empty() {
+            bail!(
+                "project {name} still has workers waiting for a free slot: {}. Wait for them to start or cancel their tasks first.",
+                waiting.join(", ")
+            );
+        }
         Ok(())
     }
 
@@ -420,10 +428,7 @@ impl Projects {
             name,
         )?;
         if cfg.project(name).is_some() {
-            check_unsaved_users(
-                name,
-                &self.app.sessions.unsaved_project_users(&cfg, name).await,
-            )?;
+            self.check_users(&cfg, name).await?;
         }
         // Read board identity reservations before the project identity disappears.
         self.app

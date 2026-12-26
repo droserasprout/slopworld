@@ -34,6 +34,8 @@ Update the desktop app together with the daemon: saving an agent from an older a
 - The installer no longer fails on outdated package lists.
 - The `slopd` packages were missing the fontconfig dependency.
 - Saving a sandbox preset in Settings dropped its profile paths.
+- The daemon could freeze for several seconds when a worker queued by a flow started.
+- Renaming a project made the workers waiting in it fail; now it is refused until they start.
 - Dialogs lost keyboard focus, and some errors were hidden or vanished too soon.
 - Smaller fixes in Settings, the agent list and narrow screens.
 

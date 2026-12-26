@@ -48,7 +48,7 @@ use crate::flows::access::{
 use crate::flows::api::decl::FlowDecl;
 use crate::flows::engine::check::{CheckReport, CheckRequest, NoWorkspaceChecks};
 use crate::flows::engine::evaluate::Sources;
-use crate::flows::engine::host::{FlowEntry, Gone, Granted, Held, RunGrant};
+use crate::flows::engine::host::{FlowEntry, Gone, Grant, Granted, Held, RunGrant};
 use crate::flows::engine::isolate::{CheckParts, EvalUnavailable, check_parts_isolated};
 use crate::flows::events::ColumnRef;
 use crate::flows::library::{
@@ -880,9 +880,13 @@ impl Flows {
         }
     }
 
-    /// Under the write lock: whether the project's flow and test texts are still `prepared`'s
-    /// (read without loads, so no child runs).
-    async fn unchanged(&self, project: &str, prepared: &ProjectFiles) -> anyhow::Result<bool> {
+    /// Whether the project's flow and test texts are still `prepared`'s (read without loads,
+    /// so no child runs). Asked under the write lock, or the exclusive session boundary.
+    pub(crate) async fn unchanged(
+        &self,
+        project: &str,
+        prepared: &ProjectFiles,
+    ) -> anyhow::Result<bool> {
         Ok(self.files().read_texts(project).await?.same_texts(prepared))
     }
 
@@ -1643,6 +1647,16 @@ impl Flows {
     /// version declares no flow is [`Gone::Undeclared`]. A check that could not run (no free
     /// child) is an `Err`: the engine steps the run again later, never fails it on that.
     pub(crate) async fn run_grant(&self, run: RunGrant<'_>) -> Granted {
+        Ok(self.read_run_grant(run).await?.map(|(grant, _)| grant))
+    }
+
+    /// [`Self::run_grant`] with the files it was read from. It may wait on evaluation
+    /// children, so a caller that acts under the exclusive session boundary reads it first
+    /// and there only asks whether the files are [`Self::unchanged`].
+    pub(crate) async fn read_run_grant(
+        &self,
+        run: RunGrant<'_>,
+    ) -> anyhow::Result<std::result::Result<(Grant, ProjectFiles), Gone>> {
         let config = self.config().await;
         let Ok(project) = resolve(&config, run.project) else {
             return Ok(Err(Gone::Flow));
@@ -1677,7 +1691,7 @@ impl Flows {
             }
             return Ok(Err(Gone::Undeclared));
         }
-        Ok(Ok(access::run_grant(run.limits)))
+        Ok(Ok((access::run_grant(run.limits), files)))
     }
 
     /// The saved flow as the engine reads it; `Err` when its check could not run, since an

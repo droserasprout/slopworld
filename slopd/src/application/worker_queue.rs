@@ -3,7 +3,7 @@
 //! maintenance (`Workers::dispatch_queued`); session owns the running count and lifecycle.
 //! The queue lives for the daemon's lifetime: startup recovery fails the tasks of workers a
 //! previous daemon left queued, since their panes never existed.
-use super::workers::{NewWorktree, WorkerRequest};
+use super::workers::{NewWorktree, RunCaller, WorkerRequest};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -117,10 +117,21 @@ impl WorkerQueue {
         entries.remove(index)
     }
 
-    /// Put a head taken with [`Self::pop_front_if`] back in front, for a start that could
-    /// not decide now and keeps its place.
-    pub(super) fn push_front(&self, entry: QueuedStart) {
-        self.entries().push_front(entry);
+    /// The flow run that spawned this entry, if one did.
+    pub(super) fn run(&self, key: &QueuedKey) -> Option<RunCaller> {
+        let entries = self.entries();
+        let entry = entries.iter().find(|entry| &entry.key == key)?;
+        entry.request.run.clone()
+    }
+
+    /// Entries of the project with this name. A queued request names its project, so the
+    /// name must not change while one waits.
+    pub(super) fn keys_in(&self, project: &str) -> Vec<QueuedKey> {
+        self.entries()
+            .iter()
+            .filter(|entry| entry.project == project)
+            .map(|entry| entry.key.clone())
+            .collect()
     }
 
     /// Take the head only if it is still the entry the caller inspected.

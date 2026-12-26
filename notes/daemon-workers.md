@@ -18,8 +18,10 @@ runs a shell (`Config::runs_shell`) cannot spawn one, because the shell would ru
 worker's prompt as code.
 
 A worker gets its template's permissions, capped by its parent's, so it can spawn in turn only
-if both allow that. For a root spawn the template alone decides. The spawn captures the
-parent's state ID and the child's first permissions, and the worker gets a fresh identity and
+if both allow that. In another project the parent's `Project` scopes do not count
+(`AgentPermissions::elsewhere`), since the same word would there mean the worker's project.
+For a root spawn the template alone decides. The spawn captures the parent's state ID and the
+child's first permissions, and the worker gets a fresh identity and
 [credentials](agent-grants.md).
 
 Permission edits apply to running workers at once; the parent's identity stays as captured.
@@ -61,11 +63,15 @@ new checkout until the start. Each maintenance tick runs `Workers::dispatch_queu
 the queue is not empty. It checks first without the boundary, so a full queue does not take
 it every tick, and then again under it.
 
-- Queue entries are found by session identity, so a rename is harmless. A cancelled or
-  removed entry leaves from anywhere in the queue; only the head starts.
+- Queue entries are found by session identity, so renaming the worker is harmless. Renaming
+  or removing its project is refused, because the queued request names the project. A
+  cancelled or removed entry leaves from anywhere in the queue; only the head starts.
 - The wait has no limit, so dispatch rechecks everything: the parent by identity, since its
   name may have been reused; the root credential's generation, for a root spawn; and the
   current permissions. A refusal, or a parent that is gone, fails the task.
+- A flow run's grant may wait on an evaluation child, so dispatch reads it before it takes
+  the boundary, and under it only checks that the flow files are unchanged. If they changed,
+  or the grant could not be read, the entry stays queued for the next tick.
 - The worker starts with access computed from the current permissions. One that the worker
   editor changed during the wait keeps its edited value, capped by that access, so an edit
   can only narrow it.

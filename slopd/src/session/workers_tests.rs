@@ -1749,6 +1749,84 @@ async fn a_queued_run_spawn_stays_queued_while_its_grant_cannot_be_read() {
 }
 
 #[tokio::test]
+async fn a_queued_run_spawns_check_leaves_the_session_boundary_free() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        Box::pin(queued_run_spawn(&manager, &workers, Default::default())).await;
+    let app = crate::application::Application::from_runtime(&manager);
+    manager.stop(&running.session).await.unwrap();
+
+    app.services.flows.forget_checks();
+    let mut dispatch = None;
+    let release = paused_at(&app.services.flows.check_pause, async {
+        let workers = workers.clone();
+        dispatch = Some(tokio::spawn(async move { workers.dispatch_queued().await }));
+    })
+    .await;
+    // A delete takes the exclusive boundary, so it ends only if the check does not hold it.
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        crate::application::flows::Flows::new(&app).delete(
+            &crate::flows::access::Caller::Host,
+            "repo",
+            "spawner",
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    release.notify_one();
+    joined(dispatch.unwrap()).await;
+
+    // The files changed under the check, so its answer starts nothing; the next tick reads
+    // them again.
+    assert_eq!(manager.application.worker_queue.len(), 1);
+    assert!(!manager.tmux.exists(&queued.session).await);
+    workers.dispatch_queued().await;
+    assert!(manager.application.worker_queue.is_empty());
+    assert_eq!(
+        task_status(&manager, &queued.task.id).await,
+        crate::tasks::Status::Failed
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_project_keeps_its_name_while_workers_wait_in_it() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let request = || worker_request(false, WorkerCheckout::Existing(String::new()));
+    let running = workers.create_worker(request()).await.unwrap();
+    let queued = workers.create_worker(request()).await.unwrap();
+    manager.stop(&running.session).await.unwrap();
+
+    let app = crate::application::Application::from_runtime(&manager);
+    let projects = crate::application::projects::Projects::new(&app);
+    let mut renamed = manager.config().await.project("repo").unwrap().clone();
+    renamed.name = "renamed".into();
+    let error = projects
+        .update_project("repo", renamed.clone())
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("waiting for a free slot") && error.contains(&queued.session),
+        "{error}"
+    );
+
+    workers.dispatch_queued().await;
+    assert!(manager.tmux.exists(&queued.session).await);
+    manager.stop(&queued.session).await.unwrap();
+    projects.update_project("repo", renamed).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn a_queued_run_spawn_starts_within_its_runs_limits() {
     use crate::config::BoardAccess;
 
