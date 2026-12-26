@@ -5,6 +5,7 @@ import type { SessionAction } from "../../app/services/sessions";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
 import { describeError, splitGuide } from "../../protocol/wire";
 import { resumableAgent } from "../../sidebar/agents/agentModel";
+import { pickFromSidebar } from "../../sidebar/floating";
 import { fail } from "../../ui/kit/failure";
 import { showNotice } from "../../ui/kit/notice";
 import { openDialog } from "../../ui/kit/overlay";
@@ -13,7 +14,10 @@ import { groups } from "../../workspace/layout";
 import { MissingProfile } from "../settings/pages/profiles";
 
 export function openTerminal(app: AppContext, name: string): void {
-  app.workspace.open("terminal", { session: name }, { reuseBy: ["session"] });
+  const show = () => void app.workspace.open("terminal", { session: name }, { reuseBy: ["session"] });
+  // Asked for from the agent list of a narrow screen (its menus, New), which covers the panes.
+  if (app.workspace.agentsOpen.get()) pickFromSidebar(app, show);
+  else show();
 }
 
 export function retargetTerminals(app: AppContext, from: string, to: string): void {

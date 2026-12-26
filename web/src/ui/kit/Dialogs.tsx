@@ -11,7 +11,7 @@ import { useApp } from "../../app/context";
 import { useValue } from "../reactive";
 import { DEFAULT_MIN_SIZE, moveRect, type Rect, resizeRect, type Size } from "./dialogGeometry";
 import { closeOrAsk, DialogDrafts, DialogDraftsCtx } from "./draftGuard";
-import { tabbables, trapTarget } from "./focusTrap";
+import { tabbables, trapTab } from "./focusTrap";
 import { Icon } from "./Icon";
 import { MenuFrame } from "./Menu";
 import { closeOverlay, type Overlay, overlays } from "./overlay";
@@ -39,12 +39,15 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
   const focusRequest = app.workspace.focusRequest.get();
   const close = () => {
     closeOverlay(props.overlay.id);
-    // Another dialog underneath takes focus back itself; otherwise return it, unless the
-    // dialog moved the workspace on (a new agent's terminal): then that pane takes it.
+    // The dialog underneath gets focus back; without one it returns to where it was, unless
+    // the dialog moved the workspace on (a new agent's terminal): then that pane takes it.
     if (overlays.get().some((o) => o.kind === "dialog")) {
-      const below = document.querySelectorAll<HTMLElement>(".dialog");
-      const top = below[below.length - 1];
-      if (top) tabbables(top)[0]?.focus();
+      // This dialog stays in the document until Solid's next flush.
+      const top = [...document.querySelectorAll<HTMLElement>(".dialog")].filter((each) => each !== el).at(-1);
+      if (!top || top.contains(document.activeElement)) return;
+      if (previousFocus && top.contains(previousFocus)) previousFocus.focus();
+      // What opened this dialog may be gone or disabled by now.
+      if (!top.contains(document.activeElement)) (tabbables(top)[0] ?? top).focus();
     } else if (
       app.workspace.focusRequest.get() === focusRequest &&
       previousFocus?.isConnected &&
@@ -62,17 +65,25 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
       el.querySelector<HTMLElement>("[autofocus], .dialog-body input, .dialog-body textarea, .dialog-body select") ??
       el.querySelector<HTMLElement>(".dialog-actions .btn.primary, .dialog-actions .btn.danger") ??
       tabbables(el)[0];
-    first?.focus();
+    (first ?? el).focus();
   });
-  // Only at the edges of what Tab visits does focus need redirecting; elsewhere the
-  // browser's own order stays inside the dialog.
-  const trapTab = (e: KeyboardEvent) => {
-    const fields = tabbables(el);
-    const next = trapTarget(fields.length, fields.indexOf(document.activeElement as HTMLElement), e.shiftKey);
-    if (next === null) return;
-    e.preventDefault();
-    fields[next]!.focus();
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === "Tab") trapTab(el, e);
+    if (e.key === "Escape" && !e.defaultPrevented) {
+      e.preventDefault();
+      e.stopPropagation();
+      dismiss();
+    }
   };
+  // Focus can fall out of an open dialog, for example with a control that disabled itself.
+  // The topmost one still takes Escape and Tab then.
+  onSettled(() => {
+    const onStray = (e: KeyboardEvent) => {
+      if (overlays.get().at(-1)?.id === props.overlay.id && !el.contains(document.activeElement)) onKey(e);
+    };
+    window.addEventListener("keydown", onStray, { capture: true });
+    return () => window.removeEventListener("keydown", onStray, { capture: true });
+  });
   // Geometry stays with the stylesheet (centred, natural size) until the first move or
   // resize; from then on the frame is placed and sized explicitly.
   const [rect, setRect] = createSignal<Rect | null>(null);
@@ -137,8 +148,13 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
   };
   return (
     // A press outside does not close the dialog (`UiWindow.closeOnClickedOutside = false`);
-    // the backdrop only absorbs input around it.
-    <div class="dialog-backdrop">
+    // the backdrop only absorbs input around it, and leaves focus in the dialog.
+    <div
+      class="dialog-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) e.preventDefault();
+      }}
+    >
       <div
         ref={el}
         class={["dialog", { wide: props.overlay.wide, sized: !!props.overlay.resizable && rect() !== null }]}
@@ -146,14 +162,8 @@ function DialogFrame(props: { overlay: Extract<Overlay, { kind: "dialog" }> }) {
         role="dialog"
         aria-modal="true"
         aria-label={props.overlay.title}
-        onKeyDown={(e) => {
-          if (e.key === "Tab") trapTab(e);
-          if (e.key === "Escape" && !e.defaultPrevented) {
-            e.preventDefault();
-            e.stopPropagation();
-            dismiss();
-          }
-        }}
+        tabindex="-1"
+        onKeyDown={onKey}
       >
         <header class="dialog-title" onPointerDown={startMove}>
           <span class="dialog-title-text">{props.overlay.title}</span>

@@ -30,6 +30,11 @@ While you use SlopWorld, notices appear at the top right. When its window is in 
 background or you are away, you get a system notification from the client you used last. A
 new notification replaces the previous one from the same agent.
 
+A notice leaves by itself after a few seconds, a long error later than a short message. It
+stays while the pointer or the keyboard is on it, after a tap, and while the window is
+hidden. **Alt+Shift+O** moves the keyboard to the newest one: Enter runs its button, Escape
+dismisses it.
+
 ## Settings
 
 **Settings > Agents > Notifications** turns each event on or off for all your devices and

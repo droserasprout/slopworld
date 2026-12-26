@@ -197,3 +197,55 @@ test("Space ticks a palette checklist row in place", async ({ page }) => {
   await expect(dialog.locator(".palette-prompt")).toHaveCount(0);
   await expect(dialog.getByRole("textbox")).toHaveValue("View: Filter Agents by Status");
 });
+
+test("Ctrl+` pressed again closes the palette and gives the terminal its keyboard back", async ({ page }) => {
+  await tree(page).locator('[data-session="E2E-Shell"]').click();
+  const input = page.getByRole("textbox", { name: "Terminal input for E2E-Shell" });
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Control+`");
+  await expect(page.getByRole("dialog", { name: "Command palette" }).getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Control+`");
+  await expect(page.getByRole("dialog", { name: "Command palette" })).toHaveCount(0);
+  await expect(input).toBeFocused();
+});
+
+test("Alt+Shift+O reaches a notice's button, and focus returns to the terminal", async ({ page }) => {
+  // The browser refuses a write without a gesture, so the notice offers Copy.
+  await page.evaluate(() => {
+    const written: string[] = [];
+    Object.assign(window, { written });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          if (!document.activeElement?.closest(".notice")) throw new DOMException("refused", "NotAllowedError");
+          written.push(text);
+        },
+      },
+    });
+  });
+  await tree(page).locator('[data-session="E2E-Shell"]').click();
+  const input = page.getByRole("textbox", { name: "Terminal input for E2E-Shell" });
+  await expect(input).toBeFocused();
+  const copy = async () => {
+    await page.keyboard.type("printf '\\033]52;c;aGk=\\a'");
+    await page.keyboard.press("Enter");
+    const notice = page.locator(".notice").filter({ hasText: "wants to copy" });
+    await expect(notice).toBeVisible();
+    await page.keyboard.press("Alt+Shift+O");
+    await expect(notice.getByRole("button", { name: "Copy" })).toBeFocused();
+    return notice;
+  };
+
+  const notice = await copy();
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveCount(0);
+  await expect(input).toBeFocused();
+  expect(await page.evaluate(() => (window as unknown as { written: string[] }).written)).toEqual(["hi"]);
+
+  // Escape dismisses it without running the button.
+  const second = await copy();
+  await page.keyboard.press("Escape");
+  await expect(second).toHaveCount(0);
+  await expect(input).toBeFocused();
+});

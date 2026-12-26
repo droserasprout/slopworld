@@ -429,6 +429,83 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await page.getByRole("dialog", { name: "Delete card" }).getByRole("button", { name: "Delete card" }).click();
   await expect(window).toBeHidden();
   await expect(card("Second card")).toBeHidden();
+  // The card went on purpose: no word of it having been removed.
+  await saved(page);
+  await expect(view.getByRole("alert")).toHaveCount(0);
+});
+
+test("the card window shows its own errors and keeps a title that did not save", async ({ page }) => {
+  const { view, list, card, window } = await openBoard(page);
+  const entry = await addEntry(list("Backlog"));
+  await entry.fill("Fragile card");
+  await entry.press("Enter");
+  await expect(card("Fragile card")).toBeVisible();
+  await entry.press("Escape");
+  await card("Fragile card").click();
+  const title = window.getByRole("textbox", { name: "Card title" });
+  const alert = window.getByRole("alert");
+
+  await page.route(
+    (target) => target.pathname === "/api/boards",
+    (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()),
+  );
+  await title.fill("Renamed offline");
+  await title.press("Enter");
+  await expect(alert).toBeVisible();
+  await expect(title).toHaveValue("Renamed offline");
+  // On screen, and not under the window: the board's own banner is not there.
+  await expect(view.getByRole("alert")).toHaveCount(1);
+  await alert.getByRole("button", { name: "Dismiss" }).click({ trial: true });
+
+  // Closing asks before dropping it, and Tab stays inside the window.
+  await saved(page);
+  await window.focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(window.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Tab");
+  await expect(window.locator(":focus")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  const question = page.getByRole("dialog", { name: "Unsaved changes" });
+  await expect(question).toContainText("unsaved title");
+  await question.getByRole("button", { name: "Keep editing" }).click();
+
+  await page.unrouteAll();
+  await title.press("Enter");
+  await expect(card("Renamed offline")).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await saved(page);
+  await page.keyboard.press("Escape");
+  await expect(window).toBeHidden();
+});
+
+test("an open archived card is still open after its board was hidden", async ({ page }) => {
+  const { view, list, card, window, item } = await openBoard(page);
+  const entry = await addEntry(list("Backlog"));
+  await entry.fill("Parked card");
+  await entry.press("Enter");
+  await expect(card("Parked card")).toBeVisible();
+  await entry.press("Escape");
+  await card("Parked card").click({ button: "right" });
+  await item("Archive").click();
+  await expect(card("Parked card")).toHaveCount(0);
+  await view.getByRole("button", { name: "Archived", exact: true }).click();
+  await view
+    .getByRole("region", { name: "Archived cards" })
+    .getByRole("button", { name: /Parked card/ })
+    .click();
+  await expect(window.locator(".card-archived")).toBeVisible();
+
+  // Hidden, the board stops reading the archive, and the catalog drops the card.
+  const dropped = page.waitForResponse((reply) => {
+    const { pathname, searchParams } = new URL(reply.url());
+    return pathname === "/api/boards" && !searchParams.has("archived") && !searchParams.has("card");
+  });
+  await page.keyboard.press("F8");
+  await expect(view).toBeHidden();
+  await dropped;
+  await page.keyboard.press("F10");
+  await expect(window.locator(".card-archived")).toBeVisible();
+  await expect(view.getByRole("alert")).toHaveCount(0);
 });
 
 /** A 1×1 transparent PNG. */

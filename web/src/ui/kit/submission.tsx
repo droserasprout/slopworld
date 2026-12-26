@@ -16,6 +16,8 @@ export function useSubmission() {
   async function run<T>(work: () => Promise<T>, complete?: (result: T) => void) {
     if (pending || disposed) return;
     pending = true;
+    // A busy form disables its controls, which drops focus from the one that submitted.
+    const held = document.activeElement;
     setBusy(true);
     setError(null);
     try {
@@ -25,7 +27,13 @@ export function useSubmission() {
       if (!disposed) setError(describeError(failure));
     } finally {
       pending = false;
-      if (!disposed) setBusy(false);
+      if (!disposed) {
+        setBusy(false);
+        // After Solid's flush has enabled the control again; focus moved elsewhere stays there.
+        queueMicrotask(() => {
+          if (held instanceof HTMLElement && document.activeElement === document.body) held.focus();
+        });
+      }
     }
   }
 

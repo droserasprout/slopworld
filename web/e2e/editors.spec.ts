@@ -592,9 +592,45 @@ async function expectSubmitState(
   await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   await expect(kept).toBeEnabled();
   await expect(kept).toHaveValue(value);
-  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  // The keyboard is back on the button that failed, not lost with the disabled form.
+  await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeFocused();
+  await dialog.page().keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
 }
+
+test("a dialog keeps the keyboard through a nested dialog, a press beside it and lost focus", async ({ page }) => {
+  await openNew(page, "~");
+  await page.getByRole("menuitem", { name: "Project…" }).click();
+  const editor = page.getByRole("dialog", { name: "New project" });
+  const choose = editor.getByRole("button", { name: "Choose directory" });
+  const browse = page.getByRole("dialog", { name: "Choose a directory" });
+
+  // Closing the nested dialog returns to the button that opened it.
+  await choose.click();
+  await expect(browse.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(browse).toHaveCount(0);
+  await expect(choose).toBeFocused();
+
+  // A press on the backdrop leaves focus where it was.
+  await page.mouse.click(4, 4);
+  await expect(choose).toBeFocused();
+
+  // With focus on nothing, Tab goes back in and Escape still closes the topmost dialog only.
+  const blur = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await blur();
+  await page.keyboard.press("Tab");
+  await expect(editor.locator(":focus")).toHaveCount(1);
+  await choose.click();
+  await expect(browse.getByRole("textbox")).toBeFocused();
+  await blur();
+  await page.keyboard.press("Escape");
+  await expect(browse).toHaveCount(0);
+  await expect(editor).toBeVisible();
+  await blur();
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+});
 
 test("agent and project editors lock while saving and keep the form after a failed save", async ({ page }) => {
   await openNew(page, "~");

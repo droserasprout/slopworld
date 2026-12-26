@@ -57,6 +57,13 @@ export function openPaletteAt(app: AppContext, level: PaletteLevel): void {
   app.workspace.paletteOpen.set(true);
 }
 
+/** Close the palette and give the focused pane the keyboard back. */
+export function closePalette(app: AppContext): void {
+  app.workspace.paletteOpen.set(false);
+  if (narrowScreen.get()) keepKeyboardDown(app);
+  app.workspace.requestFocus();
+}
+
 /**
  * A command that picks its target in a palette level. The
  * rows are built when the level opens; `empty` is the disabled placeholder row.
@@ -281,11 +288,7 @@ function PaletteBody() {
     };
   });
 
-  const close = () => {
-    app.workspace.paletteOpen.set(false);
-    if (narrowScreen.get()) keepKeyboardDown(app);
-    app.workspace.requestFocus();
-  };
+  const close = () => closePalette(app);
 
   const fileRows = (limit: number): Row[] => {
     const filter = levels().length ? query().trim() : asked().filter;

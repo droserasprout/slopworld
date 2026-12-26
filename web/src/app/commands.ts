@@ -9,8 +9,9 @@
 import { foldedIds, setFolded } from "../sidebar/tree/folds";
 import { OPEN_SECTION } from "../sidebar/tree/nodes";
 import { terminalCommands } from "../terminal/commands";
-import { openPaletteAt } from "../ui/CommandPalette";
+import { closePalette, openPaletteAt } from "../ui/CommandPalette";
 import { showHint } from "../ui/kit/bubble";
+import { focusNotice, noticeShown } from "../ui/kit/notice";
 import { agentCommands } from "../views/agents/agentCommands";
 import { toggleBoard } from "../views/board/BoardView";
 import { showCode } from "../views/browse/codeScreen";
@@ -89,7 +90,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       // Not a palette row; still bindable.
       hidden: true,
       keys: ["Ctrl+`"],
-      run: () => app.workspace.paletteOpen.set(!app.workspace.paletteOpen.get()),
+      run: () => (workspace.paletteOpen.get() ? closePalette(app) : workspace.paletteOpen.set(true)),
     },
     newCommand(app),
     {
@@ -142,6 +143,15 @@ export function workspaceCommands(app: AppContext): Command[] {
       category: "Focus",
       keys: ["F1"],
       run: () => workspace.focusTree(),
+    },
+    {
+      id: "notice.focus",
+      title: "Focus the newest notice",
+      category: "View",
+      // Alt+Shift+O types ESC O in a terminal, the start of a function key: nothing binds it.
+      keys: ["Alt+Shift+O"],
+      enabled: noticeShown,
+      run: focusNotice,
     },
     {
       id: "sidebar.files.toggle",

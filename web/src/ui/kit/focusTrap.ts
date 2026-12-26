@@ -1,5 +1,5 @@
 //! Which elements of a modal dialog take part in Tab, and where Tab goes at its edges.
-//! `Dialogs.tsx` owns the frame and its key handling; this module only decides.
+//! The windows (`Dialogs.tsx`, the board's card window) own their key handling.
 
 /** Candidates for keyboard focus; `isTabbable` drops the ones Tab skips. */
 const CANDIDATES =
@@ -36,4 +36,16 @@ export function trapTarget(count: number, at: number, backward: boolean): number
   if (count === 0) return null;
   if (backward) return at <= 0 ? count - 1 : null;
   return at < 0 || at === count - 1 ? 0 : null;
+}
+
+/**
+ * Keep a Tab press inside `root`. Only at the edges of what Tab visits does focus need
+ * redirecting; elsewhere the browser's own order stays inside.
+ */
+export function trapTab(root: HTMLElement, event: KeyboardEvent): void {
+  const fields = tabbables(root);
+  const next = trapTarget(fields.length, fields.indexOf(document.activeElement as HTMLElement), event.shiftKey);
+  if (next === null) return;
+  event.preventDefault();
+  fields[next]!.focus();
 }

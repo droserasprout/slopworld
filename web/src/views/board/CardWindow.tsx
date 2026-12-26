@@ -13,6 +13,7 @@ import type { BoardCard, BoardLink, ProjectBoard } from "../../protocol/gen/slop
 import { closeOrAsk } from "../../ui/kit/draftGuard";
 import { ExternalLink } from "../../ui/kit/ExternalLink";
 import { TextArea } from "../../ui/kit/Fields";
+import { trapTab } from "../../ui/kit/focusTrap";
 import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
@@ -24,6 +25,7 @@ import { CardFeed } from "../tasks/CardFeed";
 import { relativeTime } from "../tasks/feed";
 import { useFullTasks } from "../tasks/fullTasks";
 import { openTask } from "../tasks/taskActions";
+import { BoardError } from "./BoardError";
 import { BoardIconButton } from "./BoardIconButton";
 import {
   assigneeChoices,
@@ -66,6 +68,8 @@ export function CardWindow(props: {
   /** The card is a summary until its own read brings its comments and activity. */
   loading: boolean;
   edit: (body: BoardChange) => Promise<void>;
+  /** The last refused or failed change; the window covers the board, which would show it. */
+  error: string | null;
   onError: (message: string | null) => void;
   openCard: (board: string, card: string) => void;
   close: () => void;
@@ -126,13 +130,22 @@ export function CardWindow(props: {
   const [titleDraft, setTitleDraft] = createSignal<string | null>(null);
   const title = () => titleDraft() ?? props.card.title;
   const setTitle = (text: string | null) => setTitleDraft(text === props.card.title ? null : text);
+  /** The draft left the field without being saved. */
+  const [titleUnsaved, setTitleUnsaved] = createSignal(false);
   // The field's text, not `title()`: Escape blurs before the cleared draft is readable.
   const saveTitle = (field: string) => {
-    // Another change is in flight: keep the draft for the next Enter or blur.
-    if (props.busy) return;
     const text = field.trim();
-    setTitleDraft(null);
-    if (text && text !== props.card.title) quiet({ action: "title", text });
+    const settle = () => {
+      setTitleDraft(null);
+      setTitleUnsaved(false);
+    };
+    if (!text || text === props.card.title) {
+      settle();
+      return;
+    }
+    // While another change is in flight, or after a failure, the draft waits for the next Enter or blur.
+    setTitleUnsaved(true);
+    if (!props.busy) void save({ action: "title", text }).then(settle, () => {});
   };
 
   const [descriptionDraft, setDescriptionDraft] = createSignal<string | null>(null);
@@ -155,14 +168,17 @@ export function CardWindow(props: {
     );
   };
 
-  // Leaving the window asks before dropping drafts. The title saves on blur.
+  // Leaving the window asks before dropping drafts. The title saves on blur, so it counts
+  // only once a save did not go through.
   const [unsavedComment, setUnsavedComment] = createSignal(false);
   const unsavedDescription = () => {
     const draft = descriptionDraft();
     return draft !== null && draft !== props.card.description;
   };
   const unsavedDrafts = () =>
-    [unsavedDescription() && "description", unsavedComment() && "comment"].filter((name) => !!name).join(" and ");
+    [titleUnsaved() && !props.busy && "title", unsavedDescription() && "description", unsavedComment() && "comment"]
+      .filter((name) => !!name)
+      .join(" and ");
   const leave = (go: () => void) => {
     const drafts = unsavedDrafts();
     closeOrAsk(!!drafts, go, `Close the card and discard the unsaved ${drafts}?`);
@@ -202,8 +218,15 @@ export function CardWindow(props: {
         namedProjects(projects()).map((project) => ({ label: project, run: () => open(project) })),
       );
   };
-  const remove = () => deleteCard(target());
-  /** The window closes first: an archived card leaves the board the catalog shows. */
+  // Both close the window first: the card leaves the board the catalog shows.
+  const remove = () => {
+    const card = ids();
+    const save = (body: BoardChange) => {
+      props.close();
+      return props.edit({ ...card, ...body });
+    };
+    deleteCard({ ...target(), save });
+  };
   const archive = () => {
     const card = ids();
     props.close();
@@ -278,12 +301,16 @@ export function CardWindow(props: {
         aria-modal="true"
         aria-label={`Card ${props.card.key}`}
         tabindex="-1"
+        onKeyDown={(event) => {
+          if (event.key === "Tab") trapTab(event.currentTarget, event);
+        }}
         onPaste={receivePictures}
         onDrop={receivePictures}
         onDragOver={(event) => {
           if (props.writable && event.dataTransfer?.types.includes("Files")) event.preventDefault();
         }}
       >
+        <BoardError message={props.error} dismiss={() => props.onError(null)} />
         <header class="card-window-head">
           <span class="card-window-key">
             {props.card.key}

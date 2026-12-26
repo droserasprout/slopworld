@@ -453,6 +453,13 @@ button.board-tag:hover:not(:disabled) {
   box-shadow: var(--shadow);
   outline: none;
 }
+/* In view wherever the card is scrolled: the change that failed may be far down. */
+.card-window > .board-error {
+  position: sticky;
+  z-index: 6;
+  top: 0;
+  margin: 0 0 var(--space-3);
+}
 .card-window-head {
   display: grid;
   grid-template-columns: 1fr auto;

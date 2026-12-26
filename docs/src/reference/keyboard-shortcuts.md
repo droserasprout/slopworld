@@ -18,6 +18,7 @@ palette or take a binding there.
 | F11 | Toggle window-manager fullscreen |
 | F12 | Open/close terminal |
 | Alt+F | In Settings, focus its search |
+| Alt+Shift+O | Move the keyboard to the newest notice; Enter runs its button, Escape dismisses it |
 
 ## Panes
 

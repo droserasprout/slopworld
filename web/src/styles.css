@@ -1003,6 +1003,8 @@ select {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
+  /* It takes focus only when no control in it does. */
+  outline: none;
 }
 .dialog.wide {
   width: min(860px, 100%);

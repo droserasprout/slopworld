@@ -449,6 +449,44 @@ test("on a narrow screen the open agent list takes the keyboard from the termina
   await expect(input).toBeFocused();
 });
 
+test("on a narrow screen what the agent list opens is shown, not left behind it", async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 760 });
+  const agents = page.locator(".bottom-bar").getByRole("button", { name: "Agents" });
+  const sidebar = page.locator("aside.sidebar");
+  const context = page.locator(".topbar-context");
+
+  // Enter on the row under the cursor.
+  await agents.click();
+  await row(page, "E2E-Shell").click({ button: "right" });
+  await page.keyboard.press("Escape");
+  await tree(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(sidebar).toBeHidden();
+  await expect(context).toContainText("E2E-Shell");
+
+  // A shell from the list's New menu.
+  await agents.click();
+  await openHostShell(page, "~");
+  await expect(sidebar).toBeHidden();
+  await expect(page.getByRole("textbox", { name: /^Terminal input for / })).toBeFocused();
+});
+
+test("on a narrow screen the agent list covers an open card", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  const bar = page.locator(".bottom-bar");
+  await bar.getByRole("button", { name: /^Board/ }).click();
+  // Stands in for a card's window: the same layer, without needing a board.
+  await page.locator(".board-view").evaluate((view) => {
+    const backdrop = document.createElement("div");
+    backdrop.className = "card-window-backdrop";
+    view.append(backdrop);
+  });
+  await bar.getByRole("button", { name: "Agents" }).click();
+  await expect(page.locator("aside.sidebar")).toBeVisible();
+  const top = await page.evaluate(() => !!document.elementFromPoint(195, 380)?.closest("aside.sidebar"));
+  expect(top).toBe(true);
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
 

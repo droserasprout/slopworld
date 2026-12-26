@@ -3,7 +3,7 @@
 //! the key prefix in place and deletes an archive; `BoardLists` draws the lists,
 //! `ArchiveList` the archived cards while **Archived** is on, and `CardWindow` the open card. The pane props hold the board and the open card, so
 //! a task reader's "Open card" lands here. Moves show at once and settle when the
-//! daemon answers; a failed change shows above the board.
+//! daemon answers; a failed change shows above the board, or in the open card's window.
 
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { type AppContext, useApp } from "../../app/context";
@@ -17,7 +17,7 @@ import { useValue } from "../../ui/reactive";
 import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { ArchiveList } from "./ArchiveList";
-import { BoardIconButton } from "./BoardIconButton";
+import { BoardError } from "./BoardError";
 import { BoardLists, InlineEntry } from "./BoardLists";
 import { BoardDrag, type DragDrop } from "./boardDrag";
 import { openCardMenu } from "./boardMenus";
@@ -143,6 +143,7 @@ function BoardView(props: ViewProps) {
     app.workspace.setProps(props.pane.id, { board: id, card: "" });
   };
   const showCard = (boardId: string, cardId: string) => {
+    setError(null);
     if (boardId !== board()?.id) {
       setSearch("");
       if (searchField) searchField.value = "";
@@ -151,9 +152,16 @@ function BoardView(props: ViewProps) {
     }
     app.workspace.setProps(props.pane.id, { board: boardId, card: cardId });
   };
-  const closeCard = () => app.workspace.setProps(props.pane.id, { card: "" });
+  /** An error shown in the card's window leaves with it. */
+  const closeCard = () => {
+    setError(null);
+    app.workspace.setProps(props.pane.id, { card: "" });
+  };
 
-  /** Save one change; a failure shows above the board and still rejects, for callers that chain on success. */
+  /**
+   * Save one change; a failure shows in the open card's window, else above the board, and
+   * still rejects, for callers that chain on success.
+   */
   const edit = async (body: BoardChange) => {
     setError(null);
     try {
@@ -441,13 +449,9 @@ function BoardView(props: ViewProps) {
                 </button>
               </Show>
             </header>
-            <Show when={error()}>
-              {(message) => (
-                <div class="board-error" role="alert">
-                  <span>{message()}</span>
-                  <BoardIconButton label="Dismiss" onClick={() => setError(null)} />
-                </div>
-              )}
+            {/* The card window covers the board, so it shows the error itself. */}
+            <Show when={!openCard()}>
+              <BoardError message={error()} dismiss={() => setError(null)} />
             </Show>
             <Show
               when={archiveOpen()}
@@ -492,6 +496,7 @@ function BoardView(props: ViewProps) {
                   admin={admin()}
                   busy={busy()}
                   edit={edit}
+                  error={error()}
                   onError={setError}
                   openCard={showCard}
                   close={closeCard}

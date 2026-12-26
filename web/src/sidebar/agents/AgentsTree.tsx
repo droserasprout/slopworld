@@ -208,8 +208,13 @@ export function AgentsTree() {
         break;
       case "Enter":
         if (row?.node.kind === "project" || row?.node.kind === "section") toggleFold(row.node);
-        else if (row?.node.kind === "session") openSession(row.node.name, false);
-        else if (row?.node.kind === "run") openRun(app, row.node.run);
+        else if (row?.node.kind === "session") {
+          const { name } = row.node;
+          pickFromSidebar(app, () => openSession(name, false));
+        } else if (row?.node.kind === "run") {
+          const { run } = row.node;
+          pickFromSidebar(app, () => openRun(app, run));
+        }
         break;
       default:
         // Session keys (T, S, R, E, D, L, Delete) are rebindable Agent commands
@@ -641,7 +646,7 @@ function RunHead(props: { row: FlatRow; node: RunNode; cursor: boolean; onPick: 
       title={`Flow run ${props.node.label}. Click to open the run.`}
       onClick={() => {
         props.onPick();
-        openRun(app, props.node.run);
+        pickFromSidebar(app, () => openRun(app, props.node.run));
       }}
     >
       <Icon slot="flows" />
