@@ -40,26 +40,32 @@ export function LinkHover(props: { link: HoverLink }) {
   );
 }
 
-/** A stopped session shows the session actions instead of a dead screen. */
+/**
+ * A stopped session shows the session actions instead of a dead screen. The catalog replaces
+ * the session about once a second, so the buttons are kept by command: a rebuilt one would
+ * lose the click or the focus it holds.
+ */
 export function StoppedPanel(props: { session: SessionView }) {
   const app = useApp();
   return (
     <div class="terminal-stopped" role="group" aria-label={`${props.session.name} is stopped`}>
       <p>{props.session.host ? "Shell is stopped" : "Agent is stopped"}</p>
       <div class="terminal-actions">
-        {sessionCommands(app, props.session).map((command) => (
-          <button
-            type="button"
-            class={["terminal-action", { danger: command.danger }]}
-            disabled={command.disabled}
-            title={command.description}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => command.run()}
-          >
-            <span>{command.label}</span>
-            <kbd>{command.key === "Delete" ? "Del" : command.key?.toUpperCase()}</kbd>
-          </button>
-        ))}
+        <For each={sessionCommands(app, props.session)} keyed={(command) => command.id}>
+          {(command) => (
+            <button
+              type="button"
+              class={["terminal-action", { danger: command().danger }]}
+              disabled={command().disabled}
+              title={command().description}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => command().run()}
+            >
+              <span>{command().label}</span>
+              <kbd>{command().key === "Delete" ? "Del" : command().key?.toUpperCase()}</kbd>
+            </button>
+          )}
+        </For>
       </div>
     </div>
   );

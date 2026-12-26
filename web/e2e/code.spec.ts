@@ -46,14 +46,12 @@ test("code panes follow the shared line-number setting", async ({ page }) => {
     // An unread setting shows unchecked, and unchecking that does nothing.
     await expect(numbers).toBeChecked();
     await numbers.uncheck();
-    await settings.getByRole("button", { name: "Save" }).click();
     await (await openCode(page)).locator(".open-file").filter({ hasText: "editable.txt" }).click();
     await expect(pane).toHaveClass(/hide-numbers/);
     await expect(pane.locator(".cm-lineNumbers")).toBeHidden();
   } finally {
     const again = await codeSettings(page);
     await again.getByRole("checkbox", { name: "Show line numbers" }).check();
-    await again.getByRole("button", { name: "Save" }).click();
   }
 });
 

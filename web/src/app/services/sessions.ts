@@ -93,7 +93,8 @@ export class Sessions {
     });
   }
 
-  async update(source: SessionView, body: SessionDraft, handoff: (name: string) => void): Promise<void> {
+  /** Resolves once the catalog lists the saved session under its new name. */
+  async update(source: SessionView, body: SessionDraft): Promise<void> {
     const generation = requireConnection(this.hub);
     const name = body.name ?? source.name;
     await this.#edit(generation, [source.name, name], async () => {
@@ -110,7 +111,6 @@ export class Sessions {
         (entry) => !source.launch?.stateId || entry.launch?.stateId === source.launch.stateId,
       );
       requireConnection(this.hub, generation);
-      handoff(name);
     });
   }
 

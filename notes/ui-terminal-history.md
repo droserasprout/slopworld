@@ -45,6 +45,11 @@ their slots until a reply or timeout, and showing it again resumes at its readin
 Reusing the position of a closed pane requires the same run, viewport, connection and screen
 mode.
 
+**A late capture is not a lost one.** On a slow link every reply is late, and the daemon's
+queue still holds the request. A late capture keeps its slot and its reply is used. The
+daemon drops some captures without a reply, for example during a resize. Replies come in
+request order, so a reply to a newer request shows that the older ones were lost.
+
 ## Selection
 
 `web/src/terminal/selection.ts` owns selection and copy. Drawing, hit testing, links and

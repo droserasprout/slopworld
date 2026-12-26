@@ -225,6 +225,42 @@ describe("history feed", () => {
     expect(feed.history.get()).toBeNull();
   });
 
+  it("shows a reply that comes after its request was repeated", () => {
+    vi.useFakeTimers();
+    const { feed, sent, lastScroll } = setup();
+    const scrolls = () => sent.filter((message) => message?.case === "scroll").length;
+    feed.scrollBy(3);
+    const first = sent.find((message) => message?.case === "scroll")!.value as { off: number; requestId: bigint };
+    const before = scrolls();
+    vi.advanceTimersByTime(3000);
+    // The daemon still holds the late ones: a slow link gets probes, not another full round.
+    expect(scrolls() - before).toBeLessThanOrEqual(2);
+    feed.receive(frame(["late"], { off: first.off, requestId: first.requestId }));
+    expect(feed.history.get()?.lines).toEqual(["late"]);
+    expect(lastScroll().requestId).toBeGreaterThan(first.requestId);
+  });
+
+  it("shows a reply that comes after its slot was given up", () => {
+    vi.useFakeTimers();
+    const { feed, sent } = setup();
+    feed.scrollBy(3);
+    const first = sent.find((message) => message?.case === "scroll")!.value as { off: number; requestId: bigint };
+    vi.advanceTimersByTime(11_000);
+    feed.receive(frame(["very late"], { off: first.off, requestId: first.requestId }));
+    expect(feed.history.get()?.lines).toEqual(["very late"]);
+  });
+
+  it("asks again for a capture the daemon skipped once a later one is answered", () => {
+    vi.useFakeTimers();
+    const { feed, sent } = setup();
+    const scrolls = () => sent.flatMap((message) => (message?.case === "scroll" ? [message.value!] : []));
+    feed.scrollBy(2);
+    const [skipped, answered] = scrolls();
+    feed.receive(frame(["later"], { off: answered!.off, requestId: answered!.requestId }));
+    expect(feed.history.get()).toBeNull();
+    expect(scrolls().filter(({ off }) => off === skipped!.off)).toHaveLength(2);
+  });
+
   it("sends its size again after input when another client sized the session", () => {
     const { feed, sent } = setup();
     feed.resize({ cols: 30, rows: 12 });

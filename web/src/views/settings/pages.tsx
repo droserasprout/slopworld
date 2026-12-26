@@ -189,7 +189,8 @@ const terminalSearch: readonly SearchEntry[] = [
 ];
 
 const codeSearch: readonly SearchEntry[] = [
-  { label: "Show line numbers", keywords: ["gutter", "editor", "codemirror"] },
+  { label: "Text" },
+  { label: "Show line numbers", group: "Text", keywords: ["gutter", "editor", "codemirror"] },
   { label: "Preview" },
 ];
 

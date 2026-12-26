@@ -7,13 +7,23 @@
 
 import type { AppContext } from "../../app/context";
 import type { FileTarget } from "../../app/services/files";
+import { Value } from "../../hub/value";
 import { narrowScreen } from "../../platform/narrow";
 import { openViewNodes, viewCollection } from "../../sidebar/tree/policy";
-import { CODE_PLACE, findView, groups, isScreen } from "../../workspace/layout";
+import { CODE_PLACE, findPane, findView, groups, isScreen } from "../../workspace/layout";
 import { besideGroup } from "../browse/codeScreen";
 
 /** Preview collections: Files and Git share one, Search has its own. */
 export type ReaderCollection = "files" | "search";
+
+/** Times each pane was asked for a line: following the same link again scrolls there again. */
+export const lineRequests = new Value<ReadonlyMap<string, number>>(new Map());
+
+function requestLine(app: AppContext, paneId: string): void {
+  const layout = app.workspace.layout.get();
+  const open = [...lineRequests.get()].filter(([id]) => layout && findPane(layout, id));
+  lineRequests.set(new Map(open).set(paneId, (lineRequests.get().get(paneId) ?? 0) + 1));
+}
 
 export function openReader(
   app: AppContext,
@@ -22,7 +32,7 @@ export function openReader(
   source = "files",
   pinned = false,
 ): string {
-  return openFileView(
+  const pane = openFileView(
     app,
     "reader",
     {
@@ -34,6 +44,8 @@ export function openReader(
     ["scope", "path", "source"],
     pinned,
   );
+  if (line) requestLine(app, pane);
+  return pane;
 }
 
 /** Open a file view through its collection's preview slot. Returns the pane id. */

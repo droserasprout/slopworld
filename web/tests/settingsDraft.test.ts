@@ -70,9 +70,8 @@ it("sends only selected daemon fields and preserves usage map keys verbatim", ()
   const fields: ConfigField[] = [
     { path: poll, label: "Poll", kind: "boolean" },
     { path: interval, label: "Interval", kind: "number", emptyNumber: true },
-    { path: "codeLineNumbers", label: "Line numbers", local: true },
   ];
-  const patch = configPatch({ [poll]: "false", [interval]: " ", codeLineNumbers: "true" }, fields);
+  const patch = configPatch({ [poll]: "false", [interval]: " " }, fields);
   expect(patch.paths).toEqual([poll, interval]);
   expect(patch.values.daemon?.usageItems[key]).toMatchObject({ poll: false, intervalSecs: 0n });
   const config = create(ConfigSchema, { daemon: { usageItems: { [key]: { poll: true, intervalSecs: 400n } } } });

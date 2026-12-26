@@ -24,7 +24,6 @@ export interface ConfigField {
   read?: (config: Config) => string;
   validate?: (value: string) => string | undefined;
   emptyNumber?: boolean;
-  local?: boolean;
   hidden?: boolean;
   factoryValue?: (defaults?: Config) => string | undefined;
   preview?: (value: string) => JSX.Element;
@@ -62,11 +61,7 @@ export function configFields(config: Config, descriptors: readonly ConfigField[]
 function configDefaults(config: Config | undefined, fields: readonly ConfigField[]): Fields {
   return Object.fromEntries(
     fields.flatMap((field) => {
-      const raw = field.factoryValue
-        ? field.factoryValue(config)
-        : !field.local
-          ? configValue(config, field.path)
-          : undefined;
+      const raw = field.factoryValue ? field.factoryValue(config) : configValue(config, field.path);
       return raw === undefined ? [] : [[field.path, String(raw)]];
     }),
   );
@@ -77,7 +72,6 @@ export function configPatch(changes: Fields, descriptors: readonly ConfigField[]
   const paths: string[] = [];
   for (const [path, value] of Object.entries(changes)) {
     const field = descriptors.find((field) => field.path === path);
-    if (field?.local) continue;
     paths.push(path);
     const segments = keyParts(path);
     const key = segments.pop()!;

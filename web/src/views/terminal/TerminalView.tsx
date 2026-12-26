@@ -415,9 +415,7 @@ function TerminalView(props: ViewProps) {
           </div>
         </Show>
         <Show when={hoverLink()}>{(link) => <LinkHover link={link()} />}</Show>
-        <Show when={stopped()} keyed>
-          {(down) => <StoppedPanel session={down} />}
-        </Show>
+        <Show when={stopped()}>{(down) => <StoppedPanel session={down()} />}</Show>
         <Show when={scrolled() > 0}>
           <HistoryControls
             scrolled={scrolled()}

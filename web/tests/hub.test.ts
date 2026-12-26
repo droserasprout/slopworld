@@ -861,6 +861,8 @@ describe("Hub history budget", () => {
       expect(aRequests()).toHaveLength(3);
       b.feed.scrollTo(20);
       expect(bRequests()).toHaveLength(scope === "tab" ? 2 : 0);
+      // Late, then lost: only a lost capture gives its slot up without a reply.
+      clock.fire();
       clock.fire();
       expect(aRequests()).toHaveLength(3);
       expect(a.feed.position).toBe(20);

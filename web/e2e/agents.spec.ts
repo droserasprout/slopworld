@@ -282,6 +282,7 @@ test("Resume lists supported agents and reports missing conversation history", a
 
 test("an agent that stops under its open terminal shows Agent is stopped with its actions", async ({ page }) => {
   const agent = "stopped-probe";
+  const other = "stopped-probe-other";
   await post(
     page,
     "sessions",
@@ -307,6 +308,12 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
     const grid = page.getByRole("group", { name: `${agent} is stopped` });
     await expect(grid).toContainText("Agent is stopped");
     await expect(grid.getByRole("button", { name: /^Start/ })).toBeEnabled();
+    // Another session's change publishes the whole list again; the focused button survives it.
+    await grid.getByRole("button", { name: /^Label/ }).focus();
+    const config = { name: other, project, cmd: "/bin/sleep 600", network: "host", autostart: false };
+    await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, config)));
+    await expect(page.getByRole("treeitem", { name: "Stopped 1" })).toBeVisible();
+    await expect(grid.getByRole("button", { name: /^Label/ })).toBeFocused();
     await grid.getByRole("button", { name: /^Start/ }).click();
     await expect(grid).toBeHidden();
     await expect(page.getByRole("textbox", { name: `Terminal input for ${agent}` })).toBeVisible();
@@ -318,5 +325,6 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
       409,
     );
     await cleaned(await page.request.delete(`${base()}/api/sessions/${agent}`));
+    await removeSession(page.request, other);
   }
 });

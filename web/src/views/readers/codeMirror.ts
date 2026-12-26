@@ -134,6 +134,8 @@ export function mountCode(parent: HTMLElement, options: CodeOptions) {
     find() {
       openSearchPanel(view);
     },
+    focused: () => view.hasFocus,
+    focus: () => view.focus(),
     scrollTop: () => view.scrollDOM.scrollTop,
     cursor: (): Cursor => {
       const { anchor, head } = view.state.selection.main;

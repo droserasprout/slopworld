@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AppContext } from "../src/app/context";
 import { Value } from "../src/hub/value";
 import { type SessionView, SessionViewSchema } from "../src/protocol/gen/slopworld_pb";
-import { closeEndedTerminals } from "../src/views/terminal/endedSessions";
+import { followTerminalSessions } from "../src/views/terminal/endedSessions";
 import { groups } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
@@ -23,7 +23,7 @@ function setup(initial: SessionView[] = []) {
   };
   const workspace = new Workspace(() => true);
   const app = { hub, workspace } as unknown as AppContext;
-  const stop = closeEndedTerminals(app);
+  const stop = followTerminalSessions(app);
   const connect = () => {
     for (const listener of connectedListeners) listener();
   };
@@ -83,11 +83,30 @@ describe("ended terminal panes", () => {
     expect(shown()).toEqual(["a"]);
   });
 
-  it("leaves a renamed session's pane for the editor handoff to retarget", () => {
+  it("moves a pane to its session's new name, whoever renamed it", () => {
     const { sessions, workspace, shown } = setup([session("old", "stable")]);
     workspace.open("terminal", { session: "old" });
     sessions.set([session("new", "stable")]);
-    expect(shown()).toEqual(["old"]);
+    expect(shown()).toEqual(["new"]);
+  });
+
+  it("follows a rename even when another session takes the old name later", () => {
+    const { sessions, workspace, shown } = setup([session("old", "stable")]);
+    workspace.open("terminal", { session: "old" });
+    sessions.set([session("new", "stable")]);
+    sessions.set([session("new", "stable"), session("old", "other")]);
+    expect(shown()).toEqual(["new"]);
+  });
+
+  it("follows a rename made while this client was disconnected", () => {
+    const { hub, sessions, workspace, connect, shown } = setup([session("old", "stable")]);
+    workspace.open("terminal", { session: "old" });
+    hub.connected = false;
+    sessions.set([]);
+    hub.connected = true;
+    connect();
+    sessions.set([session("new", "stable"), session("old", "other")]);
+    expect(shown()).toEqual(["new"]);
   });
 
   it("stops watching once disposed", () => {

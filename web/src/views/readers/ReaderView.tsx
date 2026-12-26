@@ -16,7 +16,7 @@ import { type ImageSize, ReaderImage } from "./ReaderImage";
 import { ReaderTitle } from "./ReaderTitle";
 import { readerRevisions } from "./readerRefresh";
 import { TruncatedNotice } from "./TruncatedNotice";
-import { parseLineTarget } from "./targets";
+import { lineRequests, parseLineTarget } from "./targets";
 import "./reader.css";
 
 export const readerView: ViewDefinition = {
@@ -144,11 +144,20 @@ function ReaderView(props: ViewProps) {
     if (row) row.scrollIntoView({ block: "center" });
   }
 
+  // A line target scrolls once, when the file is first shown with it: a reload or a tab
+  // switch keeps wherever the reader has scrolled since. Opening the line again scrolls again.
+  const requests = useValue(lineRequests);
+  let jumped = "";
   createEffect(
-    () => [readerLine(), data(), props.visible()] as const,
-    ([line, data, visible]) => {
-      if (!line || !data || !visible) return;
-      const frame = requestAnimationFrame(() => jump(line));
+    () => [reading().key, readerLine(), requests().get(props.pane.id), data(), props.visible()] as const,
+    ([file, line, request, data, visible]) => {
+      if (!line) jumped = "";
+      const key = `${file}\n${line}\n${request ?? 0}`;
+      if (!line || !data || !visible || key === jumped) return;
+      const frame = requestAnimationFrame(() => {
+        jumped = key;
+        jump(line);
+      });
       return () => cancelAnimationFrame(frame);
     },
   );

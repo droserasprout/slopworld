@@ -10,7 +10,6 @@ import { fail } from "../../ui/kit/failure";
 import { showNotice } from "../../ui/kit/notice";
 import { openDialog } from "../../ui/kit/overlay";
 import { showAlert } from "../../ui/kit/prompts";
-import { groups } from "../../workspace/layout";
 import { MissingProfile } from "../settings/pages/profiles";
 
 export function openTerminal(app: AppContext, name: string): void {
@@ -18,18 +17,6 @@ export function openTerminal(app: AppContext, name: string): void {
   // Asked for from the agent list of a narrow screen (its menus, New), which covers the panes.
   if (app.workspace.agentsOpen.get()) pickFromSidebar(app, show);
   else show();
-}
-
-export function retargetTerminals(app: AppContext, from: string, to: string): void {
-  const layout = app.workspace.layout.get();
-  if (!layout) return;
-  for (const group of groups(layout)) {
-    for (const pane of group.panes) {
-      if (pane.view === "terminal" && pane.props.session === from) {
-        app.workspace.setProps(pane.id, { ...pane.props, session: to });
-      }
-    }
-  }
 }
 
 export function showActionError(title: string, error: unknown): void {

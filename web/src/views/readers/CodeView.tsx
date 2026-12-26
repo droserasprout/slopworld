@@ -36,6 +36,7 @@ function CodeView(props: ViewProps) {
   const accepted = useValue(projects.acceptedGeneration);
   const revisions = useValue(readerRevisions);
   const endpoint = useValue(hub.endpointIdentity);
+  const status = useValue(hub.status);
   const target = createMemo(() => scopes().find((s) => s.key === props.pane.props.scope), {
     equals: (a, b) => a?.root === b?.root && a?.key === b?.key,
   });
@@ -46,12 +47,23 @@ function CodeView(props: ViewProps) {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   const [truncated, setTruncated] = createSignal(false);
+  /** What happened on disk to the file under a draft; saving it would be refused. */
+  const [conflict, setConflict] = createSignal("");
   const [widget, setWidget] = createSignal<ReturnType<typeof mountCode>>();
+  /** The project catalog is current and no longer has this pane's checkout. */
+  const gone = () => !target() && accepted() === hub.generation && status().kind === "connected";
   let baseline = "";
   /** A line to jump to once the pane is visible; set when the file or the target changes. */
   let pendingLine: number | undefined;
   let jumped = "";
   let loaded: string | undefined;
+  /** A read finished during a save, whose outcome decides what it meant. */
+  let recheckAfterSave = false;
+  /** Read the file again, once a running save is done. */
+  const recheck = () => {
+    if (untrack(saving)) recheckAfterSave = true;
+    else setReload((n) => n + 1);
+  };
   let owner: { scope: string; root: string; endpoint: number | undefined } | undefined;
   let host!: HTMLDivElement;
   createEffect(dirty, (unsaved) => {
@@ -85,6 +97,13 @@ function CodeView(props: ViewProps) {
     },
   );
   onCleanup(() => untrack(widget)?.destroy());
+  // Undoing the whole draft leaves nothing to protect, so the editor takes the file's text.
+  createEffect(
+    () => !dirty() && !!conflict(),
+    (stale) => {
+      if (stale) setReload((n) => n + 1);
+    },
+  );
 
   // Compared item by item: a new pane object, as a changed line target makes, must not
   // reload the file, or the remount would drop the cursor the jump below just placed.
@@ -107,23 +126,54 @@ function CodeView(props: ViewProps) {
   createEffect(source, ([scope, path, intent, patch, repo, checkout, generation, endpoint]) => {
     let active = true;
     const currentLoad = () => active && generation === hub.generation && endpoint === hub.endpointIdentity.get();
-    // Reconnection or a refreshed catalog must never throw away a draft.
-    if (intent === "edit" && untrack(dirty)) return;
+    const editing = intent === "edit";
+    const drafting = editing && untrack(dirty);
+    const ready = generation === hub.generation && hub.connected;
+    // Reconnection, a refreshed catalog or a change on disk must never throw away a draft.
+    if (drafting && !(scope && ready)) return;
     // A reload keeps the current view until its replacement is ready, so the pane
     // neither blanks nor jumps while the file travels; only a first load shows progress.
     const replace = (next?: ReturnType<typeof mountCode>) => {
       untrack(widget)?.destroy();
       setWidget(next);
     };
-    setError("");
+    if (!drafting) {
+      setConflict("");
+      setError("");
+    }
     setBusy(false);
-    if (!scope || generation !== hub.generation || !hub.connected) return replace();
+    if (!scope || !ready) return replace();
     // A different file or checkout must never show through while this one loads.
     const sameFile =
       loaded === path && owner?.scope === scope.key && owner.root === scope.root && owner.endpoint === endpoint;
-    const previous = sameFile ? untrack(widget) : undefined;
+    const previous = sameFile || drafting ? untrack(widget) : undefined;
     if (!previous) replace();
     setBusy(!previous);
+    const started = baseline;
+    /**
+     * Whether the shown editor stays instead of a remount with the text just read. Judged by
+     * the draft as it is now: typing, undo or a save may have come while the file travelled.
+     */
+    const keepEditor = (content: string, head: boolean): boolean => {
+      if (!editing || !previous?.editable) return false;
+      if (untrack(saving) || baseline !== started) {
+        recheck();
+        return true;
+      }
+      // Its own save also reports a change; remounting for it would drop the undo history.
+      if (sameFile && !head && previous.text() === content) {
+        baseline = content;
+        setDirty(false);
+        setConflict("");
+        return true;
+      }
+      if (!untrack(dirty)) return false;
+      const changed = head || content !== baseline;
+      setConflict(changed ? "File changed on disk. Copy your edits, then reload." : "");
+      // The notice replaces a refused save's error, and goes once the file is as it was.
+      if (changed) setError("");
+      return true;
+    };
     const load = async () => {
       const current = untrack(() => projects.current(scope));
       if (intent === "diff" && checkout !== current.root)
@@ -134,12 +184,12 @@ function CodeView(props: ViewProps) {
           : await files.text({ scope: current, path: path ?? "" });
       const { mountCode } = await import("./codeMirror");
       if (!currentLoad()) return;
-      // Typing into the still-shown view while the reload travelled makes it a draft.
-      if (intent === "edit" && untrack(dirty)) return;
+      if (keepEditor(content, head)) return;
       // A reload of the same file keeps the reader's place: its scroll and its cursor,
       // which a line jump may have moved while the file travelled.
       const scroll = previous?.scrollTop();
       const cursor = previous?.cursor();
+      const focused = previous?.focused();
       replace(
         mountCode(host, {
           text: content,
@@ -152,6 +202,9 @@ function CodeView(props: ViewProps) {
           cursor,
         }),
       );
+      if (focused) untrack(widget)?.focus();
+      setConflict("");
+      setError("");
       baseline = content;
       loaded = path;
       setTruncated(head);
@@ -160,11 +213,19 @@ function CodeView(props: ViewProps) {
     void load()
       .catch((e) => {
         if (!currentLoad()) return;
-        // A failed editable reload leaves the original buffer and its undo history.
-        if (intent === "edit" && previous) setDirty(previous.text() !== baseline);
-        else replace();
         noteFailedImport(e);
-        setError(isFailedImport(e) ? FAILED_PART : describeError(e));
+        const failure = isFailedImport(e) ? FAILED_PART : describeError(e);
+        if (!editing || !previous) {
+          replace();
+          setError(failure);
+          return;
+        }
+        if (untrack(saving)) return recheck();
+        // A failed editable reload leaves the original buffer and its undo history.
+        const drafted = previous.text() !== baseline;
+        setDirty(drafted);
+        setConflict(drafted ? `This file could not be read: ${failure}` : "");
+        setError(drafted ? "" : failure);
       })
       .finally(() => {
         if (currentLoad()) setBusy(false);
@@ -203,13 +264,18 @@ function CodeView(props: ViewProps) {
       await files.saveText({ scope, path: props.pane.props.path ?? "" }, baseline, text);
       if (view === widget()) {
         baseline = text;
+        setConflict("");
         setDirty(view.text() !== text);
       }
       git.requestRefresh();
     } catch (e) {
       setError(describeError(e));
+      // The file may have changed: see whether it did, and say so for as long as it differs.
+      recheckAfterSave = true;
     } finally {
       setSaving(false);
+      if (recheckAfterSave) setReload((n) => n + 1);
+      recheckAfterSave = false;
     }
   }
   /** Our menu in place of the browser's, which a read-only pane would not get at all. */
@@ -258,9 +324,12 @@ function CodeView(props: ViewProps) {
     );
     openMenu(event.clientX, event.clientY, items);
   }
+  const goneText = () =>
+    dirty() ? "This checkout is no longer available. Copy your edits." : "This checkout is no longer available.";
   function refresh() {
     const read = () => {
       setDirty(false);
+      setConflict("");
       setReload((n) => n + 1);
     };
     if (dirty()) confirmDialog("Discard unsaved edits and reload this file?", read, true);
@@ -272,7 +341,7 @@ function CodeView(props: ViewProps) {
         <ReaderTitle pane={props.pane} />
         <Show when={dirty()}>Unsaved changes</Show>
         <Show when={edit()}>
-          <Button kind="primary" onClick={() => void save()} disabled={!dirty() || saving()}>
+          <Button kind="primary" onClick={() => void save()} disabled={!dirty() || saving() || gone()}>
             Save
           </Button>
         </Show>
@@ -281,7 +350,7 @@ function CodeView(props: ViewProps) {
         </Button>
         <PaneActions pane={props.pane} />
       </header>
-      <Status busy={busy() || saving()} error={error()} />
+      <Status busy={busy() || saving()} error={gone() ? goneText() : error() || conflict()} />
       <Show when={truncated()}>
         <TruncatedNotice />
       </Show>

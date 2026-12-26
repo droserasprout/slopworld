@@ -25,7 +25,16 @@ export function keystrokeCount(keys: readonly string[], literal: boolean): numbe
 
 export type MouseAction = "press" | "release" | "drag" | "wheelup" | "wheeldown";
 
-const HISTORY_TIMEOUT_MS = 1500;
+/**
+ * After this long a capture counts as late: its rows may be asked for again. It keeps its
+ * budget slot and its reply is still used, since on a slow link every reply is late and
+ * the daemon's queue still holds it.
+ */
+const HISTORY_LATE_MS = 1500;
+/** After this long its slot is freed, since the daemon skips some captures without a reply. */
+const HISTORY_FREE_MS = 10_000;
+/** After this long its reply is no longer awaited either. */
+const HISTORY_FORGET_MS = 60_000;
 /**
  * History captures in flight per terminal. One reply brings half a screen of new rows,
  * so a single request per round trip falls behind a fast wheel. The daemon queues
@@ -52,6 +61,15 @@ export interface BufferRows {
   readonly first: number;
   readonly cols: number;
   readonly lines: readonly string[];
+}
+
+interface PendingCapture {
+  readonly off: number;
+  readonly epoch: number;
+  late: boolean;
+  /** Still counted against the budget. */
+  holdsSlot: boolean;
+  timer: unknown;
 }
 
 interface Collector {
@@ -115,7 +133,7 @@ export class TerminalFeed {
   #epoch = 0;
   #warmed = false;
   #lastShift = 0;
-  readonly #pending = new Map<bigint, { off: number; epoch: number; timer: unknown }>();
+  readonly #pending = new Map<bigint, PendingCapture>();
   #runId: bigint | undefined;
   #freshScreen = false;
   #misfit = false;
@@ -200,8 +218,8 @@ export class TerminalFeed {
     }
     const pending = this.#pending.get(frame.requestId);
     if (!pending) return;
-    this.clock.clearTimeout(pending.timer);
-    this.#settle(frame.requestId);
+    // Replies come in request order, so older requests without one were dropped by the daemon.
+    for (const requestId of [...this.#pending.keys()]) if (requestId <= frame.requestId) this.#settle(requestId);
     const live = this.live.get();
     if (pending.epoch !== this.#epoch || !live) {
       this.#pump();
@@ -435,7 +453,7 @@ export class TerminalFeed {
       if (offset === undefined || this.#request(offset)) this.#warmed = true;
       return;
     }
-    while (this.#pending.size < HISTORY_IN_FLIGHT) {
+    while (this.#mayRequest()) {
       const offset = this.#nextCapture(live.rows, max);
       if (offset === undefined) break;
       if (!this.#request(offset)) return;
@@ -445,16 +463,22 @@ export class TerminalFeed {
 
   /** Ask for the oldest missing history rows until the in-flight budget is spent. */
   #pumpCollect(rows: number, max: number): void {
-    while (this.#pending.size < HISTORY_IN_FLIGHT) {
+    while (this.#mayRequest()) {
       const gap = this.#rows.firstMissing(-max, 0, this.#coming(rows));
       // A capture at `off` holds global rows [-off, -off + rows).
       if (gap === undefined || !this.#request(Math.max(1, Math.min(max, -gap)))) return;
     }
   }
 
-  /** Rows already asked for in this epoch. */
+  /** Whether the in-flight limit has room; with every capture late, one more probes for lost ones. */
+  #mayRequest(): boolean {
+    const holding = [...this.#pending.values()].filter(({ holdsSlot }) => holdsSlot);
+    return holding.length < HISTORY_IN_FLIGHT || holding.every(({ late }) => late);
+  }
+
+  /** Rows already asked for in this epoch and not late. */
   #coming(rows: number): (global: number) => boolean {
-    const asked = [...this.#pending.values()].filter((pending) => pending.epoch === this.#epoch);
+    const asked = [...this.#pending.values()].filter((pending) => pending.epoch === this.#epoch && !pending.late);
     return (global) => asked.some((pending) => global >= -pending.off && global < -pending.off + rows);
   }
 
@@ -521,25 +545,36 @@ export class TerminalFeed {
       this.scrolls.release(this, false);
       return false;
     }
-    const timer = this.clock.setTimeout(() => {
-      if (!this.#settle(requestId)) return;
+    const pending: PendingCapture = { off, epoch: this.#epoch, late: false, holdsSlot: true, timer: undefined };
+    pending.timer = this.clock.setTimeout(() => {
+      pending.late = true;
+      pending.timer = this.clock.setTimeout(() => {
+        pending.timer = this.clock.setTimeout(() => this.#settle(requestId), HISTORY_FORGET_MS - HISTORY_FREE_MS);
+        this.#freeSlot(pending);
+        this.#pump();
+      }, HISTORY_FREE_MS - HISTORY_LATE_MS);
       this.#pump();
-    }, HISTORY_TIMEOUT_MS);
-    this.#pending.set(requestId, { off, epoch: this.#epoch, timer });
+    }, HISTORY_LATE_MS);
+    this.#pending.set(requestId, pending);
     return true;
   }
 
-  #settle(requestId: bigint): boolean {
-    if (!this.#pending.delete(requestId)) return false;
+  #settle(requestId: bigint): void {
+    const pending = this.#pending.get(requestId);
+    if (!pending) return;
+    this.clock.clearTimeout(pending.timer);
+    this.#pending.delete(requestId);
+    this.#freeSlot(pending);
+  }
+
+  #freeSlot(pending: PendingCapture): void {
+    if (!pending.holdsSlot) return;
+    pending.holdsSlot = false;
     this.scrolls.release(this, true);
-    return true;
   }
 
   #cancelScroll(): void {
-    for (const [requestId, pending] of [...this.#pending]) {
-      this.clock.clearTimeout(pending.timer);
-      this.#settle(requestId);
-    }
+    for (const requestId of [...this.#pending.keys()]) this.#settle(requestId);
   }
 
   #forgetRows(): void {

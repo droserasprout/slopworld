@@ -36,7 +36,7 @@ import {
   templateRequest,
   templateSettings,
 } from "./sessionDraft";
-import { openTerminal, retargetTerminals, startNewAgent } from "./sessionUi";
+import { openTerminal, startNewAgent } from "./sessionUi";
 import "../settings/settings.css";
 import "./agents.css";
 
@@ -265,7 +265,7 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
         const saved = body();
         if (!saved.name || !saved.project) throw new Error("Enter an agent name and project.");
         if (source && editing) {
-          await sessions.update(source, saved, (next) => retargetTerminals(app, source.name, next));
+          await sessions.update(source, saved);
         } else {
           const { session, started } = await sessions.create(saved, props.template?.name);
           // The agent is saved now, so a failed start has its own alert and does not fail the save.

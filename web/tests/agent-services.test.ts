@@ -237,41 +237,40 @@ describe("session handoffs", () => {
 
     const update = deferred<Uint8Array>();
     daemon.nextUpdate = update.promise;
-    const handoff = vi.fn();
-    const rename = sessions.update(source, { ...draft, name: "new" }, handoff);
+    const saved = vi.fn();
+    const rename = sessions.update(source, { ...draft, name: "new" }).then(saved);
 
     // Another session took the new name: not this record.
     daemon.sessions = [agent("new", "other")];
     daemon.pushSessions();
     await tick();
-    expect(handoff).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
 
     update.resolve(ack);
     await tick();
-    expect(handoff).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
 
     daemon.sessions = [agent("new", "original")];
     daemon.pushSessions();
     await rename;
-    expect(handoff).toHaveBeenCalledExactlyOnceWith("new");
+    expect(saved).toHaveBeenCalledOnce();
   });
 
-  it("leaves the terminal binding in place on rename failure and allows retry", async () => {
+  it("reports a rename failure and allows retry", async () => {
     const { daemon, hub, sessions } = await setup([agent("old", "original")]);
     const source = hub.sessions.get()[0]!;
     const update = deferred<Uint8Array>();
     daemon.nextUpdate = update.promise;
-    const handoff = vi.fn();
-    const rename = sessions.update(source, { name: "new" }, handoff);
+    const saved = vi.fn();
+    const rename = sessions.update(source, { name: "new" }).then(saved);
     const error = expect(rename).rejects.toThrow("validation failed");
     update.reject(new Error("validation failed"));
     await error;
-    expect(handoff).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
 
     daemon.nextUpdate = undefined;
     daemon.sessions = [agent("new", "original")];
-    await sessions.update(source, { name: "new" }, handoff);
-    expect(handoff).toHaveBeenCalledExactlyOnceWith("new");
+    await sessions.update(source, { name: "new" });
   });
 
   it("abandons an old launch handoff on reconnect and accepts the new generation's catalog", async () => {

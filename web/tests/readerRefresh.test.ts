@@ -67,7 +67,7 @@ describe("reader file refresh (watchReaderFiles)", () => {
     fake.stop();
   });
 
-  it("reloads code views on a changed stamp but leaves editors and diffs alone", async () => {
+  it("tells code views and editors of a changed stamp but leaves diffs alone", async () => {
     const { workspace, stat, stop } = await setup();
     const view = workspace.open("code", { scope: "k", path: "a.ts", intent: "view" });
     const edit = workspace.open("code", { scope: "k", path: "b.ts", intent: "edit" });
@@ -76,9 +76,25 @@ describe("reader file refresh (watchReaderFiles)", () => {
     stat.mockResolvedValue({ isFile: true, stamp: "2" });
     await sweep();
     expect(readerRevisions.get().get(view)).toBe(1);
-    expect(readerRevisions.get().has(edit)).toBe(false);
+    // Once for the first check, which has the editor compare, and once for the change.
+    expect(readerRevisions.get().get(edit)).toBe(2);
     expect(readerRevisions.get().has(diff)).toBe(false);
-    expect(stat.mock.calls.map(([target]) => target.path)).not.toContain("b.ts");
+    expect(stat.mock.calls.map(([target]) => target.path)).not.toContain("c.ts");
+    stop();
+  });
+
+  it("keeps an editor whose file is gone, telling it once and again when the file returns", async () => {
+    const { workspace, stat, stop } = await setup();
+    const edit = workspace.open("code", { scope: "k", path: "b.ts", intent: "edit" });
+    await sweep();
+    stat.mockResolvedValue({ isFile: false, stamp: "" });
+    await sweep();
+    await sweep();
+    expect(findPane(workspace.layout.get()!, edit)).not.toBeNull();
+    expect(readerRevisions.get().get(edit)).toBe(2);
+    stat.mockResolvedValue({ isFile: true, stamp: "1" });
+    await sweep();
+    expect(readerRevisions.get().get(edit)).toBe(3);
     stop();
   });
 

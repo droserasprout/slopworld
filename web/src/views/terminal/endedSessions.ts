@@ -1,14 +1,16 @@
-//! Terminal panes close when the daemon drops their session; without a session row they
-//! would be unreachable.
+//! Terminal panes follow the session catalog: a renamed session takes its panes along, and
+//! panes close when the daemon drops their session, since without a row they would be
+//! unreachable.
 
 import type { AppContext } from "../../app/context";
 import { groups } from "../../workspace/layout";
 
 /**
  * The first catalog after a connect closes unlisted panes; later ones close only sessions
- * seen and then gone, since a new pane may precede its listing.
+ * seen and then gone, since a new pane may precede its listing. A session listed under
+ * another name was renamed, here or in another client.
  */
-export function closeEndedTerminals(app: AppContext): () => void {
+export function followTerminalSessions(app: AppContext): () => void {
   const ids = (sessions: ReturnType<typeof app.hub.sessions.get>) =>
     new Map(sessions.map(({ name, id }) => [name, id]));
   let listed = ids(app.hub.sessions.get());
@@ -25,14 +27,17 @@ export function closeEndedTerminals(app: AppContext): () => void {
       listed = next;
       return;
     }
-    const stillListed = new Set(next.values());
+    const names = new Map(sessions.map(({ name, id }) => [id, name]));
     const previous = listed;
     const reconcile = snapshot;
-    const ended = (name: string) => {
-      if (next.has(name)) return false;
-      if (reconcile) return true;
+    /** The name to show for a pane of `name`, or undefined once its session is gone. */
+    const follow = (name: string) => {
       const id = previous.get(name);
-      return id !== undefined && !(id && stillListed.has(id));
+      // By ID first: after a rename, another session may already have the old name.
+      const renamed = id && names.get(id);
+      if (renamed) return renamed;
+      if (next.has(name)) return name;
+      return reconcile || id !== undefined ? undefined : name;
     };
     snapshot = false;
     listed = next;
@@ -40,7 +45,11 @@ export function closeEndedTerminals(app: AppContext): () => void {
     if (!layout) return;
     for (const { panes } of groups(layout)) {
       for (const pane of panes) {
-        if (pane.view === "terminal" && ended(pane.props.session ?? "")) app.workspace.close(pane.id);
+        if (pane.view !== "terminal") continue;
+        const from = pane.props.session ?? "";
+        const session = follow(from);
+        if (session === undefined) app.workspace.close(pane.id);
+        else if (session !== from) app.workspace.setProps(pane.id, { ...pane.props, session });
       }
     }
   });
