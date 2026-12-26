@@ -24,9 +24,9 @@ manager.
 curl -fsSL https://slopworld.space/install.py | python3 -
 ```
 
-On Arch, update the system first with `sudo pacman -Syu`. With old package lists, pacman
-cannot download what SlopWorld needs, and the installer does not upgrade your system for you.
-On Debian and Ubuntu the installer refreshes the lists itself, and dnf does so on Fedora.
+On Arch the installer first runs `sudo pacman -Syu`, because Arch supports new packages only on
+an up-to-date system. pacman shows the upgrades and asks before it changes anything. On Debian
+and Ubuntu the installer refreshes the package lists, and dnf does so on Fedora.
 
 The installer shows three components. Move with Up and Down, toggle with Space, and press
 Enter to install:
@@ -266,8 +266,8 @@ installs both, and removing `slopctl` means removing both. Removal keeps your co
 and the dependencies. It stops the daemon, but [not your
 agents](../maintenance/updates.md#removing).
 
-The installer answers the package manager's prompts itself and keeps existing configuration
-files. It cannot type your password, which is why `sudo -v` comes first.
+The installer answers the package manager's prompts itself, except for the system upgrade on
+Arch, and keeps existing configuration files. It cannot type your password, which is why `sudo -v` comes first.
 
 | Flag | Effect |
 | --- | --- |
@@ -292,9 +292,8 @@ Without either lingering flag, the installer prints the command to turn it on. W
   [verify a download](../development/releases.md#verify-a-download).
 - On Debian and Ubuntu it runs `apt update` first, and stops before installing anything if
   apt cannot install tmux 3.7. If apt cannot refresh its lists, it continues with the old ones.
-- On Arch it never refreshes the lists or upgrades the system. It warns if the lists are
-  missing or a week old. If pacman cannot install the packages, nothing changes: run
-  `sudo pacman -Syu`, then the installer again.
+- On Arch it upgrades the system with `sudo pacman -Syu` before it installs. If you decline or
+  the upgrade fails, it stops and installs nothing. Without a terminal it skips the upgrade.
 - On a first installation it enables and starts `slopd.service`, then waits up to 30 seconds
   for it. On an update it restarts the daemon if it was running.
 - If an earlier run did not finish, the next one does: it enables and starts a daemon that

@@ -91,6 +91,9 @@ Each carries the `LICENSE` and the generated `THIRD_PARTY_LICENSES`
   writes.
 - **Distributions.** Build Debian packages on their target distribution. Arch's metadata and
   payload live in `packaging/arch/packages.sh`. Package only tracked runtime assets.
+- **Runtime libraries.** Dependency scanners see only linked libraries. `slopd` opens
+  libfontconfig at run time and needs at least one font, so every package and the container
+  image name it by hand.
 - **Service.** Packages leave the user service to the user. The packaged unit runs
   `/usr/bin/slopd` with `~/.local/bin` and `~/bin` first in `PATH`, where agent installers
   put their CLIs. The unit of a source install puts its own `BIN` first instead.
@@ -132,10 +135,25 @@ OS identity and its ancestry, then a single installed package manager.
   sudo never prompts.
 - Checkboxes describe the desired state. Cancelling is different from an empty selection. An
   explicit action leaves unmentioned products unchanged.
+- `apt update` runs before the tmux check reads the lists. On Arch `pacman -Syu` runs before
+  `pacman -U`, never `-Sy` alone, which is a partial upgrade. It always asks, also in
+  noninteractive mode, and is skipped without a terminal. It runs after the downloads, because
+  it may replace the Python that runs the installer. Declining it stops the installation.
 - Downloads and installation finish before removals. The two transactions are not atomic
   together.
 - After installing `slopd` it sets up the user service as the invoking user, never as root.
   A first install enables and starts it. An update uses `try-restart`, so a disabled unit
-  stays disabled. Lingering is enabled only on request. A pairing link comes last. Every
+  stays disabled. Lingering is enabled only on request. A pairing link comes last, while no browser is paired. Every
   step has a flag to skip it and must be safe to repeat, and a failure exits 1 without
   touching the installed packages.
+- The unit is `Type=simple`, so systemd accepts a start that slopd does not survive, and
+  another slopd on the port may answer for it. A start succeeds only when the same main
+  process is there for two answers.
+- A rerun enables and starts the unit only to finish a failed setup: systemd reports a failed
+  start of an enabled unit, or nothing shows that slopd ever ran (`daemon_ran_before`).
+  Otherwise the user may have turned it off, so the menu asks and noninteractive mode prints
+  the command.
+- Removing `slopd` stops the service before the packages go. Without its unit file systemd
+  forgets `KillMode=process` on a reload, and a later stop could kill agents. A failed or
+  cancelled removal starts it again. The enablement link is cleared afterwards, and only when
+  it dangles, so a source install's unit survives. Agents in tmux are counted, never killed.

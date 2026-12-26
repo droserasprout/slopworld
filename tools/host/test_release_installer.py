@@ -3,11 +3,9 @@
 import contextlib
 import hashlib
 import io
-import os
 import shlex
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
@@ -627,7 +625,7 @@ def test_linger_flags_are_exclusive() -> None:
 
 
 def package_manager_run(
-    distribution: str, *arguments: str, failing: str = '', status: int = 100
+    distribution: str, *arguments: str, failing: str = '', status: int = 100, terminal: bool = True
 ) -> tuple[list[str], AbstractContextManager[None]]:
     """Run main() as root against fake package managers; return the commands they saw."""
     commands: list[str] = []
@@ -643,11 +641,11 @@ def package_manager_run(
     return commands, _patches(
         patch('tools.host.release_installer.sys.argv', ['install.py', *arguments, '--version', '1.2.3']),
         patch('tools.host.release_installer.os.geteuid', return_value=0),
+        patch('tools.host.release_installer.os.isatty', return_value=terminal),
         patch('tools.host.release_installer.subprocess.run', side_effect=run),
         patch.object(installer, 'detect_host', return_value=installer.Host(distribution, 'amd64', 'Host')),
         patch.object(installer, 'installed_versions', return_value={}),
         patch.object(installer, 'fetch_packages', return_value=[Path('/tmp/x/slopd')]),
-        patch.object(installer, 'stale_lists_notice', return_value=None),
     )
 
 
@@ -659,14 +657,33 @@ def test_apt_lists_are_refreshed_before_the_tmux_check_and_the_installation() ->
     assert names == ['apt update', 'dpkg-query -W', 'apt-cache policy', 'apt install']
 
 
-@pytest.mark.parametrize('distribution,manager', [('arch', 'pacman'), ('fedora', 'dnf')])
-def test_other_package_managers_only_run_the_installation(distribution: str, manager: str) -> None:
-    commands, host = package_manager_run(distribution, '--install', 'slopd')
+def test_dnf_only_runs_the_installation() -> None:
+    commands, host = package_manager_run('fedora', '--install', 'slopd')
     with host:
         installer.main()
-    # Above all, no pacman -Sy and no unasked system upgrade.
-    assert [command.split()[0] for command in commands] == [manager]
-    assert '-S' not in commands[0]
+    assert [command.split()[0] for command in commands] == ['dnf']
+
+
+def test_arch_is_upgraded_with_pacmans_own_prompt_before_the_installation() -> None:
+    commands, host = package_manager_run('arch', '--install', 'slopd')
+    with host:
+        installer.main()
+    # Even in CLI mode the upgrade never gets --noconfirm.
+    assert commands == ['pacman -Syu', 'pacman -U /tmp/x/slopd --noconfirm']
+
+
+def test_a_declined_arch_upgrade_installs_nothing() -> None:
+    commands, host = package_manager_run('arch', '--install', 'slopd', failing='pacman -Syu', status=1)
+    with host, pytest.raises(ValueError, match='SlopWorld was not installed'):
+        installer.main()
+    assert commands == ['pacman -Syu']
+
+
+def test_arch_is_not_upgraded_without_a_terminal() -> None:
+    commands, host = package_manager_run('arch', '--install', 'slopd', terminal=False)
+    with host:
+        installer.main()
+    assert commands == ['pacman -U /tmp/x/slopd --noconfirm']
 
 
 def test_a_removal_does_not_refresh_lists() -> None:
@@ -706,27 +723,13 @@ def test_failures_after_a_failed_refresh_name_the_refresh() -> None:
         installer.main()
 
 
-def test_a_failed_pacman_transaction_says_to_upgrade_and_rerun() -> None:
-    _, host = package_manager_run('arch', '--install', 'slopd', failing='pacman -U', status=1)
-    with host, pytest.raises(ValueError, match=r'sudo pacman -Syu\n') as error:
+def test_a_failed_pacman_transaction_names_the_upgrade_only_when_it_was_skipped() -> None:
+    _, host = package_manager_run('arch', '--install', 'slopd', failing='pacman -U', status=1, terminal=False)
+    with host, pytest.raises(ValueError, match='sudo pacman -Syu'):
         installer.main()
-    assert 'run this installer again' in str(error.value)
-
-
-@pytest.mark.parametrize('days,expected', [(None, 'missing'), (10, '10 days old'), (1, None)])
-def test_old_or_missing_pacman_lists_are_announced(tmp_path: Path, days: int | None, expected: str | None) -> None:
-    if days is not None:
-        # A repository that is no longer enabled leaves an old list behind.
-        for name, age in (('core.db', days), ('community.db', 900)):
-            (tmp_path / name).touch()
-            changed = time.time() - age * 86400 - 60
-            os.utime(tmp_path / name, (changed, changed))
-    notice = installer.stale_lists_notice(installer.Host('arch', 'amd64', 'Host'), tmp_path)
-    if expected is None:
-        assert notice is None
-    else:
-        assert notice is not None and expected in notice and 'sudo pacman -Syu' in notice
-    assert installer.stale_lists_notice(installer.Host('fedora', 'amd64', 'Host'), tmp_path) is None
+    _, host = package_manager_run('arch', '--install', 'slopd', failing='pacman -U', status=1)
+    with host, pytest.raises(subprocess.CalledProcessError):
+        installer.main()
 
 
 class UserManager:

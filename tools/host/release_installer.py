@@ -41,9 +41,6 @@ DOCS = 'https://slopworld.space/docs'
 TMUX_MINIMUM = (3, 7)
 # The unit starts at once; the API answers after the daemon has opened its stores.
 READY_TIMEOUT = 30.0
-# Arch mirrors drop a package as soon as a newer one replaces it, so older lists name missing files.
-STALE_LISTS_DAYS = 7
-PACMAN_LISTS = Path('/var/lib/pacman/sync')
 # Where every package puts slopd.service. A source install has its own copy under ~/.config.
 PACKAGED_UNITS = ('/usr/lib/systemd/user/', '/lib/systemd/user/')
 
@@ -172,7 +169,7 @@ def refresh_package_lists(host: Host, noninteractive: bool = False) -> bool:
     """Refresh apt's lists before anything reads them; return False when apt could not.
 
     dnf refreshes expired metadata by itself. pacman must not refresh alone: installing
-    from new lists on an old system is a partial upgrade, which Arch does not support.
+    from new lists on an old system is a partial upgrade; see upgrade_arch_system.
     """
     if host.distribution != 'debian':
         return True
@@ -188,38 +185,36 @@ def refresh_package_lists(host: Host, noninteractive: bool = False) -> bool:
     return True
 
 
-def pacman_lists_age(directory: Path = PACMAN_LISTS) -> int | None:
-    """Days since the newest repository change these lists know; None when there are no lists."""
-    # pacman gives each list the server's modification time, not the download time.
-    changed = [path.stat().st_mtime for path in directory.glob('*.db')]
-    return max(0, int((time.time() - max(changed)) / 86400)) if changed else None
+def upgrade_arch_system(host: Host) -> bool:
+    """Run pacman's own system upgrade before installing on Arch; return False when it was skipped.
 
-
-def stale_lists_notice(host: Host, directory: Path = PACMAN_LISTS) -> str | None:
-    """Warn before a pacman transaction that old lists will probably break."""
+    Mirrors drop replaced packages, so old lists name missing files. pacman always asks here,
+    also in CLI mode: nobody agreed to a system upgrade by naming SlopWorld's packages.
+    """
     if host.distribution != 'arch':
-        return None
-    age = pacman_lists_age(directory)
-    if age is not None and age < STALE_LISTS_DAYS:
-        return None
-    state = 'missing' if age is None else f'{age} days old'
-    return (
-        f"pacman's package lists are {state}, so it may not find or download what SlopWorld needs.\n"
-        'If that happens, nothing is installed. Update the system, then run this installer again:\n'
-        '  sudo pacman -Syu'
-    )
+        return True
+    if not os.isatty(0):
+        print('No terminal to confirm a system upgrade; continuing with the package lists on this machine.', flush=True)
+        return False
+    try:
+        run_package_manager(['pacman', '-Syu'], noninteractive=False)
+    except subprocess.CalledProcessError as error:
+        # The lists may be new by now, so going on would be a partial upgrade.
+        raise ValueError(
+            f'pacman did not upgrade the system (exit status {error.returncode}), so SlopWorld was not installed.\n'
+            'Arch supports new packages only on an up-to-date system. Run the installer again to retry.'
+        ) from error
+    return True
 
 
 def install_failure(host: Host, error: subprocess.CalledProcessError, refreshed: bool) -> str | None:
     """Say what to do about a failed install that old package lists may explain, else None."""
-    if host.distribution == 'arch':
+    if host.distribution == 'arch' and not refreshed:
         return (
             f'pacman did not install the packages (exit status {error.returncode}).\n'
-            'If it could not find or download a package above (for example "404" or "could not satisfy\n'
-            'dependencies"), the package lists on this machine are out of date. Update the whole system,\n'
-            'then run this installer again:\n'
-            '  sudo pacman -Syu\n'
-            'Do not use pacman -Sy alone: Arch does not support partial upgrades.'
+            'The package lists on this machine may be out of date. Update the whole system, then run this\n'
+            'installer again:\n'
+            '  sudo pacman -Syu'
         )
     if host.distribution == 'debian' and not refreshed:
         return (
@@ -892,14 +887,14 @@ def main() -> None:
         if not refreshed:
             problem += '\napt could not refresh its package lists, so this may be wrong. Fix: sudo apt update'
         raise ValueError(problem)
-    if plan.install and (notice := stale_lists_notice(host)):
-        print(notice)
     # Verify and install before removing anything. Failed downloads/installations
     # must not trigger removals. Package transactions are not jointly atomic.
     if plan.install:
         version = version or release_version(args.version)
         with tempfile.TemporaryDirectory(prefix='slopworld-', dir='/tmp') as temporary:
             packages = fetch_packages(host, version, plan.install, Path(temporary))
+            # After the downloads: an upgrade may replace the Python that runs this script.
+            refreshed = upgrade_arch_system(host) and refreshed
             try:
                 install_packages(host, packages, explicit)
             except subprocess.CalledProcessError as error:
