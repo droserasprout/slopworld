@@ -15,6 +15,7 @@ import { useMinuteClock } from "../../ui/clock";
 import { Button, EmptyState, Status } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { type MenuItem, openMenuUnder } from "../../ui/kit/overlay";
+import { useLocalTime } from "../../ui/localTime";
 import { useValue } from "../../ui/reactive";
 import { DecisionCard, RefusalNote } from "../inbox/DecisionCard";
 import { openDecision } from "../inbox/links";
@@ -48,8 +49,6 @@ export function askedDecisions(detail: Pick<RunDetail, "calls"> | null): Set<str
   const links = (detail?.calls ?? []).flatMap((call) => call.links);
   return new Set(links.filter((link) => link.kind === "decision").map(({ id }) => id));
 }
-
-const when = (ms: bigint | undefined) => (ms ? new Date(Number(ms)).toLocaleString() : "");
 
 function RunView(props: ViewProps) {
   return (
@@ -138,6 +137,7 @@ function RunPage(props: { id: string }) {
 function RunHeader(props: { run: RunSummary; busy: boolean; actions: () => MenuItem[] }) {
   const app = useApp();
   const now = useMinuteClock();
+  const localTime = useLocalTime();
   const openFlow = () =>
     app.workspace.open("flow", { project: props.run.project, name: props.run.flow }, { reuseBy: ["project", "name"] });
   return (
@@ -159,9 +159,9 @@ function RunHeader(props: { run: RunSummary; busy: boolean; actions: () => MenuI
             <span class="flows-chip mode-dry_run">dry run</span>
           </Show>
           <span>#{props.run.id}</span>
-          <span title={when(props.run.startedMs)}>started {agoText(props.run.startedMs, now())}</span>
+          <span title={localTime(props.run.startedMs)}>started {agoText(props.run.startedMs, now())}</span>
           <Show when={props.run.finishedMs}>
-            {(ended) => <span title={when(ended())}>ended {agoText(ended(), now())}</span>}
+            {(ended) => <span title={localTime(ended())}>ended {agoText(ended(), now())}</span>}
           </Show>
           <Show when={props.run.parent}>{(parent) => <LinkChip link={parentLink(parent())} />}</Show>
         </span>

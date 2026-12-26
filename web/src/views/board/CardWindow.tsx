@@ -17,6 +17,7 @@ import { trapTab } from "../../ui/kit/focusTrap";
 import { Icon } from "../../ui/kit/Icon";
 import { openMenuUnder } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
+import { useLocalTime } from "../../ui/localTime";
 import { useValue } from "../../ui/reactive";
 import { FlowActivity, type SubjectRefs } from "../flows/FlowActivity";
 import { MarkdownText } from "../markdown/MarkdownText";
@@ -79,6 +80,7 @@ export function CardWindow(props: {
   visible: boolean;
 }): JSX.Element {
   const app = useApp();
+  const localTime = useLocalTime();
   const tasks = useValue(app.services.tasks.feed.value);
   const sessions = useValue(app.hub.sessions);
   const projects = useValue(app.services.projects.catalog.value);
@@ -321,7 +323,7 @@ export function CardWindow(props: {
           <Show when={archivedMs()}>
             <div class="card-archived" role="status">
               <Icon slot="archive" />
-              <span title={new Date(archivedMs()).toLocaleString()}>
+              <span title={localTime(archivedMs())}>
                 Archived {relativeTime(archivedMs())}. It takes no changes until restored.
               </span>
               <Show when={props.restorable}>
@@ -762,10 +764,11 @@ function LinkEditor(props: {
 /** A card time after its key, full date on hover. Zero is unknown: a card older than its
  *  times, with no recorded history, shows nothing. */
 function CardTime(props: { verb: string; ms: bigint }) {
+  const localTime = useLocalTime();
   const ms = () => Number(props.ms);
   return (
     <Show when={ms()}>
-      <span class="card-window-time" title={new Date(ms()).toLocaleString()}>
+      <span class="card-window-time" title={localTime(ms())}>
         {" · "}
         {props.verb} {relativeTime(ms())}
       </span>

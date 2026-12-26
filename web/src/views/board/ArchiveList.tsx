@@ -5,6 +5,7 @@
 import type { JSX } from "@solidjs/web";
 import { For, Show } from "solid-js";
 import { Icon } from "../../ui/kit/Icon";
+import { useLocalTime } from "../../ui/localTime";
 import { relativeTime } from "../tasks/feed";
 import { type ArchivedCard, assigneeLabel, labelHue } from "./boardModel";
 
@@ -49,6 +50,7 @@ function ArchiveRow(props: {
   open: (card: string) => void;
   restore: (card: string) => void;
 }): JSX.Element {
+  const localTime = useLocalTime();
   const card = () => props.item.card;
   const when = () => Number(card().archivedMs);
   return (
@@ -68,7 +70,7 @@ function ArchiveRow(props: {
             <span class="board-archive-meta">{assigneeLabel(card().assignee)}</span>
           </Show>
         </span>
-        <span class="board-archive-meta" title={new Date(when()).toLocaleString()}>
+        <span class="board-archive-meta" title={localTime(when())}>
           from {props.item.column} · {relativeTime(when())}
         </span>
       </button>

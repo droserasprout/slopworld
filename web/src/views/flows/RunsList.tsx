@@ -12,6 +12,7 @@ import type { RunSummary } from "../../protocol/gen/slopworld_pb";
 import { useMinuteClock } from "../../ui/clock";
 import { Button, EmptyState } from "../../ui/kit/Fields";
 import { openMenu } from "../../ui/kit/overlay";
+import { useLocalTime } from "../../ui/localTime";
 import { openRun } from "../inbox/links";
 import { openFlow } from "./flowActions";
 import { confirmClear, runMenu } from "./runActions";
@@ -93,13 +94,14 @@ export function RunsList(props: {
 function RunRow(props: { run: RunSummary; showFlow?: boolean; project?: string }) {
   const app = useApp();
   const now = useMinuteClock();
+  const localTime = useLocalTime();
   const subject = () => props.run.subject?.label || props.run.subject?.id || "";
   const details = () =>
     [
       `Run ${props.run.id} of ${props.run.flow}`,
       props.run.calls === 1 ? "1 call" : `${props.run.calls} calls`,
-      `started ${new Date(Number(props.run.startedMs)).toLocaleString()}`,
-      `updated ${new Date(Number(props.run.updatedMs)).toLocaleString()}`,
+      `started ${localTime(props.run.startedMs)}`,
+      `updated ${localTime(props.run.updatedMs)}`,
       props.run.key ? `key ${props.run.key}` : "",
     ]
       .filter(Boolean)
