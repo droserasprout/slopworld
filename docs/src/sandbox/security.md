@@ -70,6 +70,10 @@ The switch does not hand over the root token, but it does not guard it either: t
 run commands on the host, and those can read it. Change the token if you think an agent did.
 Agents, templates and settings it created stay after you turn the switch off.
 
+Any agent that may type into this agent's terminal can use its access. By default that is
+every agent of the project. For those you trust less, lower **Type in terminals** in their
+[permissions](../agents/agent-collaboration.md).
+
 Workers never get SlopWorld control, whatever their template or the default for all agents
 says.
 
