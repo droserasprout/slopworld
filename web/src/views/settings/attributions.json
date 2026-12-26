@@ -98,9 +98,9 @@
     },
     {
       "name": "async-trait",
-      "version": "0.1.92",
+      "version": "0.1.95",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/async-trait/0.1.92"
+      "url": "https://crates.io/crates/async-trait/0.1.95"
     },
     {
       "name": "atomic",
@@ -1292,9 +1292,9 @@
     },
     {
       "name": "proc-macro2",
-      "version": "1.0.109",
+      "version": "1.0.112",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/proc-macro2/1.0.109"
+      "url": "https://crates.io/crates/proc-macro2/1.0.112"
     },
     {
       "name": "prost",
@@ -2006,15 +2006,15 @@
     },
     {
       "name": "ureq",
-      "version": "3.6.0",
+      "version": "3.6.1",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/ureq/3.6.0"
+      "url": "https://crates.io/crates/ureq/3.6.1"
     },
     {
       "name": "ureq-proto",
-      "version": "0.7.2",
+      "version": "0.7.3",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/ureq-proto/0.7.2"
+      "url": "https://crates.io/crates/ureq-proto/0.7.3"
     },
     {
       "name": "url",
@@ -3280,9 +3280,9 @@
     },
     {
       "name": "proc-macro2",
-      "version": "1.0.109",
+      "version": "1.0.112",
       "license": "MIT OR Apache-2.0",
-      "url": "https://crates.io/crates/proc-macro2/1.0.109"
+      "url": "https://crates.io/crates/proc-macro2/1.0.112"
     },
     {
       "name": "quick-xml",
