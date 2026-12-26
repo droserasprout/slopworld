@@ -1647,26 +1647,27 @@ impl Flows {
     /// version declares no flow is [`Gone::Undeclared`]. A check that could not run (no free
     /// child) is an `Err`: the engine steps the run again later, never fails it on that.
     pub(crate) async fn run_grant(&self, run: RunGrant<'_>) -> Granted {
-        Ok(self.read_run_grant(run).await?.map(|(grant, _)| grant))
+        Ok(self.read_run_grant(run).await?.0)
     }
 
-    /// [`Self::run_grant`] with the files it was read from. It may wait on evaluation
-    /// children, so a caller that acts under the exclusive session boundary reads it first
-    /// and there only asks whether the files are [`Self::unchanged`].
+    /// [`Self::run_grant`] with the files that decided it, a refusal too; none for a project
+    /// or flow name that cannot have any. It may wait on evaluation children, so a caller that
+    /// acts under the exclusive session boundary reads it first and there only asks whether
+    /// the files are [`Self::unchanged`].
     pub(crate) async fn read_run_grant(
         &self,
         run: RunGrant<'_>,
-    ) -> anyhow::Result<std::result::Result<(Grant, ProjectFiles), Gone>> {
+    ) -> anyhow::Result<(std::result::Result<Grant, Gone>, Option<ProjectFiles>)> {
         let config = self.config().await;
         let Ok(project) = resolve(&config, run.project) else {
-            return Ok(Err(Gone::Flow));
+            return Ok((Err(Gone::Flow), None));
         };
         if !valid_flow_name(run.flow) {
-            return Ok(Err(Gone::Flow));
+            return Ok((Err(Gone::Flow), None));
         }
         let files = self.files().read(&project.id).await?;
         let Some(text) = files.text(run.flow) else {
-            return Ok(Err(Gone::Flow));
+            return Ok((Err(Gone::Flow), Some(files)));
         };
         // The cached check's declaration: a step reads no other state of the flow.
         let parts = self
@@ -1689,9 +1690,9 @@ impl Flows {
             if !parts.settled {
                 return Err(unavailable(run.flow));
             }
-            return Ok(Err(Gone::Undeclared));
+            return Ok((Err(Gone::Undeclared), Some(files)));
         }
-        Ok(Ok((access::run_grant(run.limits), files)))
+        Ok((Ok(access::run_grant(run.limits)), Some(files)))
     }
 
     /// The saved flow as the engine reads it; `Err` when its check could not run, since an

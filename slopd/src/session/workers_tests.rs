@@ -1625,6 +1625,8 @@ async fn root_spawned_workers_start_without_the_templates_land_grant_queued_or_n
     std::fs::remove_dir_all(root).unwrap();
 }
 
+const SPAWNER_FLOW: &str = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";
+
 /// A flow `spawner` in `repo`, with one worker running and a one-shot worker its run spawned
 /// within `limits` queued behind it.
 async fn queued_run_spawn(
@@ -1636,14 +1638,13 @@ async fn queued_run_spawn(
     use crate::application::workers::RunCaller;
 
     let app = crate::application::Application::from_runtime(manager);
-    let text = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";
     Flows::new(&app)
         .save(
             &crate::flows::access::Caller::Host,
             SaveRequest {
                 project: "repo".into(),
                 name: "spawner".into(),
-                text: text.into(),
+                text: SPAWNER_FLOW.into(),
                 test_text: None,
                 base_hash: None,
                 base_tests_hash: None,
@@ -1791,6 +1792,129 @@ async fn a_queued_run_spawns_check_leaves_the_session_boundary_free() {
         task_status(&manager, &queued.task.id).await,
         crate::tasks::Status::Failed
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_flow_repaired_during_a_queued_spawns_check_does_not_fail_it() {
+    use crate::application::flows::{Flows, SaveRequest};
+
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        Box::pin(queued_run_spawn(&manager, &workers, Default::default())).await;
+    let app = crate::application::Application::from_runtime(&manager);
+    let flows = Flows::new(&app);
+    let host = crate::flows::access::Caller::Host;
+    let save = |text: &str, replaced: &str| SaveRequest {
+        project: "repo".into(),
+        name: "spawner".into(),
+        text: text.into(),
+        test_text: None,
+        base_hash: Some(crate::digest::sha256_hex(replaced)),
+        base_tests_hash: None,
+    };
+    let library = "def helper():\n    return 1\n";
+    flows
+        .save(&host, save(library, SPAWNER_FLOW))
+        .await
+        .unwrap();
+    manager.stop(&running.session).await.unwrap();
+
+    app.services.flows.forget_checks();
+    let mut dispatch = None;
+    let release = paused_at(&app.services.flows.check_pause, async {
+        let workers = workers.clone();
+        dispatch = Some(tokio::spawn(async move { workers.dispatch_queued().await }));
+    })
+    .await;
+    flows
+        .save(&host, save(SPAWNER_FLOW, library))
+        .await
+        .unwrap();
+    release.notify_one();
+    joined(dispatch.unwrap()).await;
+
+    // The refusal was the old version's, so the spawn waits for the next tick.
+    assert_eq!(manager.application.worker_queue.len(), 1);
+    workers.dispatch_queued().await;
+    assert!(manager.tmux.exists(&queued.session).await);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_spawn_takes_the_policy_in_force_after_its_checkout_was_created() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    add_agent_caller(&manager).await;
+    let workers = Workers::new(&crate::application::Application::from_runtime(&manager));
+    let mut operation = None;
+    let release = paused_at(&manager.worktree_allocation_pause, async {
+        operation = Some(tokio::spawn(async move {
+            workers
+                .create_worker(WorkerRequest {
+                    checkout: new_worker_checkout(),
+                    ..agent_request()
+                })
+                .await
+        }));
+    })
+    .await;
+    {
+        let mut config = manager.config_authority.write().await;
+        let caller = config
+            .sessions
+            .iter_mut()
+            .find(|session| session.name == "caller")
+            .unwrap();
+        caller.permissions.flows = crate::config::ProjectScope::Deny;
+        caller.state_id = "recreated-identity".into();
+    }
+    release.notify_one();
+    let spawned = joined(operation.unwrap()).await.unwrap();
+
+    let session = manager.session_cfg(&spawned.session).await.unwrap();
+    assert_eq!(session.permissions.flows, crate::config::ProjectScope::Deny);
+    assert_eq!(session.parent_id, "recreated-identity");
+    assert_eq!(
+        session.worktree,
+        manager.worktree_records().worktrees[0].id,
+        "the worker keeps the checkout created for it"
+    );
+    manager.stop(&spawned.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_spawn_refused_by_a_project_rename_removes_its_new_checkout() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root) = worker_runtime_fixture().await;
+    let checkout = new_checkout_path(&*manager.config().await);
+    let (operation, release) = spawn_paused_in_git(&manager, "builder").await;
+    manager
+        .config_authority
+        .write()
+        .await
+        .projects
+        .iter_mut()
+        .find(|project| project.name == "repo")
+        .unwrap()
+        .name = "renamed".into();
+    release.notify_one();
+    let error = joined(operation).await.err().unwrap();
+    assert!(
+        format!("{error:#}").contains("no such worker project"),
+        "{error:#}"
+    );
+    assert!(manager.worktree_records().worktrees.is_empty());
+    assert!(!checkout.exists());
     std::fs::remove_dir_all(root).unwrap();
 }
 

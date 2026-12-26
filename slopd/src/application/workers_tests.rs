@@ -239,7 +239,6 @@ async fn cancelled_worker_request_cleans_up_its_unattached_new_worktree() {
         .unwrap();
     drop(NewWorktree {
         worktrees: Worktrees::new(&crate::application::Application::from_runtime(&manager)),
-        project: "repo".into(),
         id: Some("1111111111111111".into()),
         actor: crate::flows::events::Actor::Host,
     });

@@ -88,33 +88,47 @@ pub(crate) struct RunCaller {
     pub permissions: AgentPermissions,
 }
 
-/// A run as it may spawn now, and the flow files that say so.
+/// A run as it may spawn now, or why it no longer may, and the flow files that say so.
 struct CurrentRun {
-    run: RunCaller,
-    files: crate::flows::library::ProjectFiles,
+    run: Result<RunCaller>,
+    /// The ID of the run's project.
+    project: String,
+    /// None when no file decided it.
+    files: Option<crate::flows::library::ProjectFiles>,
 }
 
 /// What dispatch may do with a queued entry under the exclusive boundary.
 enum Dispatch {
     /// Let it leave the queue if its task ended or its worker runs; never start it.
     Settle,
-    /// Start it too. A flow run's spawn comes with its run's grant, read before the boundary,
-    /// or why the run may no longer spawn.
-    Start(Option<Result<Box<CurrentRun>>>),
+    /// Start it too. A flow run's spawn comes with its run's grant, read before the boundary.
+    Start(Option<Box<CurrentRun>>),
 }
 
 impl RunCaller {
     /// The run as it may spawn now, from one read of the run's grant, as the run's next
     /// step reads it: within its pinned limits. A run without pinned limits, or a flow that is
-    /// gone, refuses (the inner error). The outer one is no verdict: the flow's check found no
-    /// free child, or the read failed. The read may wait on evaluation children, so it never
+    /// gone, refuses ([`CurrentRun::run`]). An error here is no verdict: the flow's check found
+    /// no free child, or the read failed. The read may wait on evaluation children, so it never
     /// runs under the exclusive boundary.
-    async fn current(&self, app: &super::Application) -> Result<Result<Box<CurrentRun>>> {
+    async fn current(&self, app: &super::Application) -> Result<Box<CurrentRun>> {
         use crate::flows::engine::host::Gone;
-        let Some(limits) = &self.limits else {
-            return Ok(Err(anyhow!("{}", Gone::Unpinned.message())));
+        let current = |grant: Result<_, Gone>, files| {
+            Box::new(CurrentRun {
+                run: grant
+                    .map(|grant: crate::flows::engine::host::Grant| Self {
+                        permissions: grant.permissions,
+                        ..self.clone()
+                    })
+                    .map_err(|gone| anyhow!("{}", gone.message())),
+                project: self.project_id.clone(),
+                files,
+            })
         };
-        let read = super::flows::Flows::new(app)
+        let Some(limits) = &self.limits else {
+            return Ok(current(Err(Gone::Unpinned), None));
+        };
+        let (grant, files) = super::flows::Flows::new(app)
             .read_run_grant(crate::flows::engine::host::RunGrant {
                 project: &self.project_id,
                 flow: &self.flow,
@@ -122,16 +136,7 @@ impl RunCaller {
             })
             .await
             .context("reading the flow's grant")?;
-        Ok(match read {
-            Ok((grant, files)) => Ok(Box::new(CurrentRun {
-                run: Self {
-                    permissions: grant.permissions,
-                    ..self.clone()
-                },
-                files,
-            })),
-            Err(gone) => Err(anyhow!("{}", gone.message())),
-        })
+        Ok(current(grant, files))
     }
 
     /// The name a worker of this run gets, numbered when taken: the one the flow gives, else the
@@ -403,7 +408,6 @@ pub(crate) fn worker_session_from_template(
 /// still references it. Existing checkouts never enter this guard.
 pub(super) struct NewWorktree {
     worktrees: Worktrees,
-    project: String,
     id: Option<String>,
     /// The spawner the checkout was created for; a rollback removes it in its name.
     actor: crate::flows::events::Actor,
@@ -419,13 +423,12 @@ impl NewWorktree {
         manager
             .clone()
             .owned_staged_operation(Box::pin(async move {
-                let (project, actor) = (request.project.clone(), request.actor.clone());
+                let actor = request.actor.clone();
                 let created = Box::pin(worktrees.create_worktree(request)).await?;
                 Ok((
                     created.id.clone(),
                     Self {
                         worktrees,
-                        project,
                         id: Some(created.id),
                         actor,
                     },
@@ -436,11 +439,7 @@ impl NewWorktree {
 
     pub(super) async fn rollback(&mut self) {
         let Some(id) = self.id.take() else { return };
-        if let Err(error) = self
-            .worktrees
-            .remove_worktree(self.project.clone(), id, self.actor.clone())
-            .await
-        {
+        if let Err(error) = self.worktrees.remove_new(id, self.actor.clone()).await {
             tracing::warn!("new worker worktree retained after failed startup: {error:#}");
         }
     }
@@ -454,9 +453,9 @@ impl Drop for NewWorktree {
     fn drop(&mut self) {
         let Some(id) = self.id.take() else { return };
         let worktrees = self.worktrees.clone();
-        let (project, actor) = (self.project.clone(), self.actor.clone());
+        let actor = self.actor.clone();
         tokio::spawn(async move {
-            if let Err(error) = worktrees.remove_worktree(project, id, actor).await {
+            if let Err(error) = worktrees.remove_new(id, actor).await {
                 tracing::warn!("new worker worktree retained after cancellation: {error:#}");
             }
         });
@@ -675,7 +674,9 @@ impl Workers {
         }
     }
 
-    /// The boundary was released: recheck policy, project and checkout against current state.
+    /// The boundary was released: prepare the worker again from the current policy, template
+    /// and caller, and recheck its project and checkout. Only the checkout and the reserved
+    /// name are the plan's.
     async fn revalidate(&self, plan: &mut SpawnPlan) -> Result<()> {
         let config = self.configuration().config().await;
         let context = self.caller(&plan.request).await;
@@ -692,6 +693,10 @@ impl Workers {
             .sessions
             .resolve_worktree(project, &plan.session.worktree)
             .await?;
+        plan.session = SessionCfg {
+            worktree: std::mem::take(&mut plan.session.worktree),
+            ..current.session
+        };
         plan.context.config = config;
         Ok(())
     }
@@ -1117,7 +1122,7 @@ impl Workers {
         }
         // The grant was read before the boundary: after a change to the flows, it is read again
         // on the next tick.
-        if let Some(Ok(current)) = &run
+        if let Some(current) = &run
             && !self.grant_stands(current).await
         {
             return false;
@@ -1155,10 +1160,13 @@ impl Workers {
         true
     }
 
-    /// Whether the flow files a run's grant was read from are still the saved ones.
+    /// Whether the flow files that decided a run's grant are still the saved ones.
     async fn grant_stands(&self, current: &CurrentRun) -> bool {
+        let Some(files) = &current.files else {
+            return true;
+        };
         super::flows::Flows::new(&self.app)
-            .unchanged(&current.run.project_id, &current.files)
+            .unchanged(&current.project, files)
             .await
             .unwrap_or_else(|error| {
                 tracing::warn!("rereading the flow files of a queued spawn: {error:#}");
@@ -1193,7 +1201,7 @@ impl Workers {
         config: &Config,
         entry: &QueuedStart,
         session: &SessionCfg,
-        run: Option<Result<Box<CurrentRun>>>,
+        run: Option<Box<CurrentRun>>,
     ) -> Result<SessionCfg> {
         self.queued_access(config, entry, session, run).await?;
         self.app
@@ -1208,12 +1216,12 @@ impl Workers {
         config: &Config,
         entry: &QueuedStart,
         session: &SessionCfg,
-        run: Option<Result<Box<CurrentRun>>>,
+        run: Option<Box<CurrentRun>>,
     ) -> Result<()> {
         let sessions = &self.app.sessions;
         // A run parent is no session: its grant was read again for this dispatch.
         if let Some(current) = run {
-            let run = current?.run;
+            let run = current.run?;
             let mut request = entry.request.clone();
             let context = run.caller();
             request.run = Some(run);

@@ -866,6 +866,25 @@ impl Worktrees {
         .await
     }
 
+    /// Removes a checkout its creator gives up. The project comes from the record, since it may
+    /// have been renamed after the checkout was created.
+    pub(crate) async fn remove_new(&self, id: String, actor: Actor) -> Result<()> {
+        let project_id = self
+            .worktree_records()
+            .worktrees
+            .into_iter()
+            .find(|worktree| worktree.id == id)
+            .ok_or_else(|| anyhow!("no worktree {id}"))?
+            .project_id;
+        let config = self.config().await;
+        let project = config
+            .projects
+            .iter()
+            .find(|project| project.id == project_id)
+            .context("the worktree's project no longer exists")?;
+        self.remove_worktree(project.name.clone(), id, actor).await
+    }
+
     /// `selector` is an ID or a name unique in the project; `options` widen what is deleted.
     /// Mirrors creation: claim the record under the exclusive boundary, run Git checks
     /// and the recursive delete with no session boundary, then retire the record briefly
