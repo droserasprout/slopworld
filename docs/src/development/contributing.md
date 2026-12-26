@@ -3,14 +3,16 @@
 ## Repository layout
 
 `slopd/` holds the daemon and host CLIs, `web/` the client and desktop shell,
-`docker/` the sidecar, `tools/` Python tooling, `just/` component recipes, `docs/`
-this book and `notes/` implementation notes.
+`docker/` the sidecar, `tools/` Python tooling, `just/` component recipes and `docs/`
+this book.
 
 ## Development workflow
 
-Use just recipes ([Build from source](build.md)) and the
-[house rules](https://github.com/droserasprout/slopworld/blob/main/notes/core-house-rules.md).
-No pull requests.
+Open a pull request against `main`. Build and test with just recipes
+([Build from source](build.md)), and run the [checks](build.md#checks) for the parts
+you changed first.
+
+Code and documentation describe current behavior; development history stays in Git.
 
 ## Documentation
 
@@ -26,8 +28,8 @@ Install the mdBook version CI uses:
 
 List new pages in `SUMMARY.md` and keep incoming anchors. Link files outside the
 book by repository URL. The Introduction includes `README.md`. Regenerate API
-inventories instead of editing them. Procedures go in the book, implementation
-constraints in `notes/`; explain behavior rather than listing menus.
+inventories instead of editing them. Explain behavior rather than listing menus, and
+keep implementation details beside the code.
 
 Every docs push is built and checked. `human-docs` and `road-to-release` publish
 previews; pushes and manual runs on `main`, and releases, publish production.

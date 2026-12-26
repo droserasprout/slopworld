@@ -1,7 +1,7 @@
 # House rules
 
 - The [contributing guide](../docs/src/development/contributing.md) owns the contribution
-  workflow. Do not use pull requests.
+  workflow.
 - Keep `AGENTS.md` short and link from it to focused notes.
 - The [note policy](README.md) says what belongs in a note. A note never replaces a comment
   beside the code it explains.

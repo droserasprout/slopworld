@@ -95,6 +95,5 @@ Daemon coverage clears workspace artifacts and profile data, not compiled depend
 
 ## Related guides
 
-- [Developer build notes](https://github.com/droserasprout/slopworld/blob/main/notes/build-commands.md)
 - [Packaging and releases](releases.md): [Arch](releases.md#arch-packages),
   [Debian/Ubuntu](releases.md#debian-packages) and [Fedora](releases.md#fedora-packages) packages.

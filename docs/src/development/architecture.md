@@ -10,8 +10,10 @@
 
 In the daemon, `api/` owns transport, `application/state.rs` composes API state,
 and `session/runtime.rs` coordinates live sessions and their operation guards.
-Start from the [daemon source map](https://github.com/droserasprout/slopworld/blob/main/notes/daemon-files.md)
-or the [client map](https://github.com/droserasprout/slopworld/blob/main/web/README.md).
+Most daemon modules open with a comment that says what they own: start from
+[`main.rs`](https://github.com/droserasprout/slopworld/blob/main/slopd/src/main.rs).
+For the client, start from the
+[client map](https://github.com/droserasprout/slopworld/blob/main/web/README.md).
 
 The client sends Protobuf requests over HTTP and receives live events and terminal
 frames over WebSocket; see the [API reference](../reference/api.md) and

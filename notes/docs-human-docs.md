@@ -19,6 +19,8 @@ owns the overview and is included by `docs/src/introduction.md`, where
   syntax.
 - Edit for the reader, never to a size target. Cutting by percentage leaves pages short and
   unreadable.
+- Do not mention or link to these notes in the book. If a reader needs something from a
+  note, say it on the page or link to the source.
 - Keep short related topics together. Include the root changelog rather than copying it.
 
 `SUMMARY.md` owns navigation, and directories match its sections.
