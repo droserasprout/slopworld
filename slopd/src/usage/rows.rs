@@ -106,11 +106,13 @@ pub(super) fn rank_accounts(entries: &mut [CatalogEntry]) {
         if suffix.is_empty() {
             continue;
         }
+        // Two providers' accounts can share a suffix, a profile's name.
+        let source = account_source(&entry.key).unwrap_or_else(|| suffix.to_owned());
         let account = accounts
             .iter()
-            .position(|known| known == suffix)
+            .position(|known| *known == source)
             .unwrap_or_else(|| {
-                accounts.push(suffix.to_owned());
+                accounts.push(source);
                 accounts.len() - 1
             });
         // A window the first account lacks keeps its place within its own account.

@@ -250,11 +250,20 @@ fn each_further_accounts_rows_stay_together() {
         snapshot
     };
     let (default, work, home) = (account(""), account("~work"), account("~home"));
+    // Another provider's account of the same name is another account.
+    let mut codex = parse_openai(
+        &serde_json::from_str(r#"{"rate_limit":{"primary_window":{"used_percent":20}}}"#).unwrap(),
+    );
+    for window in &mut codex.windows {
+        window.key.push_str("~work");
+    }
+    codex.catalog = resolved_catalog(&codex.windows);
     let merged = merge(
         [
             ("anthropic", &default),
             ("anthropic~work", &work),
             ("anthropic~home", &home),
+            ("openai~work", &codex),
         ],
         &enabled_daemon(),
     );
@@ -262,19 +271,27 @@ fn each_further_accounts_rows_stay_together() {
         .rows
         .iter()
         .filter(|row| row.window.is_some())
-        .map(|row| crate::usage::accounts::suffix(&row.key))
+        .map(|row| row.source.as_str())
         .collect();
     accounts.dedup();
-    assert_eq!(accounts, ["", "~work", "~home"]);
-    let order = |suffix: &str| {
+    assert_eq!(
+        accounts,
+        [
+            "anthropic",
+            "anthropic~work",
+            "anthropic~home",
+            "openai~work"
+        ]
+    );
+    let order = |source: &str| {
         merged
             .rows
             .iter()
             .filter(|row| row.window.is_some())
-            .filter(|row| crate::usage::accounts::suffix(&row.key) == suffix)
+            .filter(|row| row.source == source)
             .map(|row| crate::usage::accounts::base(&row.key).to_owned())
             .collect::<Vec<_>>()
     };
-    assert_eq!(order("~work"), order(""));
-    assert_eq!(order("~home"), order(""));
+    assert_eq!(order("anthropic~work"), order("anthropic"));
+    assert_eq!(order("anthropic~home"), order("anthropic"));
 }
