@@ -204,6 +204,35 @@ impl AgentPermissions {
         }
     }
 
+    /// What the holder may do in a project that is not its own, in that project's terms: the
+    /// ceiling for a worker it spawns there, whose own project that is.
+    pub(crate) fn elsewhere(&self) -> Self {
+        let agents = |scope: PermissionScope| match scope {
+            PermissionScope::ProjectAgents => PermissionScope::OwnWorkers,
+            scope => scope,
+        };
+        let owned = |scope: ProjectScope| match scope {
+            ProjectScope::Project => ProjectScope::Deny,
+            scope => scope,
+        };
+        Self {
+            followup: agents(self.followup),
+            cancel: agents(self.cancel),
+            terminal: agents(self.terminal),
+            lifecycle: agents(self.lifecycle),
+            delete: agents(self.delete),
+            board_access: match self.boards {
+                BoardScope::Project => BoardAccess::Off,
+                BoardScope::All => self.board_access,
+            },
+            boards: self.boards,
+            spawn: owned(self.spawn),
+            worktrees: owned(self.worktrees),
+            land: owned(self.land),
+            flows: owned(self.flows),
+        }
+    }
+
     /// What a worker with these permissions may do below a parent with `ceiling`.
     pub(crate) fn intersect(self, ceiling: &Self) -> Self {
         Self {

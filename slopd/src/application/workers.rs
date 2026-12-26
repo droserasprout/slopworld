@@ -321,12 +321,17 @@ pub(crate) fn prepare(
     if let Caller::Agent {
         identity,
         permissions,
-        ..
+        project: own,
     } = context
     {
         session.parent_id.clone_from(identity);
-        // No more than the parent may do itself now.
-        session.permissions = std::mem::take(&mut session.permissions).intersect(permissions);
+        // No more than the parent may do itself now, in the worker's project.
+        let ceiling = if own.trim() == project {
+            permissions.clone()
+        } else {
+            permissions.elsewhere()
+        };
+        session.permissions = std::mem::take(&mut session.permissions).intersect(&ceiling);
     } else {
         session.parent_id = crate::tasks::HOST.into();
     }

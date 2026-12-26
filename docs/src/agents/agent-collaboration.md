@@ -74,6 +74,10 @@ to land. So it can start workers of its own only if its template allows that too
 **Spawn workers** to **Deny** in a template whose workers should not. Editing the worker
 later does not change the parent.
 
+In another project a worker gets only what its parent may do there: a parent's **Project**
+permissions end at its own project, so of these the worker keeps only control of its own
+workers.
+
 ## Task mailboxes
 
 To hand a task to an agent that already runs:

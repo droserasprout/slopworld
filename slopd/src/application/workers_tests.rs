@@ -401,7 +401,7 @@ fn shell_templates_cannot_spawn_workers() {
 
 #[test]
 fn a_worker_spawns_as_far_as_its_template_and_parent_allow() {
-    use crate::config::ProjectCfg;
+    use crate::config::{BoardAccess, BoardScope, PermissionScope, ProjectCfg};
     use ProjectScope::{All, Deny, Project};
     let cfg = Config {
         projects: vec![
@@ -465,6 +465,24 @@ fn a_worker_spawns_as_far_as_its_template_and_parent_allow() {
     );
     let elsewhere = spawn(Some(All), Project, "other").unwrap();
     assert_eq!(elsewhere.project, "other");
+    // The parent's other permissions stop at its own project, so its worker elsewhere gets
+    // none of them there.
+    assert_eq!(
+        elsewhere.permissions,
+        AgentPermissions {
+            followup: PermissionScope::OwnWorkers,
+            cancel: PermissionScope::OwnWorkers,
+            terminal: PermissionScope::OwnWorkers,
+            lifecycle: PermissionScope::OwnWorkers,
+            delete: PermissionScope::OwnWorkers,
+            board_access: BoardAccess::Off,
+            boards: BoardScope::Project,
+            spawn: Project,
+            worktrees: Deny,
+            land: Deny,
+            flows: Deny,
+        }
+    );
     for (own, project) in [(Deny, "repo"), (Project, "other"), (Deny, "other")] {
         spawn(Some(own), Project, project).unwrap_err();
     }
