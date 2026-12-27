@@ -141,7 +141,7 @@ impl SessionRuntime {
                 .collect()
         };
         #[cfg(test)]
-        self.title_pushes.delta_paused().await;
+        crate::test_support::pause_at(&self.title_pushes.delta_pause).await;
         if !titles.is_empty() {
             self.emit(Event::SessionTitles { titles });
         }

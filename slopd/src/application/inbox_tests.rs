@@ -575,9 +575,7 @@ async fn eventually(mut done: impl FnMut() -> bool) {
 #[tokio::test]
 async fn an_answer_racing_a_delayed_ask_publication_leaves_no_stale_notice() {
     let app = app();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *app.services.inbox.ask_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&app.services.inbox.ask_pause);
     let asking = tokio::spawn({
         let app = app.clone();
         async move { Inbox::new(&app).ask(question("Deploy?"), Viewer::Any).await }
@@ -614,9 +612,7 @@ async fn an_answer_racing_a_delayed_ask_publication_leaves_no_stale_notice() {
 #[tokio::test]
 async fn a_dropped_ask_request_still_publishes_its_effects() {
     let app = app();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *app.services.inbox.ask_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&app.services.inbox.ask_pause);
     let revision = app.services.inbox.signal.revision();
     let asking = tokio::spawn({
         let app = app.clone();
@@ -1017,9 +1013,7 @@ async fn a_card_write_failing_during_a_replay_is_retried_on_the_next_tick() {
     };
 
     // The startup replay reads its page (nothing answered yet) and waits.
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *app.services.inbox.replay_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&app.services.inbox.replay_pause);
     let tick = tokio::spawn({
         let app = app.clone();
         async move { Inbox::new(&app).maintain(unix_ms()).await }

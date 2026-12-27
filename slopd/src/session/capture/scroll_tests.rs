@@ -149,9 +149,7 @@ async fn replacement_emulator_cannot_reuse_a_cache_with_matching_frame_and_size(
 async fn live_update_during_scroll_capture_still_completes_the_request() {
     let manager = fixture(b"one\r\ntwo\r\nthree\r\nfour\r\nfive").await;
     let before = manager.screen("agent").await.unwrap();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *manager.scroll_capture_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&manager.scroll_capture_pause);
     let capture = manager.scroll_capture("agent", 1, 42);
     tokio::pin!(capture);
     tokio::select! {
@@ -191,9 +189,7 @@ async fn live_update_during_scroll_capture_still_completes_the_request() {
 async fn incompatible_terminal_change_during_capture_cannot_repopulate_cache() {
     for change in ["run", "emulator", "size", "removed"] {
         let manager = fixture(b"one\r\ntwo\r\nthree\r\nfour").await;
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        *manager.scroll_capture_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+        let (reached, release) = crate::test_support::pause(&manager.scroll_capture_pause);
         let capture = manager.scroll_capture("agent", 1, 42);
         tokio::pin!(capture);
         tokio::select! {
@@ -229,9 +225,7 @@ async fn live_fallback_during_capture_preserves_current_metadata() {
         (b"one\r\ntwo\r\nthree\r\nfour", b"\x1b[?1049hnew"),
     ] {
         let manager = fixture(initial).await;
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        *manager.scroll_capture_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+        let (reached, release) = crate::test_support::pause(&manager.scroll_capture_pause);
         let capture = manager.scroll_capture("agent", 1, 42);
         tokio::pin!(capture);
         tokio::select! {

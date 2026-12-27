@@ -414,13 +414,7 @@ impl SessionRuntime {
         }
 
         #[cfg(test)]
-        {
-            let pause = self.reader_attach_pause.lock().unwrap().take();
-            if let Some((reached, release)) = pause {
-                reached.notify_one();
-                release.notified().await;
-            }
-        }
+        crate::test_support::pause_at(&self.reader_attach_pause).await;
 
         // The transport seeds this mirror from a snapshot fenced against its output.
         let emu = Arc::new(Mutex::new(SessionEmu::new(cols, rows)));

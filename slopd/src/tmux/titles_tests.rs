@@ -1,5 +1,4 @@
 use super::*;
-use std::time::Duration;
 
 #[tokio::test]
 async fn title_order_survives_hook_reinstallation_and_other_sessions() {
@@ -40,7 +39,6 @@ async fn title_order_survives_hook_reinstallation_and_other_sessions() {
         ),
     ] {
         let name = format!("slopworld-title-{name}");
-        let target = format!("{name}:.0");
         let tmux = Tmux::new(&socket.path);
         tmux.spawn(
             &name,
@@ -57,25 +55,7 @@ async fn title_order_survives_hook_reinstallation_and_other_sessions() {
         .await
         .unwrap();
         // The marker confirms even empty or repeated titles were consumed.
-        tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                let titles = tokio::process::Command::new("tmux")
-                    .args(["-S", &socket.path, "capture-pane", "-p", "-t", &target])
-                    .output()
-                    .await
-                    .unwrap();
-                assert!(titles.status.success());
-                if String::from_utf8(titles.stdout)
-                    .unwrap()
-                    .contains("titles-ready")
-                {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap();
+        crate::test_support::pane_shows(&tmux, &name, "titles-ready").await;
 
         tmux.ensure_server().await.unwrap();
         // tmux 3.7 cannot hold these titles; the attached reader's mirror marks them.

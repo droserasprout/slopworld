@@ -913,18 +913,7 @@ async fn a_saved_shell_closed_by_the_user_is_forgotten_and_a_signalled_one_kept(
 async fn reattaching_a_live_pane_shares_the_session_boundary() {
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    manager
-        .tmux
-        .spawn(
-            "target",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            true,
-        )
-        .await
-        .unwrap();
+    manager.tmux.spawn_idle("target", true).await.unwrap();
     let token = Arc::new(());
     let mut row = Live::new(SessionCfg::named("target"));
     row.role = SessionRole::HostShell;

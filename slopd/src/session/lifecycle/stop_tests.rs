@@ -367,18 +367,7 @@ async fn restart_rejects_runtime_only_viewers_and_workers_without_stopping_them(
         };
         row.state = State::Working;
         manager.live.write().await.insert(name.clone(), row);
-        manager
-            .tmux
-            .spawn(
-                &name,
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "60".into()],
-                !worker,
-            )
-            .await
-            .unwrap();
+        manager.tmux.spawn_idle(&name, !worker).await.unwrap();
         assert!(
             manager
                 .restart(&name)

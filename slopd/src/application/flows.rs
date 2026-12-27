@@ -167,10 +167,10 @@ pub(crate) struct FlowsRuntime {
     /// Test hook: the next change ([`Flows::exclusive`]) waits here before the session
     /// boundary.
     #[cfg(test)]
-    pub(crate) change_pause: super::inbox::Pause,
+    pub(crate) change_pause: crate::test_support::Pause,
     /// Test hook: the next check waits here as if its children were still running.
     #[cfg(test)]
-    pub(crate) check_pause: super::inbox::Pause,
+    pub(crate) check_pause: crate::test_support::Pause,
     /// Test hook: checks the cache does not hold find no free child, as on a busy host.
     #[cfg(test)]
     pub(crate) children_unavailable: std::sync::atomic::AtomicBool,
@@ -1196,7 +1196,7 @@ impl Flows {
         T: Send + 'static,
     {
         #[cfg(test)]
-        super::inbox::pause_at(&self.runtime().change_pause).await;
+        crate::test_support::pause_at(&self.runtime().change_pause).await;
         let this = self.clone();
         self.app
             .sessions
@@ -1341,7 +1341,7 @@ impl Flows {
     /// The children's part of a check, run now.
     async fn checked(&self, request: &CheckRequest<'_>) -> CheckParts {
         #[cfg(test)]
-        super::inbox::pause_at(&self.runtime().check_pause).await;
+        crate::test_support::pause_at(&self.runtime().check_pause).await;
         #[cfg(test)]
         if self
             .runtime()

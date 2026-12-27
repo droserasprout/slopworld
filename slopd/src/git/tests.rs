@@ -94,12 +94,7 @@ async fn a_pure_rename_keeps_zero_line_counts() {
 async fn reading_the_status_does_not_write_the_index() {
     let dir = crate::test_support::fixture("git-index-untouched");
     let git = |args: &[&str]| {
-        let status = crate::test_support::git()
-            .args(args)
-            .current_dir(&*dir)
-            .status()
-            .unwrap();
-        assert!(status.success(), "{args:?}");
+        crate::test_support::run_git(&dir, args);
     };
     git(&["init", "-q"]);
     std::fs::write(dir.join("a.txt"), "same\n").unwrap();
@@ -452,17 +447,7 @@ async fn clean_and_process_filters_cannot_spawn_during_inspection() {
                 std::env::temp_dir().join(format!("slopd-git-filter-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             let git = |args: &[&str]| {
-                let output = crate::test_support::git()
-                    .arg("-C")
-                    .arg(&dir)
-                    .args(args)
-                    .output()
-                    .unwrap();
-                assert!(
-                    output.status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
+                crate::test_support::run_git(&dir, args);
             };
             git(&["init", "-q"]);
             std::fs::write(dir.join("tracked"), "before\n").unwrap();

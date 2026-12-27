@@ -318,18 +318,7 @@ async fn surviving_host_cannot_be_adopted_as_a_configured_agent_at_startup() {
         ..Default::default()
     };
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
-    manager
-        .tmux
-        .spawn(
-            "reused",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            true,
-        )
-        .await
-        .unwrap();
+    manager.tmux.spawn_idle("reused", true).await.unwrap();
     assert!(manager.live.read().await.is_empty());
     assert!(manager.tmux.is_host("reused").await.unwrap());
     manager.sync_from_config().await;
@@ -561,18 +550,7 @@ async fn failed_conflicting_pane_retirement_preserves_identity_and_revokes_grant
             .resolve_cap(Some(&token))
             .await
             .unwrap();
-        manager
-            .tmux
-            .spawn(
-                "reused",
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "60".into()],
-                host,
-            )
-            .await
-            .unwrap();
+        manager.tmux.spawn_idle("reused", host).await.unwrap();
         if !host {
             manager
                 .tmux
@@ -703,18 +681,7 @@ async fn failed_worker_metadata_query_cannot_resolve_as_host_or_partial_worker()
     use super::*;
     let socket = crate::test_support::TmuxSocket::new();
     let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-    manager
-        .tmux
-        .spawn(
-            "worker",
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), "60".into()],
-            true,
-        )
-        .await
-        .unwrap();
+    manager.tmux.spawn_idle("worker", true).await.unwrap();
     let session = SessionCfg::named("worker").in_project("captured-project");
     manager
         .tmux

@@ -59,7 +59,7 @@ async fn update_distinguishes_validation_from_storage_failure() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{}", error.error);
 }
 
-use crate::credentials::{AgentCredential, Cap};
+use crate::credentials::Cap;
 use axum::{
     Extension, Router,
     body::{Body, to_bytes},
@@ -152,11 +152,7 @@ async fn preset_routes_persist_reload_notify_and_reject_failed_mutations() {
             .iter()
             .any(|p| p.name == "coverage-agent" && p.cmd == "echo first")
     );
-    let scoped =
-        crate::api::router(manager.clone()).layer(Extension(Cap::Scoped(AgentCredential {
-            grantor: "agent".into(),
-            revoked: Default::default(),
-        })));
+    let scoped = crate::api::router(manager.clone()).layer(Extension(Cap::scoped("agent")));
     for (method, endpoint, body) in [
         ("PUT", path.to_string(), definition("echo forbidden")),
         ("DELETE", path.to_string(), vec![]),

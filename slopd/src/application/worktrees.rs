@@ -813,7 +813,7 @@ impl Worktrees {
         let manager = self.clone();
         Box::pin(self.app.sessions.owned_staged_operation(async move {
             #[cfg(test)]
-            test_pause(&manager.app.sessions.worktree_inspection_pause).await;
+            crate::test_support::pause_at(&manager.app.sessions.worktree_inspection_pause).await;
             let mut prepared = manager.inspect_worktree(&q).await?;
             manager
                 .app
@@ -825,7 +825,7 @@ impl Worktrees {
                 })
                 .await?;
             #[cfg(test)]
-            test_pause(&manager.app.sessions.worktree_allocation_pause).await;
+            crate::test_support::pause_at(&manager.app.sessions.worktree_allocation_pause).await;
             let PreparedWorktree {
                 root,
                 project,
@@ -965,7 +965,7 @@ impl Worktrees {
                 Err(error) => return (None, Err(error)),
             };
             #[cfg(test)]
-            test_pause(&manager.app.sessions.worktree_removal_pause).await;
+            crate::test_support::pause_at(&manager.app.sessions.worktree_removal_pause).await;
             let (swept, result) = match sweep {
                 None => (None, Ok(())),
                 Some(mut log) => {
@@ -1026,7 +1026,7 @@ impl Worktrees {
                 (worktree, occupied)
             };
             #[cfg(test)]
-            test_pause(&manager.app.sessions.worktree_rebase_pause).await;
+            crate::test_support::pause_at(&manager.app.sessions.worktree_rebase_pause).await;
             let mut log = GitLog::default();
             let rebased =
                 crate::worktrees::rebase::rebase(&mut log, Path::new(&worktree.path), &onto)
@@ -1079,19 +1079,3 @@ impl Worktrees {
 #[cfg(test)]
 #[path = "worktrees_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-pub(crate) async fn test_pause(
-    slot: &std::sync::Mutex<
-        Option<(
-            std::sync::Arc<tokio::sync::Notify>,
-            std::sync::Arc<tokio::sync::Notify>,
-        )>,
-    >,
-) {
-    let pause = slot.lock().unwrap().take();
-    if let Some((reached, release)) = pause {
-        reached.notify_one();
-        release.notified().await;
-    }
-}

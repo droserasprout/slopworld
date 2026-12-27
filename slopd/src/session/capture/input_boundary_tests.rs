@@ -961,9 +961,7 @@ async fn queue_terminal_writer(
 fn pause_frame_commit(
     manager: &SessionRuntime,
 ) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&manager.frame_commit_pause);
     (reached, release)
 }
 

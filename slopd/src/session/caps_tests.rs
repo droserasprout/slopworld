@@ -142,10 +142,7 @@ async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_indepe
     cfg.sessions[1].parent = "grantor".into();
     cfg.sessions[1].parent_id = "1111111111111111".into();
     let manager = test_manager(cfg);
-    let cap = Cap::Scoped(crate::credentials::AgentCredential {
-        grantor: "grantor".into(),
-        revoked: Default::default(),
-    });
+    let cap = Cap::scoped("grantor");
     for bits in 0..16 {
         let role = WorkerAccess {
             followup: bits & 1 != 0,

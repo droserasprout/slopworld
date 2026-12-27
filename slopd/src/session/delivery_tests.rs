@@ -1093,10 +1093,7 @@ async fn assert_followup_delivery(worker: bool) {
     let cap = if worker {
         crate::credentials::Cap::Root
     } else {
-        crate::credentials::Cap::Scoped(crate::credentials::AgentCredential {
-            grantor: sender.into(),
-            revoked: Default::default(),
-        })
+        crate::credentials::Cap::scoped(sender)
     };
     let app = crate::application::Application::from_runtime(&manager);
     let root = manager.cfg_path().parent().unwrap();

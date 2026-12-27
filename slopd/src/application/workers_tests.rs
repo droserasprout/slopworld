@@ -263,15 +263,7 @@ pub(crate) fn allocation_fixture() -> (Arc<SessionRuntime>, std::path::PathBuf, 
         vec!["init", "-q"],
         vec!["commit", "-q", "--allow-empty", "-m", "initial"],
     ] {
-        assert!(
-            crate::test_support::git()
-                .arg("-C")
-                .arg(&main)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::test_support::run_git(&main, &args);
     }
     let project = crate::config::ProjectCfg::at("repo", main.to_string_lossy())
         .with_id(crate::storage_id::draft_identity());

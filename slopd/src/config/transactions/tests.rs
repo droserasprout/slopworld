@@ -21,9 +21,9 @@ struct TestRuntime {
     accepted: RwLock<Config>,
     reject: AtomicBool,
     publications: AtomicUsize,
-    endpoint_pause: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    endpoint_pause: crate::test_support::Pause,
     endpoint: Mutex<String>,
-    publish_pause: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    publish_pause: crate::test_support::Pause,
 }
 
 impl Runtime for TestRuntime {
@@ -42,21 +42,13 @@ impl Runtime for TestRuntime {
     }
     async fn publish(&self, change: ConfigChange) -> String {
         let token = change.new.daemon.token.clone();
-        let pause = self.publish_pause.lock().unwrap().take();
-        if let Some((started, release)) = pause {
-            started.notify_one();
-            release.notified().await;
-        }
+        crate::test_support::pause_at(&self.publish_pause).await;
         *self.accepted.write().await = change.new;
         self.publications.fetch_add(1, Ordering::AcqRel);
         token
     }
     async fn update_endpoint(&self, token: &str) {
-        let pause = self.endpoint_pause.lock().unwrap().take();
-        if let Some((started, release)) = pause {
-            started.notify_one();
-            release.notified().await;
-        }
+        crate::test_support::pause_at(&self.endpoint_pause).await;
         *self.endpoint.lock().unwrap() = token.to_owned();
     }
 }
@@ -197,9 +189,7 @@ async fn runtime_rejection_and_unchanged_edits_release_gate_without_publication(
 #[tokio::test]
 async fn persistence_gate_remains_held_until_runtime_publication_finishes() {
     let f = Arc::new(Fixture::new(agent_config()));
-    let started = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *f.runtime.publish_pause.lock().unwrap() = Some((started.clone(), release.clone()));
+    let (started, release) = crate::test_support::pause(&f.runtime.publish_pause);
     let worker = f.clone();
     let task = tokio::spawn(async move {
         worker
@@ -286,9 +276,7 @@ async fn settings_keep_gate_through_endpoint_update_and_preserve_workspace() {
     let f = Arc::new(Fixture::new(agent_config()));
     let accepted = f.config().await;
     let stamp = f.owner.library_revision.lock().unwrap().clone();
-    let started = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *f.runtime.endpoint_pause.lock().unwrap() = Some((started.clone(), release.clone()));
+    let (started, release) = crate::test_support::pause(&f.runtime.endpoint_pause);
     let worker = f.clone();
     let task = tokio::spawn(async move {
         worker

@@ -47,15 +47,7 @@ async fn worktree_http_round_trip_preserves_identity_and_removes_records() {
         vec!["init", "-q"],
         vec!["commit", "-q", "--allow-empty", "-m", "initial"],
     ] {
-        assert!(
-            crate::test_support::git()
-                .arg("-C")
-                .arg(&*root)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::test_support::run_git(&root, &args);
     }
     let manager = crate::application::test_application(Config {
         projects: vec![project(&root)],
@@ -87,14 +79,9 @@ async fn worktree_http_round_trip_preserves_identity_and_removes_records() {
     assert_eq!(renamed["name"], "renamed");
     assert!(!std::path::Path::new(created["path"].as_str().unwrap()).exists());
     // A checkout removed outside the daemon still needs its durable record removed.
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(&*root)
-            .args(["worktree", "remove", renamed["path"].as_str().unwrap()])
-            .status()
-            .unwrap()
-            .success()
+    crate::test_support::run_git(
+        &root,
+        &["worktree", "remove", renamed["path"].as_str().unwrap()],
     );
     let (status, removed) = request(&app, "DELETE", &path, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{removed}");

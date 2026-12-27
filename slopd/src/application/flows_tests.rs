@@ -1999,9 +1999,7 @@ async fn a_snapshot_waits_for_a_save_under_way() {
 /// start's snapshot. The change waits for the exclusive boundary before the write lock, so
 /// the snapshot is read and the request ends; the change then commits.
 async fn a_snapshot_under_a_shared_request_passes(app: &Application, path: &str) {
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *app.services.flows.change_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&app.services.flows.change_pause);
     let maintaining = tokio::spawn({
         let app = app.clone();
         async move { Flows::new(&app).maintain().await }
@@ -2152,9 +2150,7 @@ async fn a_save_runs_its_check_and_tests_before_taking_the_boundary_or_the_store
     let tests =
         "def test_slow():\n    r = run_flow(inputs={}, script=[])\n    assert_eq(r.value, 1)\n";
     // The save's check waits here, as tests that spin would keep their child running.
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *app.services.flows.check_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&app.services.flows.check_pause);
     let saving = tokio::spawn({
         let app = app.clone();
         async move {

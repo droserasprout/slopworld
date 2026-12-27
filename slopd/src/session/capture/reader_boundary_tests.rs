@@ -18,7 +18,6 @@ async fn shell_titles_survive_reader_and_daemon_restarts_without_input() {
     .enumerate()
     {
         let name = format!("slopworld-title-{index}");
-        let target = format!("{name}:.0");
         let manager =
             crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
         manager
@@ -38,25 +37,7 @@ async fn shell_titles_survive_reader_and_daemon_restarts_without_input() {
             .await
             .unwrap();
         // Consume both titles before attaching; the shell then waits for input.
-        tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                let titles = tokio::process::Command::new("tmux")
-                    .args(["-S", &socket.path, "capture-pane", "-p", "-t", &target])
-                    .output()
-                    .await
-                    .unwrap();
-                assert!(titles.status.success());
-                if String::from_utf8(titles.stdout)
-                    .unwrap()
-                    .contains("titles-ready")
-                {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap();
+        crate::test_support::pane_shows(&manager.tmux, &name, "titles-ready").await;
 
         assert_title_after_repeated_attachment(&socket.path, &name, expected).await;
     }
@@ -169,9 +150,7 @@ async fn resize_waits_for_adoption_and_disconnect_attachment() {
             row.capture.reader_token = Some(token.clone());
         }
         manager.live.write().await.insert(name.into(), row);
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        *manager.reader_attach_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+        let (reached, release) = crate::test_support::pause(&manager.reader_attach_pause);
 
         let attach = manager.session_operation(async {
             match recovery {
@@ -233,29 +212,23 @@ async fn resize_waits_for_adoption_and_disconnect_attachment() {
     }
 }
 
+/// A runtime whose host shell "target" runs in a live pane, with no reader attached yet.
+async fn running_target() -> (crate::test_support::TmuxSocket, Arc<SessionRuntime>) {
+    let socket = crate::test_support::TmuxSocket::new();
+    let manager = crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
+    manager.tmux.spawn_idle("target", true).await.unwrap();
+    let mut row = Live::new(SessionCfg::named("target"));
+    row.role = SessionRole::HostShell;
+    row.process_running = true;
+    row.set_state(State::Working);
+    manager.live.write().await.insert("target".into(), row);
+    (socket, manager)
+}
+
 #[tokio::test]
 async fn stalled_control_handshake_reaps_child_and_releases_attachment_ownership() {
     for startup in [true, false] {
-        let socket = crate::test_support::TmuxSocket::new();
-        let manager =
-            crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-        manager
-            .tmux
-            .spawn(
-                "target",
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "60".into()],
-                true,
-            )
-            .await
-            .unwrap();
-        let mut row = Live::new(SessionCfg::named("target"));
-        row.role = SessionRole::HostShell;
-        row.process_running = true;
-        row.set_state(State::Working);
-        manager.live.write().await.insert("target".into(), row);
+        let (_socket, manager) = running_target().await;
         let started = manager.tmux.stall_next_attach_for_test();
         let attach = manager.session_operation(async {
             let terminal = manager.terminal_boundary("target").write_owned().await;
@@ -318,26 +291,7 @@ async fn stalled_control_handshake_reaps_child_and_releases_attachment_ownership
 #[tokio::test]
 async fn early_control_failure_and_aborted_reader_release_ownership_for_retry() {
     for (startup, abort) in [(true, false), (true, true), (false, false), (false, true)] {
-        let socket = crate::test_support::TmuxSocket::new();
-        let manager =
-            crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-        manager
-            .tmux
-            .spawn(
-                "target",
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "60".into()],
-                true,
-            )
-            .await
-            .unwrap();
-        let mut row = Live::new(SessionCfg::named("target"));
-        row.role = SessionRole::HostShell;
-        row.process_running = true;
-        row.set_state(State::Working);
-        manager.live.write().await.insert("target".into(), row);
+        let (_socket, manager) = running_target().await;
         for _ in 0..2 {
             let started = if abort {
                 Some(manager.tmux.stall_next_attach_for_test())
@@ -437,26 +391,7 @@ async fn repeated_failed_attachment_cleanup_cannot_retire_a_replacement_reader()
 #[tokio::test]
 async fn cancelled_attachment_caller_hands_failed_handshake_cleanup_to_runtime() {
     for attachment in [Attachment::Startup, Attachment::Existing] {
-        let socket = crate::test_support::TmuxSocket::new();
-        let manager =
-            crate::session::test_manager_with_socket(Config::default(), socket.path.clone());
-        manager
-            .tmux
-            .spawn(
-                "target",
-                "/tmp",
-                80,
-                24,
-                &["sleep".into(), "60".into()],
-                true,
-            )
-            .await
-            .unwrap();
-        let mut row = Live::new(SessionCfg::named("target"));
-        row.role = SessionRole::HostShell;
-        row.process_running = true;
-        row.set_state(State::Working);
-        manager.live.write().await.insert("target".into(), row);
+        let (_socket, manager) = running_target().await;
         let started = manager.tmux.stall_next_attach_for_test();
         let caller = {
             let manager = manager.clone();

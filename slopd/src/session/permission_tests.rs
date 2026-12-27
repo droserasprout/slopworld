@@ -1,6 +1,6 @@
 //! Policy edits authorize existing identities immediately; old token scopes cannot bypass them.
 use crate::config::{AgentPermissions, Config, SessionCfg};
-use crate::credentials::{AgentCredential, Cap};
+use crate::credentials::Cap;
 use crate::session::test_manager;
 
 #[tokio::test]
@@ -29,10 +29,7 @@ async fn current_policy_selects_direct_workers_project_agents_or_all_and_denies_
         SessionCfg::named("outside").in_project("elsewhere"),
     ];
     let manager = test_manager(cfg);
-    let cap = Cap::Scoped(AgentCredential {
-        grantor: "parent".into(),
-        revoked: Default::default(),
-    });
+    let cap = Cap::scoped("parent");
     for (scope, allowed) in [
         ("deny", vec![]),
         ("own_workers", vec!["child"]),
@@ -93,10 +90,7 @@ async fn replacement_parent_identity_does_not_inherit_own_worker_permissions() {
         sessions: vec![parent, child],
         ..Default::default()
     });
-    let cap = Cap::Scoped(AgentCredential {
-        grantor: "parent".into(),
-        revoked: Default::default(),
-    });
+    let cap = Cap::scoped("parent");
     // The default project scope covers an own worker outside the parent's project too.
     assert!(manager.worker_access(&cap, "child").await.unwrap().followup);
     manager.config_authority.write().await.sessions[0].state_id = "replacement".into();
@@ -125,12 +119,7 @@ async fn slopworld_control_reaches_every_session_whatever_the_saved_permissions_
     let mut host = crate::session::Live::new(SessionCfg::named("shell"));
     host.role = crate::session::SessionRole::HostShell;
     manager.live.write().await.insert("shell".into(), host);
-    let cap = |name: &str| {
-        Cap::Scoped(AgentCredential {
-            grantor: name.into(),
-            revoked: Default::default(),
-        })
-    };
+    let cap = |name: &str| Cap::scoped(name);
     let control = cap("controller");
     for name in ["outside", "shell"] {
         assert!(manager.terminal_cap_ok(&control, name).await, "{name}");

@@ -25,15 +25,7 @@ impl Fixture {
             vec!["init", "-q"],
             vec!["commit", "--allow-empty", "-qm", "initial"],
         ] {
-            assert!(
-                crate::test_support::git()
-                    .arg("-C")
-                    .arg(&repo)
-                    .args(args)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
+            crate::test_support::run_git(&repo, &args);
         }
         let mut cfg = crate::config::Config::clone(&*manager.config().await);
         cfg.projects.push(ProjectCfg {
@@ -95,15 +87,7 @@ async fn register_external_checkout_uses_its_head_with_unborn_main() {
         ],
         vec!["checkout", "--orphan", "unborn"],
     ] {
-        assert!(
-            crate::test_support::git()
-                .arg("-C")
-                .arg(&repo)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::test_support::run_git(&repo, &args);
     }
     crate::worktrees::checkout::validate_external_worktree(
         &repo,
@@ -311,14 +295,8 @@ async fn canceled_project_move_rolls_back_git_and_records_after_final_write_fail
     let f = Fixture::new().await;
     let tree = f.tree("checkout").await;
     let old_project = std::fs::read(f.project_path()).unwrap();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *f.manager
-        .workspace
-        .worktrees
-        .relocation_pause
-        .lock()
-        .unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) =
+        crate::test_support::pause(&f.manager.workspace.worktrees.relocation_pause);
     let mut next = f.manager.config().await.projects[0].clone();
     next.name = "renamed".into();
     let request = tokio::spawn({
@@ -377,14 +355,8 @@ async fn canceled_project_move_rolls_back_git_and_records_after_final_write_fail
 async fn failed_git_rollback_retains_relocation_intent_instead_of_ready_stale_paths() {
     let f = Fixture::new().await;
     let tree = f.tree("checkout").await;
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *f.manager
-        .workspace
-        .worktrees
-        .relocation_pause
-        .lock()
-        .unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) =
+        crate::test_support::pause(&f.manager.workspace.worktrees.relocation_pause);
     let mut next = f.manager.config().await.projects[0].clone();
     next.name = "renamed".into();
     let request = tokio::spawn({

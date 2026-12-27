@@ -213,6 +213,36 @@ pub(crate) fn write_executable(path: &std::path::Path, script: &str, mode: u32) 
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
 }
 
+/// A test hook: the first task to reach it signals the first `Notify`, then waits for the second.
+pub(crate) type Pause = std::sync::Mutex<
+    Option<(
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    )>,
+>;
+
+/// Arm `slot` for the next task that reaches it; returns its `reached` and `release`.
+pub(crate) fn pause(
+    slot: &Pause,
+) -> (
+    std::sync::Arc<tokio::sync::Notify>,
+    std::sync::Arc<tokio::sync::Notify>,
+) {
+    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    *slot.lock().unwrap() = Some((reached.clone(), release.clone()));
+    (reached, release)
+}
+
+/// Stop here if a test armed `slot`, until it releases the pause.
+pub(crate) async fn pause_at(slot: &Pause) {
+    let armed = slot.lock().unwrap().take();
+    if let Some((reached, release)) = armed {
+        reached.notify_one();
+        release.notified().await;
+    }
+}
+
 /// Waits until `text` is on the pane's screen: tmux has parsed everything written before it.
 pub(crate) async fn pane_shows(tmux: &crate::tmux::Tmux, name: &str, text: &str) {
     let shown = async {
@@ -354,6 +384,16 @@ impl crate::config::SessionCfg {
     }
 }
 
+impl crate::credentials::Cap {
+    /// A valid credential of the agent `name`.
+    pub(crate) fn scoped(name: impl Into<String>) -> Self {
+        Self::Scoped(crate::credentials::AgentCredential {
+            grantor: name.into(),
+            revoked: Default::default(),
+        })
+    }
+}
+
 impl crate::config::ProjectCfg {
     pub(crate) fn named(name: impl Into<String>) -> Self {
         Self {
@@ -402,15 +442,17 @@ impl crate::config::LibraryItemCfg {
 impl crate::tmux::Tmux {
     /// An 80x24 sandboxed pane in `/tmp` that only sleeps, for tests that need a live pane.
     pub(crate) async fn spawn_sleeping(&self, name: &str, seconds: &str) -> anyhow::Result<String> {
-        self.spawn(
-            name,
-            "/tmp",
-            80,
-            24,
-            &["sleep".into(), seconds.into()],
-            false,
-        )
-        .await
+        self.spawn_sleeper(name, seconds, false).await
+    }
+
+    /// As [`Self::spawn_sleeping`] for a minute, on the host when `host` is set.
+    pub(crate) async fn spawn_idle(&self, name: &str, host: bool) -> anyhow::Result<String> {
+        self.spawn_sleeper(name, "60", host).await
+    }
+
+    async fn spawn_sleeper(&self, name: &str, seconds: &str, host: bool) -> anyhow::Result<String> {
+        let argv = ["sleep".into(), seconds.into()];
+        self.spawn(name, "/tmp", 80, 24, &argv, host).await
     }
 }
 

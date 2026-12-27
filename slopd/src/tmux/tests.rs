@@ -227,20 +227,7 @@ async fn pasted_text_cannot_leave_paste_mode_in_a_shell() {
     tmux.spawn("shell", "/tmp", 80, 24, &shell, false)
         .await
         .unwrap();
-    let screen_shows = async |text: &str| {
-        tokio::time::timeout(std::time::Duration::from_secs(20), async {
-            loop {
-                let args = ["capture-pane", "-p", "-t", "shell:.0"];
-                if tmux.run(&args).await.unwrap().contains(text) {
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("the shell never showed {text:?}"));
-    };
-    screen_shows("ready>").await;
+    crate::test_support::pane_shows(&tmux, "shell", "ready>").await;
     // The small paste goes through the control client, the large one through stdin.
     for (index, padding) in [0, 5000].into_iter().enumerate() {
         let ran = dir.join(format!("ran-{index}"));
@@ -250,7 +237,7 @@ async fn pasted_text_cannot_leave_paste_mode_in_a_shell() {
             ran.display()
         );
         tmux.paste_bytes("shell", text.as_bytes()).await.unwrap();
-        screen_shows(&format!("echo pasted-{index}")).await;
+        crate::test_support::pane_shows(&tmux, "shell", &format!("echo pasted-{index}")).await;
         assert!(!ran.exists(), "paste {index} ran a command");
         tmux.send_keys("shell", &["C-c".into()], false)
             .await
@@ -698,16 +685,7 @@ async fn missing_pane_status_is_not_a_live_process_and_empty_server_lists_no_ses
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = super::Tmux::new(&socket.path);
     tmux.ensure_server().await.unwrap();
-    tmux.spawn(
-        "survivor",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        true,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_idle("survivor", true).await.unwrap();
     tmux.pane_exit("missing").await.unwrap_err();
     assert!(tmux.pane_exit("survivor").await.unwrap().is_none());
     assert_eq!(tmux.list_checked().await.unwrap(), vec!["survivor"]);
@@ -1112,20 +1090,7 @@ async fn literal_input_starting_with_dashes_reaches_the_pane() {
         tmux.send_keys("literal", &["Enter".into()], false)
             .await
             .unwrap();
-        tokio::time::timeout(std::time::Duration::from_secs(20), async {
-            loop {
-                let screen = tmux
-                    .run(&["capture-pane", "-p", "-t", "literal:.0"])
-                    .await
-                    .unwrap();
-                if screen.contains(text) {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+        crate::test_support::pane_shows(&tmux, "literal", text).await;
     }
 }
 

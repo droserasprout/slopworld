@@ -6,10 +6,6 @@ use crate::config::transactions::{Transactions, records::Records};
 use crate::storage::layout::LoadedStorage;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-#[cfg(test)]
-use std::sync::Mutex;
-#[cfg(test)]
-use tokio::sync::Notify;
 
 pub(crate) struct Workspace {
     pub(crate) configuration: Transactions,
@@ -31,7 +27,7 @@ pub(crate) struct WorktreeState {
     /// The worktree a land or rebase works in ([`WorktreeState::occupy`]).
     occupied: std::sync::Mutex<Option<String>>,
     #[cfg(test)]
-    pub(crate) relocation_pause: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    pub(crate) relocation_pause: crate::test_support::Pause,
 }
 
 /// Keeps a worktree where it is while Git runs in it with neither guard held.

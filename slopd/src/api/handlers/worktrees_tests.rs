@@ -17,14 +17,9 @@ async fn worker_base_preview_uses_selected_callers_distinct_worktree_head() {
         .await
         .unwrap();
     let caller_path = std::path::Path::new(&caller_tree.path);
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(caller_path)
-            .args(["commit", "--quiet", "--allow-empty", "-m", "caller commit",])
-            .status()
-            .unwrap()
-            .success()
+    crate::test_support::run_git(
+        caller_path,
+        &["commit", "--quiet", "--allow-empty", "-m", "caller commit"],
     );
     let main_head = git(&main, &["rev-parse", "HEAD"]).await.unwrap();
     let caller_head = git(caller_path, &["rev-parse", "HEAD"]).await.unwrap();
@@ -197,12 +192,7 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
         sessions: vec![SessionCfg::named("caller").in_project("own")],
         ..Default::default()
     });
-    let cap = || {
-        Cap::Scoped(crate::credentials::AgentCredential {
-            grantor: "caller".into(),
-            revoked: Default::default(),
-        })
-    };
+    let cap = || Cap::scoped("caller");
     let result = list_worktrees(
         State(manager.clone()),
         Extension(cap()),
@@ -253,12 +243,7 @@ async fn only_root_may_delete_external_files_or_force_a_removal() {
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;
-    let cap = || {
-        Cap::Scoped(crate::credentials::AgentCredential {
-            grantor: "caller".into(),
-            revoked: Default::default(),
-        })
-    };
+    let cap = || Cap::scoped("caller");
     let remove = |cap: Cap, delete_files: bool, delete_branch: bool, force: bool| {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -320,10 +305,7 @@ async fn land_needs_the_land_permission_and_overrides_need_root() {
         );
         Box::pin(land_worktree(
             State(manager.clone()),
-            Extension(Cap::Scoped(crate::credentials::AgentCredential {
-                grantor: grantor.into(),
-                revoked: Default::default(),
-            })),
+            Extension(Cap::scoped(grantor)),
             None,
             headers,
             Path("missing".into()),
@@ -390,10 +372,7 @@ async fn worktree_and_land_scopes_decide_which_projects_an_agent_reaches() {
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;
-    let cap = Cap::Scoped(crate::credentials::AgentCredential {
-        grantor: "caller".into(),
-        revoked: Default::default(),
-    });
+    let cap = Cap::scoped("caller");
     // Admitted requests reach the catalog, which has no such worktree.
     let admitted = |error: &str| error.contains("missing");
     for (worktrees, land, project, removes, lands) in [

@@ -62,13 +62,7 @@ impl SessionRuntime {
             e.scroll_snapshot(off)
         };
         #[cfg(test)]
-        {
-            let pause = self.scroll_capture_pause.lock().unwrap().take();
-            if let Some((reached, release)) = pause {
-                reached.notify_one();
-                release.notified().await;
-            }
-        }
+        crate::test_support::pause_at(&self.scroll_capture_pause).await;
         // Hold this read guard through returning or cache insertion so teardown
         // cannot clear the cache and then receive a stale entry from this request.
         let live = self.live.read().await;

@@ -22,12 +22,7 @@ pub(super) struct TitlePushes {
     publication: tokio::sync::Mutex<()>,
     /// Tests: park a delta publisher after it read its titles, before it emits.
     #[cfg(test)]
-    delta_pause: Mutex<
-        Option<(
-            std::sync::Arc<tokio::sync::Notify>,
-            std::sync::Arc<tokio::sync::Notify>,
-        )>,
-    >,
+    pub(super) delta_pause: crate::test_support::Pause,
 }
 
 #[derive(Default)]
@@ -81,33 +76,6 @@ impl TitlePushes {
     /// Serializes one publication's read of the rows with its emit (see `publication`).
     pub(super) async fn publishing(&self) -> tokio::sync::MutexGuard<'_, ()> {
         self.publication.lock().await
-    }
-
-    /// Tests: the next delta publisher signals `reached` once it has read its titles, then
-    /// waits for `release` before emitting.
-    #[cfg(test)]
-    pub(super) fn pause_next_delta(
-        &self,
-        reached: std::sync::Arc<tokio::sync::Notify>,
-        release: std::sync::Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .delta_pause
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((reached, release));
-    }
-
-    #[cfg(test)]
-    pub(super) async fn delta_paused(&self) {
-        let pause = self
-            .delta_pause
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some((reached, release)) = pause {
-            reached.notify_one();
-            release.notified().await;
-        }
     }
 
     /// Tests: as if every move so far went out in a delta at `at`.

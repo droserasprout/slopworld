@@ -24,7 +24,7 @@ pub(crate) struct AgentTemplates {
     path: PathBuf,
     mutation: Arc<tokio::sync::Mutex<()>>,
     #[cfg(test)]
-    publish_pause: Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    publish_pause: crate::test_support::Pause,
 }
 
 /// Read-only view of the accepted catalog, shared with session launch preparation.

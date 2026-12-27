@@ -111,9 +111,7 @@ async fn caller_cancellation_cannot_separate_catalog_commit_from_publication() {
         "name": "owned", "description": "Committed despite cancellation", "defaults": {}
     }))
     .unwrap();
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *catalog.publish_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&catalog.publish_pause);
     let caller = {
         let services = fixture.services.clone();
         tokio::spawn(async move { services.templates.create(template).await })

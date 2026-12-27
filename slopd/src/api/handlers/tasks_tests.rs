@@ -47,13 +47,6 @@ fn caller(name: &str) -> HeaderMap {
     headers
 }
 
-fn scoped(name: &str) -> Cap {
-    Cap::Scoped(crate::credentials::AgentCredential {
-        grantor: name.into(),
-        revoked: Default::default(),
-    })
-}
-
 #[test]
 fn task_identity_rejects_missing_headers_and_host_impersonation() {
     for headers in [HeaderMap::new(), caller("   ")] {
@@ -69,11 +62,11 @@ fn task_identity_rejects_missing_headers_and_host_impersonation() {
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
-        task_principal(&scoped("alice"), &caller("host")).unwrap(),
+        task_principal(&Cap::scoped("alice"), &caller("host")).unwrap(),
         "alice"
     );
     assert_eq!(
-        task_principal(&scoped("host"), &caller("alice"))
+        task_principal(&Cap::scoped("host"), &caller("alice"))
             .unwrap_err()
             .0,
         StatusCode::FORBIDDEN
@@ -96,7 +89,7 @@ async fn host_can_open_agent_tasks_but_agent_visibility_and_missing_tasks_stay_r
     .unwrap();
     assert_eq!(reply.task.unwrap().id, task.id);
     for (cap, headers) in [
-        (scoped("carol"), caller(crate::tasks::HOST)),
+        (Cap::scoped("carol"), caller(crate::tasks::HOST)),
         (Cap::Root, caller("carol")),
     ] {
         assert_eq!(
@@ -190,7 +183,10 @@ async fn completed_assignment_is_read_through_its_card_link_and_reverse_lookup()
         Some("test result")
     );
     assert_eq!(
-        task_read(scoped("carol"), "carol").await.unwrap_err().0,
+        task_read(Cap::scoped("carol"), "carol")
+            .await
+            .unwrap_err()
+            .0,
         StatusCode::NOT_FOUND
     );
     let catalog = get_boards(
@@ -226,7 +222,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
     let hidden = mailbox_task(&m, "carol", "dave", "private").await.unwrap();
     let Proto(reply) = list_tasks(
         State(m.clone()),
-        Extension(scoped("alice")),
+        Extension(Cap::scoped("alice")),
         caller("carol"),
         Query(ListTasksQuery {
             all: false,
@@ -242,7 +238,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
     assert_eq!(
         one_task(
             State(m.clone()),
-            Extension(scoped("alice")),
+            Extension(Cap::scoped("alice")),
             caller("carol"),
             Path(hidden.id.clone())
         )
@@ -253,7 +249,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
     );
     let Proto(reply) = one_task(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(Cap::scoped("bob")),
         HeaderMap::new(),
         Path(visible.id),
     )
@@ -263,7 +259,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
     assert_eq!(
         list_tasks(
             State(m.clone()),
-            Extension(scoped("alice")),
+            Extension(Cap::scoped("alice")),
             HeaderMap::new(),
             Query(ListTasksQuery {
                 all: true,
@@ -280,7 +276,7 @@ async fn mailbox_visibility_and_global_operations_respect_principal() {
     assert_eq!(
         prune_tasks(
             State(m.clone()),
-            Extension(scoped("alice")),
+            Extension(Cap::scoped("alice")),
             HeaderMap::new(),
             Query(PruneTasksQuery { all: true })
         )
@@ -419,7 +415,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
     let canceled = mailbox_task(&m, "alice", "bob", "cancel").await.unwrap();
     update_task(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(Cap::scoped("bob")),
         HeaderMap::new(),
         Path(task.id.clone()),
         Proto(wire::UpdateTaskReq {
@@ -447,7 +443,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
     };
     update_task(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(Cap::scoped("bob")),
         HeaderMap::new(),
         Path(task.id.clone()),
         update(),
@@ -456,7 +452,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
     .unwrap_err();
     let Proto(reply) = update_task(
         State(m.clone()),
-        Extension(scoped("renamed")),
+        Extension(Cap::scoped("renamed")),
         HeaderMap::new(),
         Path(task.id.clone()),
         update(),
@@ -470,7 +466,7 @@ async fn renamed_recipient_updates_use_current_label_without_changing_authority(
 
     let Proto(reply) = cancel_tasks(
         State(m.clone()),
-        Extension(scoped("renamed")),
+        Extension(Cap::scoped("renamed")),
         HeaderMap::new(),
         Proto(wire::RemoveTasksReq {
             ids: vec![canceled.id.clone()],
@@ -513,7 +509,7 @@ async fn recipient_updates_and_removal_preserve_task_lifecycle() {
     assert_eq!(
         update_task(
             State(m.clone()),
-            Extension(scoped("alice")),
+            Extension(Cap::scoped("alice")),
             HeaderMap::new(),
             Path(task.id.clone()),
             update()
@@ -526,7 +522,7 @@ async fn recipient_updates_and_removal_preserve_task_lifecycle() {
     assert_eq!(
         remove_task(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             Path(task.id.clone())
         )
@@ -537,7 +533,7 @@ async fn recipient_updates_and_removal_preserve_task_lifecycle() {
     );
     let Proto(reply) = update_task(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(Cap::scoped("bob")),
         HeaderMap::new(),
         Path(task.id.clone()),
         update(),
@@ -555,7 +551,7 @@ async fn recipient_updates_and_removal_preserve_task_lifecycle() {
     assert_eq!(
         remove_task(
             State(m.clone()),
-            Extension(scoped("carol")),
+            Extension(Cap::scoped("carol")),
             HeaderMap::new(),
             Path(task.id.clone()),
         )
@@ -566,7 +562,7 @@ async fn recipient_updates_and_removal_preserve_task_lifecycle() {
     );
     let Proto(reply) = remove_task(
         State(m.clone()),
-        Extension(scoped("alice")),
+        Extension(Cap::scoped("alice")),
         HeaderMap::new(),
         Path(task.id.clone()),
     )
@@ -597,7 +593,7 @@ async fn bulk_cancel_remove_and_prune_enforce_scope() {
     assert_eq!(
         cancel_tasks(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             ids()
         )
@@ -627,7 +623,7 @@ async fn bulk_cancel_remove_and_prune_enforce_scope() {
     assert_eq!(
         remove_tasks(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             ids()
         )
@@ -640,7 +636,7 @@ async fn bulk_cancel_remove_and_prune_enforce_scope() {
     assert_eq!(
         remove_tasks(
             State(m.clone()),
-            Extension(scoped("alice")),
+            Extension(Cap::scoped("alice")),
             HeaderMap::new(),
             ids(),
         )
@@ -651,7 +647,7 @@ async fn bulk_cancel_remove_and_prune_enforce_scope() {
     );
     let Proto(reply) = prune_tasks(
         State(m.clone()),
-        Extension(scoped("alice")),
+        Extension(Cap::scoped("alice")),
         HeaderMap::new(),
         Query(PruneTasksQuery { all: false }),
     )
@@ -1051,14 +1047,14 @@ async fn parent_worker_cancellation_requires_supervision_and_preserves_recipient
             .await
             .unwrap();
         assert_eq!(
-            worker_tasks::followup_target(&manager, &scoped("parent"), "parent", &task.id)
+            worker_tasks::followup_target(&manager, &Cap::scoped("parent"), "parent", &task.id)
                 .await
                 .is_ok(),
             access.followup
         );
         let result = cancel_tasks(
             State(manager.clone()),
-            Extension(scoped("parent")),
+            Extension(Cap::scoped("parent")),
             caller("parent"),
             Proto(wire::RemoveTasksReq {
                 ids: vec![task.id.clone()],
@@ -1072,7 +1068,7 @@ async fn parent_worker_cancellation_requires_supervision_and_preserves_recipient
             assert_eq!(result.tasks[0].status, "canceled");
             assert_eq!(result.tasks[0].note.as_deref(), Some("progress"));
             let rejected =
-                worker_tasks::followup_target(&manager, &scoped("parent"), "parent", &task.id)
+                worker_tasks::followup_target(&manager, &Cap::scoped("parent"), "parent", &task.id)
                     .await
                     .unwrap_err();
             assert_eq!(
@@ -1241,11 +1237,11 @@ async fn followup_destination_preserves_identity_and_missing_worker_errors() {
     manager.sessions.sync_from_config().await;
     // Scoped parents lose permission before missing-destination details are exposed.
     let scoped_error =
-        worker_tasks::followup_target(&manager, &scoped("parent"), "parent", &task.id)
+        worker_tasks::followup_target(&manager, &Cap::scoped("parent"), "parent", &task.id)
             .await
             .unwrap_err();
     let unknown =
-        worker_tasks::followup_target(&manager, &scoped("parent"), "parent", "no-such-task")
+        worker_tasks::followup_target(&manager, &Cap::scoped("parent"), "parent", "no-such-task")
             .await
             .unwrap_err();
     assert_eq!(unknown.message, scoped_error.message);
@@ -1273,7 +1269,7 @@ async fn generic_task_updates_obey_cancellation_policy() {
         let task = mailbox_task(&m, "alice", "bob", "work").await.unwrap();
         update_task(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             Path(task.id.clone()),
             Proto(wire::UpdateTaskReq {
@@ -1287,7 +1283,7 @@ async fn generic_task_updates_obey_cancellation_policy() {
         .unwrap();
         let result = update_task(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             Path(task.id.clone()),
             Proto(wire::UpdateTaskReq {
@@ -1322,11 +1318,11 @@ async fn only_the_sender_or_root_may_reopen_a_finished_task_with_a_followup() {
     let task = mailbox_task(&m, "alice", "bob", "project work")
         .await
         .unwrap();
-    let other = worker_tasks::followup_destination(&m, &scoped("carol"), "carol", &task.id)
+    let other = worker_tasks::followup_destination(&m, &Cap::scoped("carol"), "carol", &task.id)
         .await
         .unwrap();
     assert!(!other.may_reopen);
-    let sender = worker_tasks::followup_destination(&m, &scoped("alice"), "alice", &task.id)
+    let sender = worker_tasks::followup_destination(&m, &Cap::scoped("alice"), "alice", &task.id)
         .await
         .unwrap();
     assert!(sender.may_reopen);
@@ -1365,9 +1361,10 @@ async fn project_task_actions_use_current_policy_and_preserve_recipient_transiti
     ] {
         m.config_authority.write().await.sessions[2].permissions =
             serde_json::from_value(serde_json::json!({"followup":scope, "cancel":scope})).unwrap();
-        let result = worker_tasks::followup_target(&m, &scoped("carol"), "carol", &task.id).await;
+        let result =
+            worker_tasks::followup_target(&m, &Cap::scoped("carol"), "carol", &task.id).await;
         assert_eq!(result.is_ok(), allowed);
-        let error = worker_tasks::followup_target(&m, &scoped("carol"), "carol", &outside.id)
+        let error = worker_tasks::followup_target(&m, &Cap::scoped("carol"), "carol", &outside.id)
             .await
             .unwrap_err();
         assert_eq!(operation_error(error).0, StatusCode::FORBIDDEN);
@@ -1391,7 +1388,7 @@ async fn project_task_actions_use_current_policy_and_preserve_recipient_transiti
     assert_eq!(
         cancel_tasks(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             request()
         )
@@ -1403,7 +1400,7 @@ async fn project_task_actions_use_current_policy_and_preserve_recipient_transiti
     assert_eq!(
         cancel_tasks(
             State(m.clone()),
-            Extension(scoped("carol")),
+            Extension(Cap::scoped("carol")),
             HeaderMap::new(),
             request()
         )
@@ -1416,7 +1413,7 @@ async fn project_task_actions_use_current_policy_and_preserve_recipient_transiti
         serde_json::from_value(serde_json::json!({"cancel":"project_agents"})).unwrap();
     let result = cancel_tasks(
         State(m.clone()),
-        Extension(scoped("carol")),
+        Extension(Cap::scoped("carol")),
         HeaderMap::new(),
         request(),
     )
@@ -1457,20 +1454,30 @@ async fn only_the_recipient_may_revise_a_final_result() {
         )
     };
     let task = mailbox_task(&m, "alice", "bob", "work").await.unwrap();
-    update(scoped("bob"), HeaderMap::new(), task.id.clone(), "done")
-        .await
-        .unwrap();
+    update(
+        Cap::scoped("bob"),
+        HeaderMap::new(),
+        task.id.clone(),
+        "done",
+    )
+    .await
+    .unwrap();
     for (cap, headers) in [
-        (scoped("carol"), HeaderMap::new()),
-        (scoped("alice"), HeaderMap::new()),
+        (Cap::scoped("carol"), HeaderMap::new()),
+        (Cap::scoped("alice"), HeaderMap::new()),
         (Cap::Root, caller("host")),
     ] {
         let refused = update(cap, headers, task.id.clone(), "failed").await;
         assert_eq!(refused.unwrap_err().0, StatusCode::BAD_REQUEST);
     }
-    let Proto(revised) = update(scoped("bob"), HeaderMap::new(), task.id.clone(), "failed")
-        .await
-        .unwrap();
+    let Proto(revised) = update(
+        Cap::scoped("bob"),
+        HeaderMap::new(),
+        task.id.clone(),
+        "failed",
+    )
+    .await
+    .unwrap();
     assert_eq!(revised.task.unwrap().status, "failed");
     let Proto(revised) = update(Cap::Root, caller("bob"), task.id.clone(), "done")
         .await
@@ -1478,10 +1485,15 @@ async fn only_the_recipient_may_revise_a_final_result() {
     assert_eq!(revised.task.unwrap().status, "done");
 
     let own = mailbox_task(&m, "alice", "alice", "self").await.unwrap();
-    update(scoped("alice"), HeaderMap::new(), own.id.clone(), "done")
-        .await
-        .unwrap();
-    let Proto(revised) = update(scoped("alice"), HeaderMap::new(), own.id, "failed")
+    update(
+        Cap::scoped("alice"),
+        HeaderMap::new(),
+        own.id.clone(),
+        "done",
+    )
+    .await
+    .unwrap();
+    let Proto(revised) = update(Cap::scoped("alice"), HeaderMap::new(), own.id, "failed")
         .await
         .unwrap();
     assert_eq!(revised.task.unwrap().status, "failed");
@@ -1511,7 +1523,7 @@ async fn mailbox_direction_follows_identities_after_a_rename() {
     let list = |direction| {
         list_tasks(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             Query(ListTasksQuery {
                 all: false,
@@ -1574,7 +1586,7 @@ async fn a_recipient_cannot_remove_or_prune_the_result_its_sender_reads() {
     assert_eq!(
         remove_task(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             Path(task.id.clone()),
         )
@@ -1586,7 +1598,7 @@ async fn a_recipient_cannot_remove_or_prune_the_result_its_sender_reads() {
     assert_eq!(
         prune_tasks(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             Query(PruneTasksQuery { all: false }),
         )
@@ -1598,7 +1610,7 @@ async fn a_recipient_cannot_remove_or_prune_the_result_its_sender_reads() {
     );
     let Proto(reply) = one_task(
         State(m.clone()),
-        Extension(scoped("alice")),
+        Extension(Cap::scoped("alice")),
         HeaderMap::new(),
         Path(task.id.clone()),
     )
@@ -1622,7 +1634,7 @@ async fn only_the_finish_gate_sets_checking_and_only_a_finish_skips_it() {
     for (status, skip) in [("checking", None), ("working", Some("docs only"))] {
         let error = update_task(
             State(m.clone()),
-            Extension(scoped("bob")),
+            Extension(Cap::scoped("bob")),
             HeaderMap::new(),
             Path(task.id.clone()),
             Proto(wire::UpdateTaskReq {
@@ -1639,7 +1651,7 @@ async fn only_the_finish_gate_sets_checking_and_only_a_finish_skips_it() {
     // Without a gated project, a finish that skips the checks is an ordinary finish.
     let Proto(reply) = update_task(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(Cap::scoped("bob")),
         HeaderMap::new(),
         Path(task.id.clone()),
         Proto(wire::UpdateTaskReq {
@@ -1680,7 +1692,7 @@ async fn finish_as(
 ) -> Result<wire::Task, crate::api::protobuf::ApiError> {
     update_task(
         State(m.clone()),
-        Extension(scoped(who)),
+        Extension(Cap::scoped(who)),
         HeaderMap::new(),
         Path(id.to_owned()),
         Proto(wire::UpdateTaskReq {
@@ -1841,7 +1853,7 @@ async fn fields_are_refused_on_tasks_without_a_declaration_and_on_other_updates(
     );
     let (status, error) = update_task(
         State(m.clone()),
-        Extension(scoped("bob")),
+        Extension(Cap::scoped("bob")),
         HeaderMap::new(),
         Path(task.id.clone()),
         Proto(wire::UpdateTaskReq {

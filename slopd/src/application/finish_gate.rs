@@ -130,7 +130,7 @@ impl FinishGates {
             })
             .await?;
         #[cfg(test)]
-        super::worktrees::test_pause(&self.app.sessions.finish_round_pause).await;
+        crate::test_support::pause_at(&self.app.sessions.finish_round_pause).await;
         self.app.sessions.notify_task(&task).await;
         self.round(task, Some(gated)).await.map(Some)
     }

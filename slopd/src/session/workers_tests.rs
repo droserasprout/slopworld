@@ -527,9 +527,7 @@ async fn worker_start_failure_retains_only_durable_session_and_its_new_checkout(
     };
     for durable in [false, true] {
         let (manager, root) = worker_runtime_fixture().await;
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        *manager.reader_attach_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+        let (reached, release) = crate::test_support::pause(&manager.reader_attach_pause);
         let owner = manager.clone();
         let operation = tokio::spawn(async move {
             Workers::new(&crate::application::Application::from_runtime(&owner))
@@ -582,9 +580,7 @@ async fn cancelled_worker_start_finishes_commit_and_preserves_attached_checkout(
         return;
     };
     let (manager, root) = worker_runtime_fixture().await;
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *manager.reader_attach_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&manager.reader_attach_pause);
     let owner = manager.clone();
     let operation = tokio::spawn(async move {
         Workers::new(&crate::application::Application::from_runtime(&owner))
@@ -868,16 +864,12 @@ async fn custom_worker_names_are_exact_and_reject_every_occupied_namespace() {
         .await;
 }
 
-type Pause = Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;
-
 /// Hold the next worktree creation at `slot` and return its release.
 async fn paused_at(
-    slot: &Pause,
+    slot: &crate::test_support::Pause,
     start: impl std::future::Future<Output = ()>,
 ) -> Arc<tokio::sync::Notify> {
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *slot.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(slot);
     start.await;
     tokio::time::timeout(Duration::from_secs(20), reached.notified())
         .await
@@ -990,15 +982,7 @@ async fn failed_git_inspection_releases_the_name_and_leaves_no_worktree() {
     })
     .await;
     // The requested branch appears while the spawn waits, so worktree creation refuses it.
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(root.join("repo"))
-            .args(["branch", "worker-checkout"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::test_support::run_git(&root.join("repo"), &["branch", "worker-checkout"]);
     release.notify_one();
     let error = joined(operation.unwrap()).await.err().unwrap();
     assert!(format!("{error:#}").contains("already exists"), "{error:#}");

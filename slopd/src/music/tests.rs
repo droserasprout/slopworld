@@ -203,16 +203,7 @@ async fn transports_cannot_bypass_the_music_transition_gate() {
 async fn failed_stop_retains_player_for_retry_and_repeated_stop_is_harmless() {
     let owner = crate::test_support::TmuxSocket::new();
     let tmux = crate::tmux::Tmux::new(&owner.path);
-    tmux.spawn(
-        "player",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        true,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_idle("player", true).await.unwrap();
     tmux.mark_ncspot("player").await.unwrap();
     let sessions = TestSessions::new(vec!["player".into()], tmux.clone());
     let music = Music::new(tmux.clone());
@@ -247,16 +238,7 @@ async fn failed_stop_retains_player_for_retry_and_repeated_stop_is_harmless() {
 async fn invalid_selection_and_missing_station_leave_managed_player_running() {
     let owner = crate::test_support::TmuxSocket::new();
     let tmux = crate::tmux::Tmux::new(&owner.path);
-    tmux.spawn(
-        "player",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        true,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_idle("player", true).await.unwrap();
     tmux.mark_ncspot("player").await.unwrap();
     let sessions = TestSessions::new(vec!["player".into()], tmux.clone());
     let music = Music::new(tmux.clone());
@@ -391,16 +373,7 @@ async fn polling_holds_player_ownership_until_ipc_and_volume_persistence_finish(
     let listener = tokio::net::UnixListener::bind(socket_dir.join("ncspot.sock")).unwrap();
     let owner = crate::test_support::TmuxSocket::new();
     let tmux = crate::tmux::Tmux::new(&owner.path);
-    tmux.spawn(
-        "player",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        true,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_idle("player", true).await.unwrap();
     tmux.mark_ncspot("player").await.unwrap();
     let sessions = TestSessions::new(vec!["player".into()], tmux.clone());
     let music = Music::new(tmux.clone());
@@ -612,16 +585,7 @@ async fn failed_marker_probe_does_not_latch_a_live_player_as_exited() {
     let root = crate::test_support::fixture("music-probe");
     let owner = crate::test_support::TmuxSocket::new();
     let tmux = crate::tmux::Tmux::new(&owner.path);
-    tmux.spawn(
-        "player",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        true,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_idle("player", true).await.unwrap();
     tmux.mark_ncspot("player").await.unwrap();
     let music = Music::new(tmux.clone());
     music

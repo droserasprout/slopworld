@@ -1,13 +1,5 @@
 use super::*;
 use crate::config::{Config, ProjectCfg};
-use crate::credentials::AgentCredential;
-
-fn scoped(grantor: &str) -> Cap {
-    Cap::Scoped(AgentCredential {
-        grantor: grantor.into(),
-        revoked: Default::default(),
-    })
-}
 
 async fn configured_manager() -> App {
     let manager = crate::application::test_application(Config {
@@ -39,7 +31,7 @@ async fn session_reads_filter_scope_and_stop_exposing_revoked_targets() {
             .collect::<Vec<_>>(),
         ["agent", "private"]
     );
-    let cap = scoped("agent");
+    let cap = Cap::scoped("agent");
     let visible = list(State(manager.clone()), Extension(cap.clone()))
         .await
         .unwrap()
@@ -97,7 +89,7 @@ async fn session_diagnostics_hide_unscoped_names_and_report_authorized_missing_t
             for name in ["private", "missing"] {
                 let (status, Proto(error)) = $handler(
                     State(manager.clone()),
-                    Extension(scoped("agent")),
+                    Extension(Cap::scoped("agent")),
                     Path(name.into()),
                 )
                 .await
@@ -105,7 +97,7 @@ async fn session_diagnostics_hide_unscoped_names_and_report_authorized_missing_t
                 assert_eq!(status, StatusCode::FORBIDDEN);
                 assert_eq!(error.error, format!("not allowed: {name}"));
             }
-            for cap in [Cap::Root, scoped("missing")] {
+            for cap in [Cap::Root, Cap::scoped("missing")] {
                 let (status, Proto(error)) = $handler(
                     State(manager.clone()),
                     Extension(cap),
@@ -126,7 +118,7 @@ async fn session_diagnostics_hide_unscoped_names_and_report_authorized_missing_t
 #[tokio::test]
 async fn label_updates_require_write_access_and_preserve_state_on_invalid_input() {
     let manager = configured_manager().await;
-    for cap in [scoped("unrelated"), scoped("private")] {
+    for cap in [Cap::scoped("unrelated"), Cap::scoped("private")] {
         assert_eq!(
             set_label(
                 State(manager.clone()),
@@ -143,7 +135,7 @@ async fn label_updates_require_write_access_and_preserve_state_on_invalid_input(
         );
     }
     assert!(manager.sessions.config().await.sessions[0].label.is_none());
-    for cap in [Cap::Root, scoped("agent")] {
+    for cap in [Cap::Root, Cap::scoped("agent")] {
         assert!(
             set_label(
                 State(manager.clone()),
@@ -225,7 +217,7 @@ async fn creating_sessions_is_root_only_and_duplicate_failure_keeps_existing_con
     };
     let (status, Proto(error)) = create(
         State(manager.clone()),
-        Extension(scoped("caller")),
+        Extension(Cap::scoped("caller")),
         request(),
     )
     .await
@@ -266,17 +258,12 @@ async fn session_actions_require_own_access_and_keep_response_shapes() {
     let name = format!("missing-{}", uuid::Uuid::new_v4());
     macro_rules! check {
             ($action:ident, $status:expr) => {
-                let cap = Cap::Scoped(AgentCredential {
-                    grantor: "caller".into(),
-                    revoked: Default::default(),
-                });
+                let cap = Cap::scoped("caller");
                 let (status, Proto(body)) = $action(State(manager.clone()), Extension(cap), Path(name.clone())).await.unwrap_err();
         let body = serde_json::to_value(body).unwrap();
                 assert_eq!(status, StatusCode::FORBIDDEN);
                 assert_eq!(body, json!({ "error": format!("not allowed: {name}") }));
-                for cap in [Cap::Root, Cap::Scoped(AgentCredential {
-                    grantor: name.clone(), revoked: Default::default(),
-                })] {
+                for cap in [Cap::Root, Cap::scoped(name.clone())] {
                     let response = $action(State(manager.clone()), Extension(cap), Path(name.clone())).await;
                     if $status == StatusCode::OK {
                         let Proto(body) = response.expect("stop returns an acknowledgment");
@@ -314,7 +301,7 @@ async fn lifecycle_permission_covers_starting_an_own_worker_like_resume() {
         ..Default::default()
     });
     manager.sessions.sync_from_config().await;
-    let cap = scoped("parent");
+    let cap = Cap::scoped("parent");
     for (scope, allowed) in [("deny", false), ("own_workers", true)] {
         manager.config_authority.write().await.sessions[0].permissions =
             serde_json::from_value(json!({ "lifecycle": scope })).unwrap();
@@ -347,10 +334,7 @@ async fn configured_session_stop_requires_the_agents_own_grant() {
         ..Default::default()
     });
     for grantor in ["other", "agent"] {
-        let cap = Cap::Scoped(AgentCredential {
-            grantor: grantor.into(),
-            revoked: Default::default(),
-        });
+        let cap = Cap::scoped(grantor);
         let result = stop(State(manager.clone()), Extension(cap), Path("agent".into())).await;
         if grantor == "other" {
             assert_eq!(result.unwrap_err().0, StatusCode::FORBIDDEN);
@@ -381,10 +365,7 @@ async fn replacing_session_configuration_is_root_only_and_root_can_change_sandbo
     };
     let original = manager.sessions.config().await;
 
-    let cap = Cap::Scoped(AgentCredential {
-        grantor: "caller".into(),
-        revoked: Default::default(),
-    });
+    let cap = Cap::scoped("caller");
     let (status, Proto(body)) = update(
         State(manager.clone()),
         Extension(cap),

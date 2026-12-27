@@ -56,51 +56,17 @@ pub(crate) fn test_manager_with_socket(
         ),
     );
     let application = Arc::new(application);
-    let services = application.session_services();
-    let storage = workspace.session_storage();
-    Arc::new(SessionRuntime {
-        frame_commit_pause: Mutex::new(None),
-        scroll_capture_pause: Mutex::new(None),
-        reader_attach_pause: Mutex::new(None),
-        worktree_allocation_pause: Mutex::new(None),
-        worktree_removal_pause: Mutex::new(None),
-        landing_record_pause: Mutex::new(None),
-        finish_round_pause: Mutex::new(None),
-        landing_merge_pause: Mutex::new(None),
-        worktree_rebase_pause: Mutex::new(None),
-        worktree_inspection_pause: Mutex::new(None),
-        input_sink: Mutex::new(None),
-        _test_directory: Some(TestDirectory(directory)),
+    let host_records =
+        crate::application::HostRecords::new(workspace.clone(), config_authority.clone());
+    let mut runtime = SessionRuntime::new(
+        workspace.session_storage(),
+        application.session_services(),
         tmux,
-        host_records: crate::application::HostRecords::new(
-            workspace.clone(),
-            config_authority.clone(),
-        ),
-        identities: storage.identities,
-        worktrees: storage.worktrees,
-        workspace,
         config_authority,
-        live: RwLock::new(HashMap::new()),
-        temp: RwLock::new(HashMap::new()),
-        host_metadata: HostMetadataPoll::default(),
-        signals: super::Signals::new(),
-        scroll_cache: Mutex::new(HashMap::new()),
-        activity_mutation: tokio::sync::Mutex::new(()),
-        activity_cache: storage.activity_cache,
-        tasks: services.tasks,
-        worker_failures: worker_failures::PendingWorkerFailures::default(),
-        events: services.events,
-        notifications: services.notifications,
-        departures: services.departures,
-        application,
-        session_boundary: Arc::new(tokio::sync::RwLock::new(())),
-        terminal_boundaries: Mutex::new(HashMap::new()),
-        terminal_resizes: Mutex::new(HashMap::new()),
-        size_owners: Default::default(),
-        worker_spawn: tokio::sync::Mutex::new(()),
-        worker_names: Arc::default(),
-        title_pushes: Default::default(),
-    })
+        host_records,
+    );
+    runtime._test_directory = Some(TestDirectory(directory));
+    Arc::new(runtime)
 }
 
 // Declared last in the fixture's lifetime: SessionRuntime resources no longer use it on drop.

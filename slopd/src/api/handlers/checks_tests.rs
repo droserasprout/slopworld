@@ -7,10 +7,7 @@ fn scoped(grantor: &str) -> (Cap, HeaderMap) {
         crate::shared::protocol::SESSION_HEADER,
         grantor.parse().unwrap(),
     );
-    let cap = Cap::Scoped(crate::credentials::AgentCredential {
-        grantor: grantor.into(),
-        revoked: Default::default(),
-    });
+    let cap = Cap::scoped(grantor);
     (cap, headers)
 }
 

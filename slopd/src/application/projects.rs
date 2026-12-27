@@ -274,7 +274,7 @@ impl Projects {
             .execute_or_restore(&self.app.workspace.configuration)
             .await?;
         #[cfg(test)]
-        super::worktrees::test_pause(&self.app.workspace.worktrees.relocation_pause).await;
+        crate::test_support::pause_at(&self.app.workspace.worktrees.relocation_pause).await;
         let result = match self.prepare(replacement).await {
             Ok(Some(prepared)) => {
                 if relocations.has_moves() {
@@ -473,7 +473,7 @@ pub(crate) async fn catalog(app: &super::Application) -> Catalog {
     *builds += 1;
     let revision = *builds;
     #[cfg(test)]
-    app.services.projects_push.paused().await;
+    crate::test_support::pause_at(&app.services.projects_push.pause).await;
     let projects = list(&*app.config_authority.read_config().await);
     let configs: Vec<_> = projects.iter().map(|p| p.config.clone()).collect();
     let checkouts = super::worktrees::Worktrees::new(app)
@@ -505,12 +505,7 @@ pub(crate) struct CatalogPush {
     builds: tokio::sync::Mutex<u64>,
     /// Tests: park the next build once numbered, as if its inspection were slow.
     #[cfg(test)]
-    pause: std::sync::Mutex<
-        Option<(
-            std::sync::Arc<tokio::sync::Notify>,
-            std::sync::Arc<tokio::sync::Notify>,
-        )>,
-    >,
+    pause: crate::test_support::Pause,
 }
 
 #[derive(Default)]
@@ -540,15 +535,6 @@ impl CatalogPush {
                 });
             }
         });
-    }
-
-    #[cfg(test)]
-    async fn paused(&self) {
-        let pause = self.pause.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some((reached, release)) = pause {
-            reached.notify_one();
-            release.notified().await;
-        }
     }
 
     /// Records a request; true when the caller must start the build.

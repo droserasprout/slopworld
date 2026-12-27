@@ -62,39 +62,29 @@ pub struct SessionRuntime {
     pub(super) worker_names: Arc<Mutex<std::collections::HashSet<String>>>,
     pub(super) title_pushes: super::title_pushes::TitlePushes,
     #[cfg(test)]
-    pub(super) frame_commit_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(super) frame_commit_pause: crate::test_support::Pause,
     #[cfg(test)]
-    pub(super) scroll_capture_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(super) scroll_capture_pause: crate::test_support::Pause,
     #[cfg(test)]
-    pub(super) reader_attach_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(super) reader_attach_pause: crate::test_support::Pause,
     #[cfg(test)]
-    pub(crate) worktree_inspection_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) worktree_inspection_pause: crate::test_support::Pause,
     #[cfg(test)]
-    pub(crate) worktree_allocation_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) worktree_allocation_pause: crate::test_support::Pause,
     #[cfg(test)]
-    pub(crate) worktree_removal_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) worktree_removal_pause: crate::test_support::Pause,
     /// Holds a land after it saved its receipt, under the worktree mutation guard.
     #[cfg(test)]
-    pub(crate) landing_record_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) landing_record_pause: crate::test_support::Pause,
     /// Holds a checked land before its merge.
     #[cfg(test)]
-    pub(crate) landing_merge_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) landing_merge_pause: crate::test_support::Pause,
     /// Holds a rebase after it claimed its worktree, before Git runs.
     #[cfg(test)]
-    pub(crate) worktree_rebase_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) worktree_rebase_pause: crate::test_support::Pause,
     /// Holds a gated finish between its `checking` commit and its round.
     #[cfg(test)]
-    pub(crate) finish_round_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+    pub(crate) finish_round_pause: crate::test_support::Pause,
     #[cfg(test)]
     pub(super) input_sink: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Input>>>,
     #[cfg(test)]

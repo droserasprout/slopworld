@@ -382,11 +382,7 @@ async fn a_list_waits_for_a_title_delta_that_read_its_rows_first() {
         .await;
     let mut events = manager.application.subscribe();
 
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    manager
-        .title_pushes
-        .pause_next_delta(reached.clone(), release.clone());
+    let (reached, release) = crate::test_support::pause(&manager.title_pushes.delta_pause);
     let delta = tokio::spawn({
         let manager = manager.clone();
         async move { manager.announce_titles(vec!["agent".into()]).await }
@@ -736,9 +732,7 @@ async fn capture_retries_after_competing_idle_decay() {
     // Frames stream only to panes a client watches.
     let _watch = manager.watching("agent");
 
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&manager.frame_commit_pause);
     let capture = manager.apply_frame("agent", test_frame("new", 2));
     tokio::pin!(capture);
     tokio::select! { () = reached.notified() => {}, () = capture.as_mut() => panic!("capture committed before pause") }
@@ -792,9 +786,7 @@ async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
     row.set_state(State::Working);
     row.capture.emu = Some(emu.clone());
     manager.live.write().await.insert("agent".into(), row);
-    let reached = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&manager.frame_commit_pause);
     emu.lock().unwrap().feed(b"output\x07");
     let capture = manager.render_and_broadcast("agent", &emu);
     tokio::pin!(capture);
@@ -920,9 +912,7 @@ async fn capture_cannot_commit_to_a_replacement_with_matching_counters() {
         row.role = SessionRole::Agent(AgentLifetime::Temporary);
         row.capture.emu = Some(emu.clone());
         manager.live.write().await.insert("agent".into(), row);
-        let reached = Arc::new(tokio::sync::Notify::new());
-        let release = Arc::new(tokio::sync::Notify::new());
-        *manager.frame_commit_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+        let (reached, release) = crate::test_support::pause(&manager.frame_commit_pause);
         emu.lock().unwrap().feed(b"old output");
         let capture = manager.render_and_broadcast("agent", &emu);
         tokio::pin!(capture);

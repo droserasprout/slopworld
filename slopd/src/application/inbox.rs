@@ -113,26 +113,10 @@ pub(crate) struct InboxRuntime {
     askers_seen: Mutex<Option<AskerCheckpoint>>,
     /// Test hook: a committed ask waits here before its effects.
     #[cfg(test)]
-    pub(crate) ask_pause: Pause,
+    pub(crate) ask_pause: crate::test_support::Pause,
     /// Test hook: reconciliation waits here after reading a page of answers to replay.
     #[cfg(test)]
-    pub(crate) replay_pause: Pause,
-}
-
-/// A test hook: the first task to reach it signals `.0`, then waits for `.1`.
-#[cfg(test)]
-pub(crate) type Pause = Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;
-
-#[cfg(test)]
-pub(crate) async fn pause_at(pause: &Pause) {
-    let pause = pause
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
-    if let Some((reached, release)) = pause {
-        reached.notify_one();
-        release.notified().await;
-    }
+    pub(crate) replay_pause: crate::test_support::Pause,
 }
 
 impl InboxRuntime {
@@ -298,7 +282,7 @@ impl<'a> Inbox<'a> {
             let inbox = Inbox::new(&app);
             let committed = inbox.store().ask(request, unix_ms()).await;
             #[cfg(test)]
-            pause_at(&inbox.runtime().ask_pause).await;
+            crate::test_support::pause_at(&inbox.runtime().ask_pause).await;
             let decision = inbox.publish(committed).await?;
             if matches!(decision.asker, Actor::Agent { .. }) {
                 // After the commit: a check that ran before the insert missed this one.
@@ -421,7 +405,7 @@ impl<'a> Inbox<'a> {
                 .answered_about_cards(cursor, REPLAY_PAGE)
                 .await?;
             #[cfg(test)]
-            pause_at(&self.runtime().replay_pause).await;
+            crate::test_support::pause_at(&self.runtime().replay_pause).await;
             let answers = page.iter().filter_map(card_activity).collect();
             self.record_on_cards(answers)
                 .await

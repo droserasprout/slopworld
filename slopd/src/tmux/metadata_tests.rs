@@ -101,16 +101,7 @@ async fn worker_configuration_metadata_round_trips_without_credentials() {
 async fn batched_options_keep_values_that_look_like_command_separators() {
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = Tmux::new(&socket.path);
-    tmux.spawn(
-        "shell",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        true,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_idle("shell", true).await.unwrap();
     for (project, path) in [(";", "/a;"), ("a; b", "/a\\;"), ("\\", "/a;;")] {
         tmux.set_host_metadata("shell", project, path)
             .await
@@ -127,9 +118,7 @@ async fn a_failed_host_query_is_not_an_answer() {
     let socket = crate::test_support::TmuxSocket::new();
     let tmux = Tmux::new(&socket.path);
     for (name, host) in [("shell", true), ("agent", false)] {
-        tmux.spawn(name, "/tmp", 80, 24, &["sleep".into(), "60".into()], host)
-            .await
-            .unwrap();
+        tmux.spawn_idle(name, host).await.unwrap();
         assert_eq!(tmux.is_host(name).await.unwrap(), host);
     }
     tmux.fail_next_option_query_for_test(HOST);

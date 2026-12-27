@@ -1,27 +1,17 @@
 use super::*;
+use crate::test_support::run_git;
 use std::fs;
 use std::time::Duration;
 use tokio::sync::mpsc;
-
-fn git(dir: &Path, args: &[&str]) -> bool {
-    crate::test_support::git()
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .unwrap()
-        .status
-        .success()
-}
 
 fn repository() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap().join("repo");
     fs::create_dir(&root).unwrap();
-    assert!(git(&root, &["init", "-q", "-b", "main"]));
+    run_git(&root, &["init", "-q", "-b", "main"]);
     fs::write(root.join("f1"), "one\n").unwrap();
-    assert!(git(&root, &["add", "-A"]));
-    assert!(git(&root, &["commit", "-qm", "first"]));
+    run_git(&root, &["add", "-A"]);
+    run_git(&root, &["commit", "-qm", "first"]);
     (dir, root)
 }
 
@@ -111,7 +101,7 @@ async fn a_checkout_too_large_to_watch_stays_unwalked_when_subscribed_again() {
     // A replaced root is walked at once.
     fs::rename(&root, dir.path().join("away")).unwrap();
     fs::create_dir(&root).unwrap();
-    assert!(git(&root, &["init", "-q"]));
+    run_git(&root, &["init", "-q"]);
     second.retry();
     assert_eq!(next(&mut second_changes).await, Some(CheckoutChange::Armed));
 }

@@ -294,9 +294,7 @@ async fn removal_deletes_the_checkout_with_no_session_boundary_held() {
         })
         .await
         .unwrap();
-    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
-    *manager.worktree_removal_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&manager.worktree_removal_pause);
     let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
     let removal = tokio::spawn({
         let worktrees = worktrees.clone();

@@ -7,7 +7,6 @@ use crate::test_support::run_git;
 use crate::worktrees::WorktreePhase;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::Notify;
 
 const PROJECT: &str = "2222222222222222";
 const TREE: &str = "1111111111111111";
@@ -336,8 +335,7 @@ async fn a_failure_the_worker_cannot_receive_fails_the_task() {
 async fn a_dropped_finish_still_runs_and_settles_its_round() {
     let fixture = Fixture::new("true", 2, true, TREE).await;
     let task = fixture.task().await;
-    let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    *fixture._manager.finish_round_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&fixture._manager.finish_round_pause);
     let gates = FinishGates::new(&fixture.app);
     let request = worker();
     let finish = gates.finish(&request, &task.id, None, None, None);
@@ -432,8 +430,7 @@ async fn a_late_undeliverable_failure_leaves_the_next_finish_alone() {
 async fn runs_that_cannot_be_recorded_are_canceled_and_fail_the_finish() {
     let fixture = Fixture::new("sleep 30", 2, true, TREE).await;
     let task = fixture.task().await;
-    let (reached, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    *fixture._manager.finish_round_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&fixture._manager.finish_round_pause);
     // The task is `checking` on disk; the next write names its runs.
     let fault = async {
         reached.notified().await;

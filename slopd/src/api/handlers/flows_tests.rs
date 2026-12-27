@@ -41,10 +41,7 @@ fn caller(name: &str) -> HeaderMap {
 
 /// An agent's own scoped token.
 fn scoped(name: &str) -> (Cap, HeaderMap) {
-    let cap = Cap::Scoped(crate::credentials::AgentCredential {
-        grantor: name.into(),
-        revoked: Default::default(),
-    });
+    let cap = Cap::scoped(name);
     (cap, caller(name))
 }
 

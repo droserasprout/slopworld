@@ -241,13 +241,7 @@ impl SessionRuntime {
                 return None;
             }
             #[cfg(test)]
-            {
-                let pause = self.frame_commit_pause.lock().unwrap().take();
-                if let Some((reached, release)) = pause {
-                    reached.notify_one();
-                    release.notified().await;
-                }
-            }
+            crate::test_support::pause_at(&self.frame_commit_pause).await;
             match self
                 .commit_frame(name, &previous, frame, delta, captured_at)
                 .await

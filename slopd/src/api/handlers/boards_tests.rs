@@ -1,9 +1,6 @@
 //! Exercise the public protobuf routes with the same codec as slopctl.
 use super::*;
-use crate::{
-    credentials::AgentCredential,
-    shared::{http_wire, protocol::routes},
-};
+use crate::shared::{http_wire, protocol::routes};
 use axum::{body::Body, http::Request};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -88,13 +85,6 @@ async fn board_app() -> App {
     app
 }
 
-fn scoped(name: &str) -> Cap {
-    Cap::Scoped(AgentCredential {
-        grantor: name.into(),
-        revoked: Default::default(),
-    })
-}
-
 async fn save_worktree(app: &App, id: &str, name: &str) {
     let tree = crate::worktrees::Worktree {
         id: id.into(),
@@ -150,7 +140,7 @@ impl LinkedCard {
             })
             .await
             .unwrap();
-        let agent = scoped("reviewer");
+        let agent = Cap::scoped("reviewer");
         let board = call(&app, &agent, None).await["boards"][0].clone();
         let card = Self {
             app,
@@ -214,7 +204,7 @@ async fn agent_and_human_observe_one_ordered_card_with_its_discussion() {
     let app = board_app().await;
     // A worktree link names the checkout; the board stores the record's ID.
     save_worktree(&app, "00000000000000aa", "project-boards").await;
-    let agent = scoped("reviewer");
+    let agent = Cap::scoped("reviewer");
     let edit = |action: &str| json!({"action":action,"board":"0000000000000001"});
     let mut add = edit("add-column");
     add["text"] = json!("Review");
@@ -301,7 +291,7 @@ async fn agent_and_human_observe_one_ordered_card_with_its_discussion() {
             StatusCode::FORBIDDEN
         );
         assert_eq!(call(&app, &agent, None).await, before);
-        let moderator = scoped("moderator");
+        let moderator = Cap::scoped("moderator");
         let after = call(&app, &moderator, Some(op)).await;
         let retained = after["boards"][1]["columns"][0]["cards"][0][field]
             .as_array()
@@ -314,7 +304,7 @@ async fn agent_and_human_observe_one_ordered_card_with_its_discussion() {
 async fn saved_board_and_attachment_permissions_apply_to_the_same_credential() {
     use crate::config::{AgentPermissions, transactions::ConfigMutation};
     let app = board_app().await;
-    let cap = scoped("reviewer");
+    let cap = Cap::scoped("reviewer");
     let save = |permissions: AgentPermissions| {
         let app = app.clone();
         async move {
@@ -387,8 +377,8 @@ async fn saved_board_and_attachment_permissions_apply_to_the_same_credential() {
 #[tokio::test]
 async fn reverse_lookup_and_mutations_only_expose_selected_boards() {
     let app = board_app().await;
-    let reviewer = scoped("reviewer");
-    let moderator = scoped("moderator");
+    let reviewer = Cap::scoped("reviewer");
+    let moderator = Cap::scoped("moderator");
     let root = call(&app, &Cap::Root, None).await;
     for board in root["boards"].as_array().unwrap() {
         let id = board["id"].as_str().unwrap();
@@ -453,7 +443,7 @@ async fn disabling_board_hides_cards_until_project_enables_it_again() {
     .await;
     let disable = json!({"board":id,"action":"disable-board"});
     assert_eq!(
-        response(&app, &scoped("moderator"), Some(disable.clone()))
+        response(&app, &Cap::scoped("moderator"), Some(disable.clone()))
             .await
             .0,
         StatusCode::FORBIDDEN
@@ -521,7 +511,7 @@ async fn post_edit(app: &App, cap: &Cap, edit: &wire::BoardEdit) -> StatusCode {
 #[tokio::test]
 async fn pictures_above_the_default_body_limit_round_trip_for_readers_of_their_board() {
     let app = board_app().await;
-    let reviewer = scoped("reviewer");
+    let reviewer = Cap::scoped("reviewer");
     let root = call(&app, &Cap::Root, None).await;
     for board in root["boards"].as_array().unwrap() {
         let add = json!({"board":board["id"],"action":"add-card","column":board["columns"][0]["id"],"text":"shot"});
@@ -609,18 +599,18 @@ async fn scoped_reads_are_conditional_within_their_scope() {
     assert!(same.unchanged && same.boards.is_empty() && same.can_admin);
     // Permissions shape a scoped view, so its revision names the scope: the host's
     // revision is not current for it, nor is one agent's for another's view.
-    let scoped_read = read(scoped("reviewer"), Some(full.revision))
+    let scoped_read = read(Cap::scoped("reviewer"), Some(full.revision))
         .await
         .unwrap()
         .0;
     assert!(!scoped_read.unchanged && scoped_read.boards.len() == 1);
     assert!(!scoped_read.revision.is_empty());
-    let again = read(scoped("reviewer"), Some(scoped_read.revision.clone()))
+    let again = read(Cap::scoped("reviewer"), Some(scoped_read.revision.clone()))
         .await
         .unwrap()
         .0;
     assert!(again.unchanged && again.boards.is_empty() && !again.can_admin);
-    let other = read(scoped("moderator"), Some(scoped_read.revision))
+    let other = read(Cap::scoped("moderator"), Some(scoped_read.revision))
         .await
         .unwrap()
         .0;

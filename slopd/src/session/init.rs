@@ -27,14 +27,14 @@ pub(crate) struct RuntimeStorage {
 
 impl SessionRuntime {
     /// Borrow application owners and construct an empty session runtime.
-    pub(crate) async fn new(
+    pub(crate) fn new(
         storage: RuntimeStorage,
         services: RuntimeServices,
         tmux: Tmux,
         config_authority: Arc<crate::application::ConfigAuthority>,
         host_records: crate::application::HostRecords,
-    ) -> Result<Arc<Self>> {
-        let m = Arc::new(Self {
+    ) -> Self {
+        Self {
             #[cfg(test)]
             frame_commit_pause: Mutex::new(None),
             #[cfg(test)]
@@ -87,9 +87,7 @@ impl SessionRuntime {
             worker_spawn: tokio::sync::Mutex::new(()),
             worker_names: Arc::default(),
             title_pushes: Default::default(),
-        });
-
-        Ok(m)
+        }
     }
 
     pub(crate) async fn prune_stale_credentials(&self) {

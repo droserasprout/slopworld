@@ -615,7 +615,7 @@ impl Landing {
                 });
                 configuration.save_worktrees(&store).await?;
                 #[cfg(test)]
-                super::worktrees::test_pause(&self.app.sessions.landing_record_pause).await;
+                crate::test_support::pause_at(&self.app.sessions.landing_record_pause).await;
                 let landed = crate::flows::events::EventKind::WorktreeLanded {
                     worktree: selected.worktree.id.clone(),
                     target: target.reference.clone(),
@@ -738,7 +738,7 @@ impl Landing {
             return Ok(None);
         }
         #[cfg(test)]
-        super::worktrees::test_pause(&self.app.sessions.landing_merge_pause).await;
+        crate::test_support::pause_at(&self.app.sessions.landing_merge_pause).await;
         self.app
             .sessions
             .session_read_operation(async { admit().await })

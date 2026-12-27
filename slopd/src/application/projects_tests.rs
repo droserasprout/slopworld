@@ -221,9 +221,7 @@ async fn catalog_builds_run_one_at_a_time_in_revision_order() {
         ],
         ..Default::default()
     });
-    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
-    *app.services.projects_push.pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&app.services.projects_push.pause);
     let build = |app: crate::application::Application| {
         tokio::spawn(async move { catalog(&app).await.revision })
     };

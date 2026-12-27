@@ -41,23 +41,10 @@ pub(crate) fn stops_mid_delete(tombstone: &Path) -> bool {
 pub(crate) fn repo() -> PathBuf {
     let path = std::env::temp_dir().join(format!("slop-worktree-test-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&path).unwrap();
-    let status = crate::test_support::git()
-        .args(["init", "-q"])
-        .arg(&path)
-        .status()
-        .unwrap();
-    assert!(status.success());
+    crate::test_support::run_git(&path, &["init", "-q"]);
     std::fs::write(path.join("file"), "base\n").unwrap();
     for args in [vec!["add", "."], vec!["commit", "-qm", "initial"]] {
-        assert!(
-            crate::test_support::git()
-                .arg("-C")
-                .arg(&path)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::test_support::run_git(&path, &args);
     }
     path
 }
@@ -289,14 +276,7 @@ fn commit_large_index(root: &Path) {
     use std::io::Write;
     use std::process::Stdio;
 
-    let blob = crate::test_support::git()
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "HEAD:file"])
-        .output()
-        .unwrap();
-    assert!(blob.status.success());
-    let blob = String::from_utf8(blob.stdout).unwrap();
+    let blob = crate::test_support::run_git(root, &["rev-parse", "HEAD:file"]);
     let mut input = String::new();
     for i in 0..6000 {
         input.push_str(&format!(
@@ -320,15 +300,7 @@ fn commit_large_index(root: &Path) {
         .write_all(input.as_bytes())
         .unwrap();
     assert!(child.wait().unwrap().success());
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(root)
-            .args(["commit", "-qm", "large index"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::test_support::run_git(root, &["commit", "-qm", "large index"]);
 }
 
 #[tokio::test]
@@ -894,15 +866,7 @@ async fn ignored_data_detached_head_and_crash_records_are_preserved() {
     let metadata = metadata_paths(path).unwrap();
     std::fs::write(metadata[0].join("HEAD"), format!("{}\n", w.base)).unwrap();
     std::fs::write(path.join("file"), "detached change\n").unwrap();
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(path)
-            .args(["commit", "-qam", "detached work"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::test_support::run_git(path, &["commit", "-qam", "detached work"]);
     assert!(
         Worktrees::new(&crate::application::Application::from_runtime(&manager))
             .remove_worktree("repo".into(), w.id.clone(), Actor::Host)
@@ -985,15 +949,7 @@ async fn assert_rejected_managed_worktree_names(
         assert!(!root.join(".worktrees").exists());
     }
 
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(root)
-            .args(["branch", "already-exists"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::test_support::run_git(root, &["branch", "already-exists"]);
     let collision = Box::pin(
         Worktrees::new(&crate::application::Application::from_runtime(manager)).create_worktree(
             WorktreeRequest {
@@ -1161,15 +1117,7 @@ async fn external_checkouts_and_interrupted_teardown_have_independent_records() 
     );
     // Simulate completed Git removal before the daemon saves the result.
     // Recovery does not delete files. A retry can finish without an existing checkout or nested sandbox.
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(&root)
-            .args(["worktree", "remove", &renamed_path])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::test_support::run_git(&root, &["worktree", "remove", &renamed_path]);
     worktrees
         .remove_worktree("renamed".into(), w.id, Actor::Host)
         .await
@@ -1691,15 +1639,7 @@ async fn recovery_never_marks_an_interrupted_allocations_empty_directory_ready()
         vec!["worktree", "remove", "--force", w.path.as_str()],
         vec!["branch", "-D", "interrupted"],
     ] {
-        assert!(
-            crate::test_support::git()
-                .arg("-C")
-                .arg(&root)
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
+        crate::test_support::run_git(&root, &args);
     }
     std::fs::create_dir(&w.path).unwrap();
     let mut store = manager.worktree_records();

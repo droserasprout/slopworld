@@ -433,9 +433,7 @@ async fn a_save_admitted_through_the_router_holds_no_boundary_while_its_tests_ru
             .body(Body::from(body))
             .unwrap()
     };
-    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
-    *owner.services.flows.check_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&owner.services.flows.check_pause);
     let saving = tokio::spawn(app.clone().oneshot(request(
         "POST",
         "/api/flows",
@@ -506,9 +504,7 @@ async fn save_while<F: std::future::Future<Output = ()>>(
     session: &str,
     meanwhile: F,
 ) -> (StatusCode, String, bool) {
-    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
-    *owner.services.flows.check_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&owner.services.flows.check_pause);
     let request = Request::builder()
         .method("POST")
         .uri("/api/flows")

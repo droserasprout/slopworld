@@ -1,7 +1,6 @@
 //! Whose briefing the route answers with; `application/briefing_tests.rs` covers the choice.
 use super::*;
 use crate::config::{Config, ProjectCfg, SessionCfg};
-use crate::credentials::AgentCredential;
 use crate::shared::protocol::SESSION_HEADER;
 
 fn app() -> App {
@@ -27,27 +26,24 @@ async fn read(app: &App, cap: Cap, session: Option<&str>) -> Result<wire::Briefi
         .map_err(|error| error.0.as_u16())
 }
 
-fn scoped(name: &str) -> Cap {
-    Cap::Scoped(AgentCredential {
-        grantor: name.into(),
-        revoked: Default::default(),
-    })
-}
-
 #[tokio::test]
 async fn an_agent_reads_only_its_own_briefing() {
     let app = app();
-    let own = read(&app, scoped("worker"), None).await.unwrap();
+    let own = read(&app, Cap::scoped("worker"), None).await.unwrap();
     assert!(own.worker);
     assert_eq!(own.project, "Speak plainly.");
     // The session header names nobody for a scoped token.
     for named in ["loner", "host"] {
         assert_eq!(
-            read(&app, scoped("worker"), Some(named)).await.unwrap(),
+            read(&app, Cap::scoped("worker"), Some(named))
+                .await
+                .unwrap(),
             own
         );
     }
-    let loner = read(&app, scoped("loner"), Some("worker")).await.unwrap();
+    let loner = read(&app, Cap::scoped("loner"), Some("worker"))
+        .await
+        .unwrap();
     assert!(!loner.worker);
     assert_eq!(loner.project, "");
     assert!(loner.rules.iter().all(|rule| rule.id != "asking"));
@@ -64,5 +60,5 @@ async fn root_reads_the_hosts_briefing_or_the_agents_it_names() {
     assert_eq!(read(&app, Cap::Root, None).await, Err(400));
     assert_eq!(read(&app, Cap::Root, Some("gone")).await, Err(400));
     // A deleted agent's token no longer has a briefing.
-    assert_eq!(read(&app, scoped("gone"), None).await, Err(400));
+    assert_eq!(read(&app, Cap::scoped("gone"), None).await, Err(400));
 }

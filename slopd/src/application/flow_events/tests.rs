@@ -1,7 +1,7 @@
 //! Actor naming for recorded authors and authenticated callers, and the event builder's
 //! cause.
 use super::*;
-use crate::credentials::{AgentCredential, Cap};
+use crate::credentials::Cap;
 
 #[test]
 fn author_names_map_to_their_actors() {
@@ -65,12 +65,7 @@ async fn admitted_callers_keep_their_authenticated_identity() {
         ..Default::default()
     };
     let sessions = crate::session::test_manager(config);
-    let agent = |name: &str| {
-        Cap::Scoped(AgentCredential {
-            grantor: name.into(),
-            revoked: Default::default(),
-        })
-    };
+    let agent = |name: &str| Cap::scoped(name);
     assert_eq!(admitted(&sessions, &Cap::Root, "").await, Actor::Host);
     assert_eq!(admitted(&sessions, &Cap::Root, "host").await, Actor::Host);
     // An agent named like the daemon stays an agent, with its stable identity.

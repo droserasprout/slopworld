@@ -152,16 +152,7 @@ async fn parked_music_poll_applies_a_volume_once_the_player_socket_appears() {
     std::fs::create_dir_all(&fixture.root).unwrap();
     let server = fixture.root.join("tmux");
     let tmux = crate::tmux::Tmux::new(server.to_str().unwrap());
-    tmux.spawn(
-        "player",
-        "/tmp",
-        80,
-        24,
-        &["sleep".into(), "60".into()],
-        true,
-    )
-    .await
-    .unwrap();
+    tmux.spawn_idle("player", true).await.unwrap();
     tmux.mark_ncspot("player").await.unwrap();
     let ipc = fixture.root.join("ncspot.sock");
     services

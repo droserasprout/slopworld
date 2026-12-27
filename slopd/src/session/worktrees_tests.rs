@@ -114,35 +114,14 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
     let root = crate::test_support::fixture("action-scope");
     let main = root.join("main");
     std::fs::create_dir(&main).unwrap();
-    assert!(
-        crate::test_support::git()
-            .args(["init", "-q"])
-            .arg(&main)
-            .status()
-            .unwrap()
-            .success()
-    );
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(&main)
-            .args(["commit", "-q", "--allow-empty", "-m", "initial"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::test_support::run_git(&main, &["init", "-q"]);
+    crate::test_support::run_git(&main, &["commit", "-q", "--allow-empty", "-m", "initial"]);
     // A registered child checkout must not be authorized as part of Main just because
     // its absolute path has Main's prefix.
     let tree = main.join("checkouts/one");
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(&main)
-            .args(["worktree", "add", "-q", "-b", "one"])
-            .arg(&tree)
-            .status()
-            .unwrap()
-            .success()
+    crate::test_support::run_git(
+        &main,
+        &["worktree", "add", "-q", "-b", "one", tree.to_str().unwrap()],
     );
     let manager = crate::session::test_manager(Config {
         projects: vec![ProjectCfg::at("p", main.to_string_lossy()).with_id(PROJECT)],
@@ -232,15 +211,7 @@ async fn assert_action_scope_rules(
         .await
         .unwrap_err();
     // A standalone replacement also has the wrong repository identity.
-    assert!(
-        crate::test_support::git()
-            .arg("-C")
-            .arg(tree)
-            .args(["init", "-q"])
-            .status()
-            .unwrap()
-            .success()
-    );
+    crate::test_support::run_git(tree, &["init", "-q"]);
     FileActions::new(&crate::application::Application::from_runtime(manager))
         .config_for_action_scope("p", TREE, file)
         .await

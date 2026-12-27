@@ -220,10 +220,7 @@ fn agent(name: &str) -> Lander {
         name: name.into(),
         root: false,
         overrides: false,
-        cap: crate::credentials::Cap::Scoped(crate::credentials::AgentCredential {
-            grantor: name.into(),
-            revoked: Default::default(),
-        }),
+        cap: crate::credentials::Cap::scoped(name),
         actor: crate::flows::events::Actor::Agent {
             id: format!("{name}-id"),
             name: name.into(),
@@ -377,7 +374,7 @@ async fn a_name_reused_during_the_land_keeps_the_admitted_lander() {
     first.state_id = "3333333333333333".into();
     let fixture = Fixture::new(vec![first]).await;
     fixture.card(2).await;
-    let (reached, release) = pause(&fixture.manager.landing_record_pause);
+    let (reached, release) = crate::test_support::pause(&fixture.manager.landing_record_pause);
     let reuse = async {
         reached.notified().await;
         fixture.manager.config_authority.write().await.sessions[0].state_id =
@@ -418,7 +415,7 @@ async fn a_name_reused_during_the_land_keeps_the_admitted_lander() {
 async fn a_removal_during_the_landed_record_appends_after_it() {
     use crate::flows::events::{Actor, EventSource};
     let fixture = Fixture::new(Vec::new()).await;
-    let (reached, release) = pause(&fixture.manager.landing_record_pause);
+    let (reached, release) = crate::test_support::pause(&fixture.manager.landing_record_pause);
     let kept = LandOptions {
         keep_worktree: true,
         ..Default::default()
@@ -475,7 +472,7 @@ async fn a_land_whose_admission_ends_before_its_merge_changes_nothing() {
 
     // Revoked after the last Git reads before the merge.
     let revoked = Arc::new(AtomicBool::new(false));
-    let (reached, release) = pause(&fixture.manager.landing_merge_pause);
+    let (reached, release) = crate::test_support::pause(&fixture.manager.landing_merge_pause);
     let checked = landing.land(request(host(), LandOptions::default()), admission(&revoked));
     let revoke = async {
         reached.notified().await;
@@ -524,7 +521,7 @@ async fn ignored_files_are_deleted_only_once_the_removal_claimed_the_worktree() 
     run_git(&fixture.path, &["commit", "-qm", "Ignore .env"]);
     let ignored = fixture.path.join(".env");
     std::fs::write(&ignored, "SECRET=1").unwrap();
-    let (reached, release) = pause(&fixture.manager.worktree_removal_pause);
+    let (reached, release) = crate::test_support::pause(&fixture.manager.worktree_removal_pause);
     let claimed = async {
         reached.notified().await;
         let phase = fixture.manager.worktree_records().worktrees[0].phase;
@@ -556,7 +553,7 @@ async fn a_worktree_cannot_be_renamed_while_a_rebase_or_land_works_in_it() {
         refused.unwrap_err().to_string()
     };
 
-    let (reached, release) = pause(&fixture.manager.worktree_rebase_pause);
+    let (reached, release) = crate::test_support::pause(&fixture.manager.worktree_rebase_pause);
     let rebase = worktrees.rebase_worktree(
         PROJECT.into(),
         "feature".into(),
@@ -570,7 +567,7 @@ async fn a_worktree_cannot_be_renamed_while_a_rebase_or_land_works_in_it() {
     assert!(refused.contains("being landed or rebased"), "{refused}");
     assert!(rebased.unwrap().ok);
 
-    let (reached, release) = pause(&fixture.manager.landing_merge_pause);
+    let (reached, release) = crate::test_support::pause(&fixture.manager.landing_merge_pause);
     let kept = LandOptions {
         keep_worktree: true,
         ..Default::default()
@@ -584,14 +581,6 @@ async fn a_worktree_cannot_be_renamed_while_a_rebase_or_land_works_in_it() {
 
     // Nothing works in it any more.
     assert_eq!(rename().await.unwrap().name, "renamed");
-}
-
-type PauseSlot = std::sync::Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>;
-
-fn pause(slot: &PauseSlot) -> (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>) {
-    let (reached, release) = (Arc::default(), Arc::<tokio::sync::Notify>::default());
-    *slot.lock().unwrap() = Some((Arc::clone(&reached), Arc::clone(&release)));
-    (reached, release)
 }
 
 async fn within_seconds<T>(work: impl std::future::Future<Output = T>) -> T {

@@ -18,14 +18,13 @@ pub(crate) async fn start_sessions(
         .configure_output(authority.read_config().await.daemon.audio_output.clone());
     let workspace = Arc::new(super::Workspace::new(storage, crate::endpoint::path()));
     let host_records = super::HostRecords::new(workspace.clone(), authority.clone());
-    let manager = SessionRuntime::new(
+    let manager = Arc::new(SessionRuntime::new(
         workspace.session_storage(),
         services.session_services(),
         tmux,
         authority.clone(),
         host_records,
-    )
-    .await?;
+    ));
     let application = super::Application {
         sessions: manager.clone(),
         workspace,

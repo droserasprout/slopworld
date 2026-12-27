@@ -163,9 +163,7 @@ async fn worktree_removal_route_deletes_the_checkout_with_no_session_boundary_he
         })
         .await
         .unwrap();
-    let reached = std::sync::Arc::new(tokio::sync::Notify::new());
-    let release = std::sync::Arc::new(tokio::sync::Notify::new());
-    *runtime.worktree_removal_pause.lock().unwrap() = Some((reached.clone(), release.clone()));
+    let (reached, release) = crate::test_support::pause(&runtime.worktree_removal_pause);
     let app = crate::api::router(crate::application::Application::from_runtime(&runtime))
         .layer(Extension(crate::credentials::Cap::Root));
     let request = Request::delete(format!("/api/worktrees/{TREE}?project=repo"))
@@ -207,12 +205,7 @@ async fn root_tool_routes_run_outside_the_exclusive_session_boundary() {
         _ = started_wait => {},
     }
     let repo = tempfile::tempdir().unwrap();
-    let init = std::process::Command::new("git")
-        .args(["init", "--quiet"])
-        .arg(repo.path())
-        .status()
-        .unwrap();
-    assert!(init.success());
+    crate::test_support::run_git(repo.path(), &["init", "--quiet"]);
     let patch = wire::GitPatchReq {
         root: repo.path().to_string_lossy().into_owned(),
         mode: "working".into(),
