@@ -22,8 +22,13 @@ pub(crate) fn dialect() -> Dialect {
     }
 }
 
-/// The globals every flow and flow test sees.
+/// The globals every flow sees.
 pub(crate) fn globals() -> Globals {
+    builder().build()
+}
+
+/// The flow globals, open for flow tests to add their own.
+pub(crate) fn builder() -> GlobalsBuilder {
     GlobalsBuilder::extended_by(&[
         LibraryExtension::StructType,
         LibraryExtension::Json,
@@ -42,7 +47,6 @@ pub(crate) fn globals() -> Globals {
     .with_namespace("ask", modules::ask_module)
     .with_namespace("notify", modules::notify_module)
     .with_namespace("host", modules::host_module)
-    .build()
 }
 
 #[cfg(test)]

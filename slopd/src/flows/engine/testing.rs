@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
 use starlark::any::ProvidesStaticType;
-use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
+use starlark::environment::{Globals, GlobalsBuilder, Module};
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::starlark_simple_value;
@@ -29,13 +29,13 @@ use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
 
 use super::evaluate::{
-    Limits, Operations, Sources, Step, evaluate_metered, larger_than, line_of, too_deep,
-    too_deep_message, too_large_message,
+    Limits, Operations, Sources, Step, error_line, evaluate_metered, larger_than, line_of,
+    too_deep, too_deep_message, too_large_message,
 };
 use super::{MAX_TESTS, MAX_VALUE_BYTES};
 use crate::flows::api::call::{Answer, Call, CallHandler};
+use crate::flows::api::dialect;
 use crate::flows::api::values::{Agent, Card, Event, Field, Task, Worktree};
-use crate::flows::api::{dialect, modules};
 use crate::flows::store::Outcome;
 
 /// The outcome of one `test_*` function.
@@ -233,21 +233,6 @@ fn stopped_message(ops: &Operations, error: &starlark::Error) -> String {
     error.without_diagnostic().to_string()
 }
 
-/// The innermost line in the test file the error passed through.
-fn error_line(error: &starlark::Error, test_path: &str) -> Option<u32> {
-    if let Some(span) = error.span().filter(|span| span.filename() == test_path) {
-        return Some(line_of(span.resolve_span().begin.line));
-    }
-    error
-        .call_stack()
-        .frames
-        .iter()
-        .rev()
-        .filter_map(|frame| frame.location.as_ref())
-        .find(|span| span.filename() == test_path)
-        .map(|span| line_of(span.resolve_span().begin.line))
-}
-
 /// The per-test context in the test evaluator's `extra`.
 #[derive(ProvidesStaticType)]
 struct TestContext<'a> {
@@ -284,29 +269,12 @@ impl starlark::PrintHandler for Captured<'_> {
 
 // ── Globals ────────────────────────────────────────────────────────────
 
-/// The flow globals (as `api::globals()` composes them) plus the test API.
+/// The flow globals plus the test API.
 pub(crate) fn test_globals() -> Globals {
-    GlobalsBuilder::extended_by(&[
-        LibraryExtension::StructType,
-        LibraryExtension::Json,
-        LibraryExtension::Typing,
-        LibraryExtension::Print,
-    ])
-    .with(modules::core)
-    .with_namespace("param", modules::param_module)
-    .with_namespace("card", modules::card_module)
-    .with_namespace("task", modules::task_module)
-    .with_namespace("worker", modules::worker_module)
-    .with_namespace("flows", modules::flow_module)
-    .with_namespace("agent", modules::agent_module)
-    .with_namespace("worktree", modules::worktree_module)
-    .with_namespace("checks", modules::checks_module)
-    .with_namespace("ask", modules::ask_module)
-    .with_namespace("notify", modules::notify_module)
-    .with_namespace("host", modules::host_module)
-    .with(test_module)
-    .with_namespace("fake", fake_module)
-    .build()
+    crate::flows::api::builder()
+        .with(test_module)
+        .with_namespace("fake", fake_module)
+        .build()
 }
 
 #[starlark_module]

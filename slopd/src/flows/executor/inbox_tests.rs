@@ -27,6 +27,11 @@ fn asked(executed: Executed) -> (String, WaitSpec, Option<u64>) {
     }
 }
 
+async fn assert_no_open_decisions(fixture: &Fixture) {
+    let decisions = &fixture.app.services.decisions;
+    assert!(decisions.open().await.unwrap().is_empty());
+}
+
 fn review(about: &Json) -> Json {
     json!({
         "text": "Land it?\n\nThe checks passed.", "title": "Land feature", "about": about,
@@ -338,16 +343,7 @@ async fn malformed_questions_are_refused_before_anything_is_asked() {
         let error = fixture.error(&ctx, "ask.host", args).await;
         assert!(error.contains(expected), "{error}");
     }
-    assert!(
-        fixture
-            .app
-            .services
-            .decisions
-            .open()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_no_open_decisions(&fixture).await;
 }
 
 #[tokio::test]
@@ -387,16 +383,7 @@ async fn an_ask_names_only_what_the_run_may_read() {
         )
         .await;
     assert!(card.contains("No card"), "{card}");
-    assert!(
-        fixture
-            .app
-            .services
-            .decisions
-            .open()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_no_open_decisions(&fixture).await;
 }
 
 #[tokio::test]
@@ -421,16 +408,7 @@ async fn a_notice_is_shown_as_the_run_and_never_kept() {
     assert_eq!(shown.body, "Deployed\nAll green.");
     assert!(!shown.persistent);
     assert!(fixture.app.services.notifications.pending().is_empty());
-    assert!(
-        fixture
-            .app
-            .services
-            .decisions
-            .open()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_no_open_decisions(&fixture).await;
 }
 
 fn cleanup(items: &Json) -> Json {
@@ -511,16 +489,7 @@ async fn an_ask_with_invalid_items_is_refused_before_anything_is_asked() {
         let error = fixture.error(&ctx, "ask.host", cleanup(&items)).await;
         assert!(error.contains(refusal), "{error}");
     }
-    assert!(
-        fixture
-            .app
-            .services
-            .decisions
-            .open()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_no_open_decisions(&fixture).await;
 }
 
 #[tokio::test]
@@ -546,16 +515,7 @@ async fn a_dry_run_answers_each_item_with_its_default_and_asks_nothing() {
             {"$type": "ItemAnswer", "key": "cache", "checked": false, "text": ""},
         ])
     );
-    assert!(
-        fixture
-            .app
-            .services
-            .decisions
-            .open()
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_no_open_decisions(&fixture).await;
     // A dry run refuses the items a real ask would.
     let error = fixture
         .error(

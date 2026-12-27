@@ -686,7 +686,7 @@ pub(crate) fn task(id: &str, status: &str) -> Json {
     })
 }
 
-impl Executor for FakeExecutor {
+impl Executor for Arc<FakeExecutor> {
     async fn execute(&self, ctx: &RunContext, call: &Call) -> Executed {
         lock(&self.executed).push((ctx.run.clone(), ctx.mode, call.clone()));
         lock(&self.commands).push(ctx.host_commands.clone());
@@ -758,30 +758,6 @@ pub(crate) struct Harness {
     pub(crate) host: Arc<FakeHost>,
     pub(crate) executor_calls: Arc<FakeExecutor>,
     pub(crate) engine: Arc<Engine<Arc<FakeExecutor>>>,
-}
-
-impl Executor for Arc<FakeExecutor> {
-    fn execute(&self, ctx: &RunContext, call: &Call) -> impl Future<Output = Executed> + Send {
-        FakeExecutor::execute(self, ctx, call)
-    }
-
-    fn check(
-        &self,
-        ctx: &RunContext,
-        call: &Call,
-        spec: &WaitSpec,
-        event: Option<&WorkspaceEvent>,
-    ) -> impl Future<Output = Checked> + Send {
-        FakeExecutor::check(self, ctx, call, spec, event)
-    }
-
-    fn repeatable(&self, call: &Call) -> bool {
-        FakeExecutor::repeatable(self, call)
-    }
-
-    fn cancel(&self, ctx: &RunContext) -> impl Future<Output = anyhow::Result<()>> + Send {
-        FakeExecutor::cancel(self, ctx)
-    }
 }
 
 impl Harness {

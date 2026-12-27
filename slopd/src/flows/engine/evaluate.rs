@@ -512,7 +512,7 @@ fn interrupted(ctx: &FlowContext) -> Option<Step> {
 
 /// The 1-based line in the entry file nearest the error: its own span when it is in the entry,
 /// else the innermost call-stack frame there (an error inside a loaded helper).
-fn error_line(error: &starlark::Error, entry: &str) -> Option<u32> {
+pub(super) fn error_line(error: &starlark::Error, entry: &str) -> Option<u32> {
     if let Some(span) = error.span().filter(|span| span.filename() == entry) {
         return Some(line_of(span.resolve_span().begin.line));
     }
