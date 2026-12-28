@@ -1372,6 +1372,52 @@ async fn a_stalled_socket_drops_unwatched_frames_and_keeps_only_the_latest_watch
 }
 
 #[tokio::test]
+async fn a_frame_that_fills_the_window_holds_the_rest_of_its_batch() {
+    use crate::shared::wire::event::Payload as P;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let mut socket = socket_pair_for(&manager).await;
+    let subs = WsSubs::default();
+    for name in ["large", "small"] {
+        let watching = manager.sessions.watching(name);
+        subs.lock().await.insert(name.into(), watching);
+    }
+    // The client acknowledges, so frames are paced.
+    socket.tx.window.ack(0);
+    let (events, rx) = broadcast::channel(16);
+    let writer = socket.tx.lock().await;
+    let pump = spawn_frame_pump(rx, socket.tx.clone(), subs.clone(), Cap::Root);
+    let mut large = screen("large", 1);
+    large.lines = ["x".repeat(2 * flow::WINDOW_BYTES).into()].into();
+    for screen in [large, screen("small", 1)] {
+        events.send(message(Event::Screen { screen })).ok().unwrap();
+    }
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !events.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(writer);
+    let P::Screen(first) = receive(&mut socket.client).await else {
+        panic!("expected a frame")
+    };
+    assert_eq!(first.name, "large");
+    // Replaced while it waits, so the client gets only the newer one once it catches up.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let screen = screen("small", 2);
+    events.send(message(Event::Screen { screen })).ok().unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    socket.tx.window.ack(1);
+    let P::Screen(second) = receive(&mut socket.client).await else {
+        panic!("expected a frame")
+    };
+    assert_eq!((second.name.as_str(), second.seq), ("small", 2));
+    pump.abort();
+    subs.lock().await.clear();
+}
+
+#[tokio::test]
 async fn coalesced_frames_hand_their_input_traces_to_the_frame_that_replaces_them() {
     use crate::shared::wire::event::Payload as P;
     let manager = crate::application::test_application(crate::config::Config::default());

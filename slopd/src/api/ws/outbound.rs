@@ -3,7 +3,7 @@
 //! EventMessage owns shared encoding; per-send latency stamps stay local to this socket.
 
 use crate::application::library::Library;
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -171,14 +171,24 @@ struct Outbox {
 
 #[derive(Default)]
 struct OutboxQueue {
-    items: VecDeque<Outgoing>,
+    items: VecDeque<Queued>,
     controls: usize,
+    /// Frames of the front item that already waited out the coalescing window.
+    due: usize,
 }
 
+enum Queued {
+    Control(Arc<EventMessage>),
+    /// The latest frame per pane received since the control event before it. A newer frame
+    /// takes the waiting one's place, so a busy pane cannot hold back the others when the
+    /// client accepts only some frames at a time.
+    Frames(VecDeque<(String, Arc<EventMessage>)>),
+}
+
+/// What the writer sends next. Frames go one by one: each may fill the client's window.
 enum Outgoing {
     Control(Arc<EventMessage>),
-    /// The latest frame per pane received since the control event before it.
-    Frames(HashMap<String, Arc<EventMessage>>),
+    Frame(Arc<EventMessage>),
 }
 
 enum Received {
@@ -198,16 +208,16 @@ impl Outbox {
     /// Replace the pane's waiting frame, unless a control event queued after it.
     fn frame(&self, name: String, event: Arc<EventMessage>) {
         let mut queue = self.queue();
-        if let Some(Outgoing::Frames(frames)) = queue.items.back_mut() {
-            let event = match frames.remove(&name) {
-                Some(replaced) => carry_input_timings(&replaced, event),
-                None => event,
-            };
-            frames.insert(name, event);
+        if let Some(Queued::Frames(frames)) = queue.items.back_mut() {
+            if let Some((_, waiting)) = frames.iter_mut().find(|(pane, _)| *pane == name) {
+                *waiting = carry_input_timings(waiting, event);
+            } else {
+                frames.push_back((name, event));
+            }
         } else {
             queue
                 .items
-                .push_back(Outgoing::Frames(HashMap::from([(name, event)])));
+                .push_back(Queued::Frames(VecDeque::from([(name, event)])));
         }
         drop(queue);
         self.ready.notify_one();
@@ -249,27 +259,25 @@ impl Outbox {
             return false;
         }
         queue.controls += 1;
-        queue.items.push_back(Outgoing::Control(event));
+        queue.items.push_back(Queued::Control(event));
         drop(queue);
         self.ready.notify_one();
         true
     }
 
     /// The next item to write. Frames wait out the coalescing window unless a control
-    /// event is queued behind them, so new frames of the same panes can replace them.
+    /// event is queued behind them, so new frames of the same panes can replace them. The
+    /// window covers a batch: once its first frame goes, the others follow without another.
     async fn next(&self, last_frames: Instant) -> Outgoing {
         loop {
             let coalescing = {
                 let mut queue = self.queue();
                 let due = last_frames + FRAME_COALESCE;
                 let lone_frames = queue.items.len() == 1
-                    && matches!(queue.items.front(), Some(Outgoing::Frames(_)));
-                if lone_frames && Instant::now() < due {
+                    && matches!(queue.items.front(), Some(Queued::Frames(_)));
+                if lone_frames && queue.due == 0 && Instant::now() < due {
                     Some(due)
-                } else if let Some(item) = queue.items.pop_front() {
-                    if matches!(item, Outgoing::Control(_)) {
-                        queue.controls -= 1;
-                    }
+                } else if let Some(item) = queue.pop() {
                     return item;
                 } else {
                     None
@@ -289,13 +297,35 @@ impl Outbox {
 }
 
 impl OutboxQueue {
+    fn pop(&mut self) -> Option<Outgoing> {
+        let queue = &mut *self;
+        if let Some(Queued::Frames(frames)) = queue.items.front_mut() {
+            if queue.due == 0 {
+                queue.due = frames.len();
+            }
+            let frame = frames.pop_front();
+            queue.due = queue.due.saturating_sub(1);
+            if frames.is_empty() {
+                queue.items.pop_front();
+            }
+            return frame.map(|(_, event)| Outgoing::Frame(event));
+        }
+        match queue.items.pop_front()? {
+            Queued::Control(event) => {
+                queue.controls -= 1;
+                Some(Outgoing::Control(event))
+            }
+            Queued::Frames(_) => None,
+        }
+    }
+
     /// The waiting control event `matches` picks, and its position; at most one waits.
     fn waiting(&mut self, matches: fn(&Event) -> bool) -> Option<(usize, &mut Arc<EventMessage>)> {
         self.items
             .iter_mut()
             .enumerate()
             .find_map(|(index, item)| match item {
-                Outgoing::Control(event) if matches(event.event()) => Some((index, event)),
+                Queued::Control(event) if matches(event.event()) => Some((index, event)),
                 _ => None,
             })
     }
@@ -306,7 +336,7 @@ impl OutboxQueue {
         self.items.retain(|item| {
             let later = position > index;
             position += 1;
-            let drop = later && matches!(item, Outgoing::Control(event) if matches(event.event()));
+            let drop = later && matches!(item, Queued::Control(event) if matches(event.event()));
             removed += usize::from(drop);
             !drop
         });
@@ -448,10 +478,8 @@ async fn write_events(tx: &WsTx, cap: &Cap, outbox: &Outbox) -> Result<(), axum:
         };
         match next {
             Outgoing::Control(event) => send(tx, cap, &event).await?,
-            Outgoing::Frames(frames) => {
-                for event in frames.into_values() {
-                    send(tx, cap, &event).await?;
-                }
+            Outgoing::Frame(event) => {
+                send(tx, cap, &event).await?;
                 last_frames = Instant::now();
             }
         }

@@ -18,7 +18,7 @@ async fn next_control(outbox: &Outbox) -> Arc<EventMessage> {
         .unwrap();
     match next {
         Outgoing::Control(event) => event,
-        Outgoing::Frames(_) => panic!("expected a control event"),
+        Outgoing::Frame(_) => panic!("expected a control event"),
     }
 }
 
@@ -159,4 +159,54 @@ async fn a_title_delta_never_merges_ahead_of_a_waiting_list() {
         title_pairs(&*next_control(&outbox).await),
         [("a".into(), "new".into())]
     );
+}
+
+fn frame(name: &str, seq: u64) -> (String, Arc<EventMessage>) {
+    let screen = crate::session::ScreenView {
+        name: name.into(),
+        seq,
+        ..Default::default()
+    };
+    (name.into(), EventMessage::new(Event::Screen { screen }))
+}
+
+/// The next item within the coalescing window of frames sent just now: `None` waits it out.
+fn immediate(outbox: &Outbox) -> Option<(String, u64)> {
+    use futures::FutureExt;
+    match outbox.next(Instant::now()).now_or_never()? {
+        Outgoing::Frame(event) => match event.event() {
+            Event::Screen { screen } => Some((screen.name.clone(), screen.seq)),
+            other => panic!("not a frame: {other:?}"),
+        },
+        Outgoing::Control(_) => Some(("control".into(), 0)),
+    }
+}
+
+#[tokio::test]
+async fn frames_leave_one_at_a_time_and_a_busy_pane_does_not_hold_back_the_others() {
+    let outbox = Outbox::default();
+    let queue = |name: &str, seq| {
+        let (name, event) = frame(name, seq);
+        outbox.frame(name, event);
+    };
+    queue("busy", 1);
+    queue("quiet", 1);
+    assert_eq!(immediate(&outbox), None, "a new batch coalesces");
+    let Outgoing::Frame(_) = outbox.next(Instant::now() - FRAME_COALESCE).await else {
+        panic!("expected a frame");
+    };
+    // The window filled: the other pane's frame waits here and stays replaceable, ahead of
+    // the busy pane's next one.
+    queue("busy", 2);
+    queue("quiet", 2);
+    assert_eq!(immediate(&outbox), Some(("quiet".into(), 2)));
+    assert_eq!(immediate(&outbox), None, "the next batch coalesces again");
+
+    // Frames never pass a control event, nor stay behind one.
+    queue("quiet", 3);
+    assert!(outbox.control(projects()));
+    queue("busy", 3);
+    let order: Vec<_> = std::iter::from_fn(|| immediate(&outbox)).collect();
+    let expected = [("busy", 2), ("quiet", 3), ("control", 0)];
+    assert_eq!(order, expected.map(|(name, seq)| (name.to_owned(), seq)));
 }
