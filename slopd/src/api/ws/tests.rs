@@ -1404,10 +1404,15 @@ async fn a_frame_that_fills_the_window_holds_the_rest_of_its_batch() {
     };
     assert_eq!(first.name, "large");
     // Replaced while it waits, so the client gets only the newer one once it catches up.
-    tokio::time::sleep(Duration::from_millis(100)).await;
     let screen = screen("small", 2);
     events.send(message(Event::Screen { screen })).ok().unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !events.is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
     socket.tx.window.ack(1);
     let P::Screen(second) = receive(&mut socket.client).await else {
         panic!("expected a frame")
