@@ -54,6 +54,23 @@ impl Fixture {
     fn shell_path(&self) -> PathBuf {
         self.binding.data.join("host_shells/1111111111111111.toml")
     }
+    /// Leaves the host shell's record half-committed, with the undo journal that restores it;
+    /// the record's path and its text from before.
+    fn interrupted_shell_commit(&self) -> (PathBuf, String) {
+        let path = self.shell_path();
+        let original = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, "interrupted host record").unwrap();
+        let undo = serde_json::json!({
+            "version": 1,
+            "binding": self.binding,
+            "files": [{
+                "target": crate::storage::target::Target::Data("host_shells/1111111111111111.toml".into()),
+                "text": original
+            }]
+        });
+        std::fs::write(self.binding.journal().unwrap(), undo.to_string()).unwrap();
+        (path, original)
+    }
 }
 
 impl Drop for Fixture {
@@ -562,19 +579,8 @@ async fn library_reload_retries_recovery_without_accepting_pending_files() {
 #[tokio::test]
 async fn library_reload_recovers_before_the_unchanged_revision_shortcut() {
     let f = Fixture::new().await;
-    let path = f.shell_path();
-    let original = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, "interrupted host record").unwrap();
-    let undo = serde_json::json!({
-        "version": 1,
-        "binding": f.binding,
-        "files": [{
-            "target": crate::storage::target::Target::Data("host_shells/1111111111111111.toml".into()),
-            "text": original
-        }]
-    });
+    let (path, original) = f.interrupted_shell_commit();
     let journal = f.binding.journal().unwrap();
-    std::fs::write(&journal, undo.to_string()).unwrap();
     f.manager.configuration().reload_if_stale().await;
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     assert!(!journal.exists());
@@ -583,19 +589,8 @@ async fn library_reload_recovers_before_the_unchanged_revision_shortcut() {
 #[tokio::test]
 async fn canceled_library_reload_retains_its_boundary_through_recovery() {
     let f = Fixture::new().await;
-    let path = f.shell_path();
-    let original = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(&path, "interrupted host record").unwrap();
-    let undo = serde_json::json!({
-        "version": 1,
-        "binding": f.binding,
-        "files": [{
-            "target": crate::storage::target::Target::Data("host_shells/1111111111111111.toml".into()),
-            "text": original
-        }]
-    });
+    let (path, original) = f.interrupted_shell_commit();
     let journal = f.binding.journal().unwrap();
-    std::fs::write(&journal, undo.to_string()).unwrap();
     let gate = f.manager.workspace.configuration.persist.lock().await;
     let reached = Arc::new(tokio::sync::Notify::new());
     let request = tokio::spawn({
@@ -626,4 +621,41 @@ async fn canceled_library_reload_retains_its_boundary_through_recovery() {
     .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     assert!(!journal.exists());
+}
+
+/// A file write goes on after its caller is dropped: the restored record must not land on top
+/// of what a later edit commits.
+#[tokio::test]
+async fn an_edit_dropped_during_recovery_holds_back_the_next_one_until_recovery_ends() {
+    let f = Fixture::new().await;
+    let (path, _) = f.interrupted_shell_commit();
+    let remember = |directory: &'static str| {
+        let manager = f.manager.clone();
+        tokio::spawn(async move {
+            manager
+                .configuration_host_records_fixture()
+                .remember(&manager, "shell", "repo", directory)
+                .await
+        })
+    };
+    let configuration = &f.manager.workspace.configuration;
+    let (reached, release) = crate::test_support::pause(&configuration.recovery_pause);
+    let dropped = remember("/dropped");
+    tokio::time::timeout(Duration::from_secs(20), reached.notified())
+        .await
+        .unwrap();
+    dropped.abort();
+    assert!(dropped.await.unwrap_err().is_cancelled());
+    configuration.persist.try_lock().unwrap_err();
+
+    let next = remember("/new");
+    release.notify_one();
+    tokio::time::timeout(Duration::from_secs(20), next)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!f.binding.journal().unwrap().exists());
+    assert!(std::fs::read_to_string(&path).unwrap().contains("/new"));
+    assert_eq!(f.manager.config().await.host_terminals[0].path, "/new");
 }

@@ -117,7 +117,8 @@ pub(crate) fn create_atomic(path: &Path, text: &str) -> Result<()> {
     publish_atomic(path, text.as_bytes(), PRIVATE, true, true)
 }
 
-/// [`write_atomic`] off the async executor. A caller dropped meanwhile does not stop the write.
+/// [`write_atomic`] off the async executor. Dropping the caller does not stop a started write,
+/// so a lock that orders writes must be held by a task that outlives the caller.
 pub async fn write_atomic_async(path: &Path, text: &str) -> Result<()> {
     publish_blocking(path.to_owned(), text.to_owned(), false, true).await
 }

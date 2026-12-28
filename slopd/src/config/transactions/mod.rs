@@ -39,6 +39,8 @@ pub(crate) struct Transactions {
     pub(crate) library_rejection: Mutex<Option<LibraryRejection>>,
     #[cfg(test)]
     pub(crate) commit_pause: Mutex<Option<(Arc<tokio::sync::Barrier>, Arc<tokio::sync::Notify>)>>,
+    #[cfg(test)]
+    pub(crate) recovery_pause: Arc<crate::test_support::Pause>,
 }
 
 /// An on-disk library revision that failed to load or validate.
@@ -105,6 +107,8 @@ impl Transactions {
             persist: Arc::new(tokio::sync::Mutex::new(())),
             #[cfg(test)]
             commit_pause: Mutex::new(None),
+            #[cfg(test)]
+            recovery_pause: Arc::default(),
         }
     }
 
@@ -116,6 +120,24 @@ impl Transactions {
             .await
     }
 
+    /// The persistence gate, once recovery has finished under it. Preparing callers may be
+    /// dropped, which does not stop a file write that has started: recovery keeps the gate in
+    /// a task of its own, so its last write cannot land on top of a later commit.
+    async fn recovered_gate(&self) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let persist = self.persist.clone().lock_owned().await;
+        let records = self.records.clone();
+        #[cfg(test)]
+        let pause = self.recovery_pause.clone();
+        tokio::spawn(async move {
+            #[cfg(test)]
+            crate::test_support::pause_at(&pause).await;
+            records.recover(&persist).await?;
+            Ok(persist)
+        })
+        .await
+        .context("workspace recovery stopped")?
+    }
+
     /// Validate a private snapshot and retain the persistence lock until commit or drop.
     pub(crate) async fn prepare<T>(
         &self,
@@ -123,8 +145,7 @@ impl Transactions {
         mutation: ConfigMutation,
         update: impl FnOnce(&mut Config) -> Result<(T, bool)>,
     ) -> Result<(T, Option<PreparedConfigChange>)> {
-        let persist = self.persist.clone().lock_owned().await;
-        self.records.recover(&persist).await?;
+        let persist = self.recovered_gate().await?;
         let old = runtime.snapshot().await;
         let mut candidate = Config::clone(&old);
         let (result, changed) = update(&mut candidate)?;
