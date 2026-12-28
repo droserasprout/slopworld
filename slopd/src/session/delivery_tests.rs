@@ -1487,12 +1487,9 @@ async fn stalled_resume_dismisses_picker_and_releases_input_before_deadline() {
     let target = manager.delivery_target("worker").await.unwrap();
     let producer = manager.clone();
     let task = tokio::spawn(async move {
-        producer
-            .resume_until(
-                &target,
-                tokio::time::Instant::now() + Duration::from_secs(6),
-            )
-            .await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        let resuming = Box::pin(producer.resume_until(&target, deadline));
+        producer.release_input_after(&target, resuming).await;
     });
     loop {
         let input = tokio::time::timeout(Duration::from_secs(20), rx.recv())
@@ -1560,12 +1557,9 @@ async fn resume_without_a_post_confirmation_frame_times_out_without_repeating_en
     let target = manager.delivery_target("worker").await.unwrap();
     let producer = manager.clone();
     let task = tokio::spawn(async move {
-        producer
-            .resume_until(
-                &target,
-                tokio::time::Instant::now() + Duration::from_secs(8),
-            )
-            .await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(8);
+        let resuming = Box::pin(producer.resume_until(&target, deadline));
+        producer.release_input_after(&target, resuming).await;
     });
     let mut fences = 0;
     let mut enters = 0;
@@ -1690,7 +1684,10 @@ async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_
     let target = manager.delivery_target("worker").await.unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     let producer = manager.clone();
-    let task = tokio::spawn(async move { producer.resume_until(&target, deadline).await });
+    let task = tokio::spawn(async move {
+        let resuming = Box::pin(producer.resume_until(&target, deadline));
+        producer.release_input_after(&target, resuming).await;
+    });
 
     let mut fences = 0;
     while fences < 3 {
@@ -1738,4 +1735,26 @@ async fn startup_hold_ends_at_the_resume_deadline_when_the_initial_prompt_never_
             "the prompt must not be pasted into a composer that is not ready"
         );
     }
+}
+
+#[tokio::test]
+async fn a_panicking_startup_delivery_releases_the_held_input() {
+    let (manager, _rx) = delivery_fixture().await;
+    let target = manager.delivery_target("worker").await.unwrap();
+    manager
+        .live
+        .write()
+        .await
+        .get_mut("worker")
+        .unwrap()
+        .input
+        .auto_resume_pending = true;
+    manager
+        .release_input_after(&target, async { panic!("injected delivery panic") })
+        .await;
+    assert!(
+        !manager.live.read().await["worker"]
+            .input
+            .auto_resume_pending
+    );
 }

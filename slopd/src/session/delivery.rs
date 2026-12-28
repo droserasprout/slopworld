@@ -527,7 +527,10 @@ impl SessionRuntime {
             .filter(|target| target.run_id == run_id)
         {
             let manager = self.clone();
-            tokio::spawn(async move { manager.auto_resume(&target).await });
+            tokio::spawn(async move {
+                let resuming = Box::pin(manager.auto_resume(&target));
+                manager.release_input_after(&target, resuming).await;
+            });
         }
     }
 
@@ -571,7 +574,7 @@ impl SessionRuntime {
             false
         };
         if restored {
-            // Input stays held until `finish_auto_resume`, so share the startup deadline.
+            // Input stays held until this returns, so share the startup deadline.
             self.deliver_initial(target, deadline).await;
         } else {
             // A stale/empty picker must not leave startup input locked forever.
@@ -598,7 +601,6 @@ impl SessionRuntime {
             .await;
             tracing::warn!(session = %target.name, "auto-resume did not reach the composer; released input (an opened picker is dismissed)");
         }
-        self.finish_auto_resume(target).await;
     }
 
     pub(super) async fn queue_initial(self: &Arc<Self>, name: &str) {
@@ -606,8 +608,8 @@ impl SessionRuntime {
             let manager = self.clone();
             tokio::spawn(async move {
                 let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
-                manager.deliver_initial(&target, deadline).await;
-                manager.finish_auto_resume(&target).await;
+                let delivering = Box::pin(manager.deliver_initial(&target, deadline));
+                manager.release_input_after(&target, delivering).await;
             });
         }
     }
@@ -679,6 +681,19 @@ impl SessionRuntime {
             tokio::time::timeout_at(deadline, received).await,
             Ok(Ok(()))
         )
+    }
+
+    /// Run the startup `delivery` that holds the user's input, then release the input. The
+    /// panic hook logs a panicking delivery; its run must not stay held for the rest of its
+    /// life.
+    async fn release_input_after(
+        &self,
+        target: &DeliveryTarget,
+        delivery: impl Future<Output = ()>,
+    ) {
+        let delivery = std::panic::AssertUnwindSafe(delivery);
+        drop(futures::FutureExt::catch_unwind(delivery).await);
+        self.finish_auto_resume(target).await;
     }
 
     async fn finish_auto_resume(&self, target: &DeliveryTarget) {
