@@ -26,16 +26,16 @@ fn reports_sort_names_bound_samples_and_clear_the_window() {
     assert!(enabled());
     assert!(report().is_none());
     // Later durations must not replace the first bounded sample set, but their
-    // calls, work, and peak backlog still belong to the reporting window.
+    // calls and work still belong to the reporting window.
     for micros in (1..=MAX_SAMPLES as u64).rev() {
-        observe_duration("z_duration", Duration::from_micros(micros), 2, 3);
+        record("z_duration", Some(Duration::from_micros(micros)), 2);
     }
-    observe_duration("z_duration", Duration::from_secs(5), 7, 8);
+    record("z_duration", Some(Duration::from_secs(5)), 7);
     count("a_count", 10);
     count("a_count", 20);
     assert_eq!(
         report().unwrap(),
-        "perf a_count calls=2 work=30; z_duration calls=513 work=1031 first_samples=512 p50_us=256 p95_us=486 backlog=8;"
+        "perf a_count calls=2 work=30; z_duration calls=513 work=1031 first_samples=512 p50_us=256 p95_us=486;"
     );
     assert!(report().is_none());
     drop(timer("timer"));

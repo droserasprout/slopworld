@@ -16,7 +16,6 @@ static LAST_REPORT: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 struct Metric {
     calls: u64,
     work: u64,
-    peak_backlog: u64,
     samples_us: Vec<u64>,
 }
 
@@ -43,33 +42,29 @@ pub(crate) fn timer(name: &'static str) -> Timer {
 impl Drop for Timer {
     fn drop(&mut self) {
         if let Some(started) = self.started {
-            observe_duration(self.name, started.elapsed(), 1, 0);
+            record(self.name, Some(started.elapsed()), 1);
         }
     }
 }
 
 pub(crate) fn count(name: &'static str, work: u64) {
     if enabled() {
-        record(name, None, work, 0);
+        record(name, None, work);
     }
 }
 
 /// Record one externally timed operation, such as a whole HTTP request.
 pub(crate) fn observe(name: &'static str, duration: Duration) {
     if enabled() {
-        observe_duration(name, duration, 1, 0);
+        record(name, Some(duration), 1);
     }
-}
-
-fn observe_duration(name: &'static str, duration: Duration, work: u64, backlog: u64) {
-    record(name, Some(duration), work, backlog);
 }
 
 #[expect(
     clippy::expect_used,
     reason = "poisoned metrics indicate a prior panic while mutating shared observations"
 )]
-fn record(name: &'static str, duration: Option<Duration>, work: u64, backlog: u64) {
+fn record(name: &'static str, duration: Option<Duration>, work: u64) {
     let mut metrics = METRICS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
@@ -77,7 +72,6 @@ fn record(name: &'static str, duration: Option<Duration>, work: u64, backlog: u6
     let metric = metrics.entry(name).or_default();
     metric.calls += 1;
     metric.work += work;
-    metric.peak_backlog = metric.peak_backlog.max(backlog);
     if let Some(duration) = duration
         && metric.samples_us.len() < MAX_SAMPLES
     {
@@ -127,10 +121,6 @@ pub(crate) fn report() -> Option<String> {
             line.push_str(&percentile(&metric, 50).to_string());
             line.push_str(" p95_us=");
             line.push_str(&percentile(&metric, 95).to_string());
-        }
-        if metric_counts.peak_backlog > 0 {
-            line.push_str(" backlog=");
-            line.push_str(&metric_counts.peak_backlog.to_string());
         }
         line.push(';');
     }
