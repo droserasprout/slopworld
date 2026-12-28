@@ -89,8 +89,21 @@ impl From<anyhow::Error> for ActError {
 }
 
 impl<X: Executor + 'static> Engine<X> {
-    /// Applies `action` to `run` for `by`; returns the run as it stands after.
+    /// Applies `action` to `run` for `by`; returns the run as it stands after. Owned: a caller
+    /// dropped after the commit must not leave the change without its event and push.
     pub(crate) async fn act(
+        self: &Arc<Self>,
+        run: &str,
+        action: RunAction,
+        by: &Actor,
+    ) -> Result<RunRow, ActError> {
+        let (engine, run, by) = (Arc::clone(self), run.to_owned(), by.clone());
+        tokio::spawn(async move { engine.act_owned(&run, action, &by).await })
+            .await
+            .map_err(|error| ActError::Internal(error.into()))?
+    }
+
+    async fn act_owned(
         self: &Arc<Self>,
         run: &str,
         action: RunAction,

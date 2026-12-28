@@ -436,3 +436,43 @@ async fn removing_a_parent_pushes_the_child_that_lost_it() {
     assert_eq!(*h.host.changed.lock().unwrap(), [parent, child.clone()]);
     assert_eq!(h.run(&child).await.parent, None);
 }
+
+#[tokio::test]
+async fn a_caller_dropped_during_an_action_still_leaves_it_announced() {
+    use futures::FutureExt;
+    let h = Harness::new();
+    h.host.save("waiter", WAITER, FlowMode::On);
+    let actions = [
+        ("w1", RunAction::Reassign(agent("slop-2"))),
+        ("w2", RunAction::Cancel),
+    ];
+    for (worktree, action) in actions {
+        waiting(&h);
+        let run = h.start("waiter", json!({"wt": worktree})).await.unwrap().id;
+        h.settle().await;
+        h.host.changed.lock().unwrap().clear();
+        let before = h.engine.revision();
+        let cancels = action == RunAction::Cancel;
+
+        assert!(
+            h.engine
+                .act(&run, action, &Actor::Host)
+                .now_or_never()
+                .is_none()
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            while !h.host.changed.lock().unwrap().contains(&run) {
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            }
+        })
+        .await
+        .expect("the action is pushed");
+        assert_ne!(h.engine.revision(), before);
+        let finished = h.host.recorded_kinds().contains(&"run.finished".into());
+        assert_eq!(finished, cancels);
+        let row = h.run(&run).await;
+        assert_eq!(row.status == RunStatus::Cancelled, cancels);
+        assert_eq!(row.agent_override.is_some(), !cancels);
+        h.settle().await;
+    }
+}
