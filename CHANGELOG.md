@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 - With a full scrollback, a scrolled-up terminal could drift and copy the wrong rows.
 - Busy panes delayed typing on slow connections.
-- The root token must be printable ASCII without spaces around it, which clients can send. The daemon does not start with any other.
+- The root token must be ASCII text without spaces around it, which clients can send. The daemon does not start with any other.
 
 ## [0.3.1] - 2026-12-26
 
