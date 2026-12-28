@@ -210,14 +210,20 @@ pub(crate) fn project(
     } else {
         requested
     };
-    if cfg.project(project).is_none() {
-        bail!("no such worker project: {project}");
-    }
-    if let Some(own) = caller_project
+    // Before the lookup, so an agent confined to its project cannot tell another's name from
+    // an unknown one.
+    let confined = caller_project.filter(|_| scope != ProjectScope::All);
+    if let Some(own) = confined
         && own != project
-        && scope != ProjectScope::All
     {
         bail!("caller {caller} may act only in project {own}");
+    }
+    if cfg.project(project).is_none() {
+        if confined.is_some() {
+            bail!("no such project: {project}");
+        }
+        let names: Vec<_> = cfg.projects.iter().map(|p| p.name.as_str()).collect();
+        bail!("no such project: {project} (known: {})", names.join(", "));
     }
     Ok(project.to_owned())
 }
@@ -330,7 +336,7 @@ pub(crate) fn prepare(
         worker_session_from_template(&template, "worker-validation".into(), &project, &caller);
     let p = cfg
         .project(&project)
-        .ok_or_else(|| anyhow!("no such worker project: {project}"))?;
+        .ok_or_else(|| anyhow!("no such project: {project}"))?;
     if let Caller::Agent {
         identity,
         permissions,

@@ -106,7 +106,7 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
             "no project context",
         ),
         (Caller::Root, "", "needs a project context"),
-        (Caller::Root, "absent", "no such worker project"),
+        (Caller::Root, "absent", "no such project"),
         (
             Caller::Agent {
                 permissions: Default::default(),
@@ -121,6 +121,24 @@ fn project_policy_rejects_missing_host_and_unscoped_callers() {
             project(&cfg, "caller", &context, requested, ProjectScope::Project).unwrap_err();
         assert!(error.to_string().contains(expected), "{error:#}");
     }
+    // An agent confined to its project cannot tell another's name from an unknown one.
+    let own = Caller::Agent {
+        permissions: Default::default(),
+        identity: "parent-id".into(),
+        project: "other".into(),
+    };
+    let refusal = |requested, scope| {
+        let error = project(&cfg, "caller", &own, requested, scope).unwrap_err();
+        error.to_string()
+    };
+    let confined = "caller caller may act only in project other";
+    assert_eq!(refusal("repo", ProjectScope::Project), confined);
+    assert_eq!(refusal("absent", ProjectScope::Project), confined);
+    // Its own project is gone: no names either.
+    let gone = refusal("other", ProjectScope::Project);
+    assert_eq!(gone, "no such project: other");
+    let all = refusal("absent", ProjectScope::All);
+    assert_eq!(all, "no such project: absent (known: repo)");
     assert_eq!(
         project(
             &cfg,

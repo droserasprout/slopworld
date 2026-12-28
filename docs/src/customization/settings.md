@@ -54,14 +54,16 @@ every few seconds.
 
 **Settings > Agents > Instructions** holds the rules every agent reads when it starts, as
 part of its [briefing](../reference/slopctl.md#agent-briefing): **Worktrees**,
-**Delegation**, **Board** and **Asking the user**. Edit them to change how your agents work,
+**Delegation**, **Board**, **Finishing** and **Asking the user**. Edit them to change how your agents work,
 or clear a checkbox to leave a rule out.
 
-- Each text can have 1,200 characters. If you leave it blank or choose **Reset**, agents get
+- Each text can have 1,200 characters, **Finishing** 500. If you leave it blank or choose **Reset**, agents get
   the built-in text, which improves with updates.
-- `{{ in_progress }}` and `{{ blocked }}` stand for the names of the board lists with those
+- `{{ in_progress }}`, `{{ review }}` and `{{ blocked }}` stand for the names of the board lists with those
   [roles](../workspace/board.md#lists-and-roles).
-- An agent that lacks the permission for a rule gets a fixed line instead, or nothing.
+- An agent that lacks the permission for a rule gets a fixed line instead, or nothing. The
+  built-in texts also leave out what the agent cannot do, such as running checks in a
+  project that has none; your own text prints as written.
 - Running agents see a change after they compact their conversation, or when they run
   `slopctl prime`.
 

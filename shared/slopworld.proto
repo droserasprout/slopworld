@@ -30,6 +30,7 @@ message Instructions {
   InstructionBlock delegation = 3;
   InstructionBlock board = 4;
   InstructionBlock asking = 5;
+  InstructionBlock finishing = 6;
 }
 
 message InstructionBlock {
@@ -949,10 +950,19 @@ message LibraryReply {
 message BriefingReply {
   // The caller is a task worker.
   bool worker = 1;
-  // In print order; their texts may hold the {{ in_progress }} and {{ blocked }} columns.
+  // In print order; their texts may hold the {{ in_progress }}, {{ review }} and
+  // {{ blocked }} columns.
   repeated BriefingRule rules = 2;
   // The project's own text; empty when it has none.
   string project = 3;
+  // Where the caller works; absent for the host and agents without a project.
+  BriefingCheckout checkout = 4;
+}
+
+message BriefingCheckout {
+  // The attached worktree; both empty in the project's main checkout.
+  string id = 1;
+  string name = 2;
 }
 
 message BriefingRule {
@@ -1518,6 +1528,21 @@ message Worktree {
   string branch = 11;
   string head = 12;
   repeated string attachments = 13;
+  // Only when the listing asks for it, and absent when Git cannot tell.
+  WorktreeChanges changes = 14;
+}
+message WorktreeChanges {
+  // Uncommitted files; a lower bound when truncated.
+  uint32 files = 1;
+  bool truncated = 2;
+  // The branch against the main checkout's; absent for the main checkout itself.
+  WorktreeDrift drift = 3;
+}
+message WorktreeDrift {
+  // The main checkout's branch.
+  string parent = 1;
+  uint64 ahead = 2;
+  uint64 behind = 3;
 }
 message WorktreesReply { repeated Worktree worktrees = 1; }
 

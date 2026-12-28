@@ -22,13 +22,13 @@ by hand: it reads it only at startup.
 | `audio_output.backend` | `auto` | Audio | Radio output on the daemon host: `auto`, `pulse` or `default`. |
 | `audio_output.device` | empty | Audio | Output device; empty follows the backend. |
 | `instructions.<rule>.enabled` | `true` | Agents > Instructions | Include the rule in the [agent briefing](slopctl.md#agent-briefing). |
-| `instructions.<rule>.text` | empty | Agents > Instructions | The rule's text, up to 1,200 characters; empty uses the built-in text. |
+| `instructions.<rule>.text` | empty | Agents > Instructions | The rule's text, up to 1,200 characters (`finishing`: 500); empty uses the built-in text. |
 | `workers.max_running` | `0` (no limit) | Agents > Workers | Most busy workers across the daemon; further spawns queue. See [Workers](slopctl.md#workers-and-templates). |
 | `notifications.<event>.in_app` | `true` | Agents > Notifications | Toast in the workspace. |
 | `notifications.<event>.os` | `true` | Agents > Notifications | System notification on the most recently focused client. |
 | `notifications.min_work_secs` | `30` | Agents > Notifications | Seconds a turn must last to notify when it ends. |
 
-Rules: `worktrees`, `delegation`, `board`, `asking`. See
+Rules: `worktrees`, `delegation`, `board`, `finishing`, `asking`. See
 [Instructions](../customization/settings.md#instructions).
 
 Events: `turn_ended` (turn finished), `needs_input` (terminal bell), `session_died`

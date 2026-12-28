@@ -22,12 +22,27 @@ pub(crate) async fn get_briefing(
             format!("Session {caller} does not exist."),
         )
     })?;
+    // Sessions name the main checkout either way.
+    let worktree = match agent.worktree.as_str() {
+        "main" => "",
+        id => id,
+    };
     let reader = Reader::Agent {
         worker: agent.worker,
+        attached: !worktree.is_empty(),
         permissions: &config.acting_permissions(&agent),
         project: config.project(&agent.project),
     };
-    Ok(Proto(briefing(settings, &reader)))
+    let mut reply = briefing(settings, &reader);
+    reply.checkout = config.project(&agent.project).map(|_| {
+        let records = m.workspace.configuration.records.worktrees().worktrees;
+        let attached = records.into_iter().find(|w| w.id == worktree);
+        wire::BriefingCheckout {
+            id: worktree.to_owned(),
+            name: attached.map(|w| w.name).unwrap_or_default(),
+        }
+    });
+    Ok(Proto(reply))
 }
 
 #[cfg(test)]

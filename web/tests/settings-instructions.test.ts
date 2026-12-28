@@ -9,6 +9,7 @@ const builtin = create(InstructionsSchema, {
   worktrees: { enabled: true, text: "Use a worktree." },
   delegation: { enabled: true, text: "Spawn workers." },
   board: { enabled: true, text: "Read the card." },
+  finishing: { enabled: true, text: "Run the checks." },
   asking: { enabled: true, text: "Ask first." },
 });
 const fields = instructionFields(builtin);
@@ -18,6 +19,7 @@ const config = create(ConfigSchema, {
       worktrees: { enabled: true, text: "" },
       delegation: { enabled: false, text: "Do it alone." },
       board: { enabled: true, text: "" },
+      finishing: { enabled: true, text: "" },
       asking: { enabled: true, text: "" },
     },
   },
@@ -75,5 +77,8 @@ it("refuses texts the daemon would refuse", () => {
   expect(field.validate!("🦀".repeat(1200))).toBeUndefined();
   expect(field.validate!("a".repeat(1201))).toBe("1201 characters; at most 1200 are allowed.");
   expect(field.validate!("One.\n\tTwo.")).toBeUndefined();
+  const finishing = fields.find(({ path }) => path === "daemon.instructions.finishing.text")!;
+  expect(finishing.validate!("a".repeat(500))).toBeUndefined();
+  expect(finishing.validate!("a".repeat(501))).toBe("501 characters; at most 500 are allowed.");
   expect(field.validate!("a\u0000")).toContain("control characters");
 });

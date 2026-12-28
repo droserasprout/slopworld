@@ -1,8 +1,10 @@
 //! Limits of the texts users add to the agent briefing, as the daemon checks them
 //! (`slopd/src/shared/briefing.rs`, `config/validation.rs`).
 
-/** Longest text of one rule, in characters. */
+/** Longest text of most rules, in characters. */
 export const RULE_LIMIT = 1200;
+/** Longest text of the Finishing rule. */
+export const FINISHING_LIMIT = 500;
 /** Longest project text, in characters. */
 export const PROJECT_TEXT_LIMIT = 2000;
 

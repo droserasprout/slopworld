@@ -208,6 +208,8 @@ const instructionsSearch: readonly SearchEntry[] = [
   { label: "Delegation: text", keywords: ["rules", "prompt", "workers", "subagents"] },
   { label: "Board: include in the briefing", keywords: ["rules", "prompt", "prime"] },
   { label: "Board: text", keywords: ["rules", "prompt", "cards"] },
+  { label: "Finishing: include in the briefing", keywords: ["rules", "prompt", "prime"] },
+  { label: "Finishing: text", keywords: ["rules", "prompt", "checks", "review", "land"] },
   { label: "Asking the user: include in the briefing", keywords: ["rules", "prompt", "prime"] },
   { label: "Asking the user: text", keywords: ["rules", "prompt", "decision", "question"] },
 ];

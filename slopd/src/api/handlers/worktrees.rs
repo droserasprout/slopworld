@@ -12,6 +12,7 @@ use axum::{
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
 };
+use futures::StreamExt;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -19,6 +20,19 @@ pub(crate) struct WorktreeQuery {
     #[serde(default)]
     project: String,
 }
+
+#[derive(Default, Deserialize)]
+pub(crate) struct ListWorktreesQuery {
+    #[serde(default)]
+    project: String,
+    /// Also read each checkout's uncommitted files and distance from the main branch, which
+    /// costs a Git status apiece.
+    #[serde(default)]
+    changes: bool,
+}
+
+/// Checkouts whose changes are read at once; each runs several short Git children.
+const CHANGES_CONCURRENCY: usize = 4;
 
 /// Removal options are query flags, so a bodiless `DELETE` keeps its earlier meaning.
 #[derive(Deserialize)]
@@ -37,7 +51,7 @@ pub(crate) async fn list_worktrees(
     State(m): State<App>,
     Extension(cap): Extension<Cap>,
     headers: HeaderMap,
-    Query(q): Query<WorktreeQuery>,
+    Query(q): Query<ListWorktreesQuery>,
 ) -> ApiResult<wire::WorktreesReply> {
     let caller = worktree_principal(&cap, &headers)?;
     let project = readable_project(&m, &cap, &caller, &q.project).await?;
@@ -45,12 +59,42 @@ pub(crate) async fn list_worktrees(
         .worktree_list(&project)
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    Ok(Proto(wire::WorktreesReply {
-        worktrees: views
-            .into_iter()
-            .map(crate::api::events::worktree_view)
-            .collect(),
-    }))
+    let worktrees = futures::stream::iter(views)
+        .map(|view| async {
+            let changes = match q.changes {
+                true => worktree_changes(&view.worktree).await,
+                false => None,
+            };
+            wire::Worktree {
+                changes,
+                ..crate::api::events::worktree_view(view)
+            }
+        })
+        .buffered(CHANGES_CONCURRENCY)
+        .collect()
+        .await;
+    Ok(Proto(wire::WorktreesReply { worktrees }))
+}
+
+/// `None` where Git cannot tell, such as a missing checkout. The main one is the project's
+/// directory, which may lie inside its repository; any other must be its own checkout.
+async fn worktree_changes(w: &crate::worktrees::Worktree) -> Option<wire::WorktreeChanges> {
+    if w.id != "main" {
+        crate::worktrees::resolution::verify_checkout(w)
+            .await
+            .ok()?;
+    }
+    let path = std::path::Path::new(&w.path);
+    let status = crate::git::status_with_counts(path, false).await.ok()??;
+    Some(wire::WorktreeChanges {
+        files: u32::try_from(status.changed).unwrap_or(u32::MAX),
+        truncated: status.truncated,
+        drift: status.parent.map(|parent| wire::WorktreeDrift {
+            parent: parent.name,
+            ahead: parent.ahead,
+            behind: parent.behind,
+        }),
+    })
 }
 
 /// Admission takes the shared boundary briefly; Git runs with no session boundary held.

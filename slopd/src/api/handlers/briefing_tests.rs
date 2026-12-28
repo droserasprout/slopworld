@@ -8,9 +8,11 @@ fn app() -> App {
     project.instructions = "Speak plainly.".into();
     let mut worker = SessionCfg::named("worker").in_project("repo");
     worker.worker = true;
+    let mut main = SessionCfg::named("main-agent").in_project("repo");
+    main.worktree = "main".into();
     crate::application::test_application(Config {
         projects: vec![project],
-        sessions: vec![worker, SessionCfg::named("loner")],
+        sessions: vec![worker, main, SessionCfg::named("loner")],
         ..Default::default()
     })
 }
@@ -32,6 +34,11 @@ async fn an_agent_reads_only_its_own_briefing() {
     let own = read(&app, Cap::scoped("worker"), None).await.unwrap();
     assert!(own.worker);
     assert_eq!(own.project, "Speak plainly.");
+    // No worktree: the main checkout.
+    assert_eq!(own.checkout, Some(wire::BriefingCheckout::default()));
+    // The main checkout has two spellings and one briefing.
+    let main = read(&app, Cap::scoped("main-agent"), None).await.unwrap();
+    assert_eq!(main.checkout, own.checkout);
     // The session header names nobody for a scoped token.
     for named in ["loner", "host"] {
         assert_eq!(
@@ -46,6 +53,7 @@ async fn an_agent_reads_only_its_own_briefing() {
         .unwrap();
     assert!(!loner.worker);
     assert_eq!(loner.project, "");
+    assert_eq!(loner.checkout, None);
     assert!(loner.rules.iter().all(|rule| rule.id != "asking"));
 }
 
@@ -53,7 +61,8 @@ async fn an_agent_reads_only_its_own_briefing() {
 async fn root_reads_the_hosts_briefing_or_the_agents_it_names() {
     let app = app();
     let host = read(&app, Cap::Root, Some("host")).await.unwrap();
-    assert_eq!(host.rules.len(), 4);
+    assert_eq!(host.rules.len(), 5);
+    assert_eq!(host.checkout, None);
     assert!(!host.worker && host.project.is_empty());
     let worker = read(&app, Cap::Root, Some("worker")).await.unwrap();
     assert!(worker.worker);

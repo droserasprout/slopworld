@@ -153,6 +153,8 @@ pub struct InstructionsCfg {
     #[serde(default)]
     pub board: InstructionBlock,
     #[serde(default)]
+    pub finishing: InstructionBlock,
+    #[serde(default)]
     pub asking: InstructionBlock,
 }
 

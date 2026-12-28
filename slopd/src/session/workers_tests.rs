@@ -229,7 +229,7 @@ async fn invalid_worker_callers_and_projects_leave_no_tasks_or_sessions() {
         (" ", "repo", "caller identity"),
         ("missing", "repo", "no such caller session"),
         (crate::tasks::HOST, "", "project context"),
-        (crate::tasks::HOST, "missing", "no such worker project"),
+        (crate::tasks::HOST, "missing", "no such project"),
         ("orphan", "repo", "no project context"),
     ] {
         let error = Workers::new(&crate::application::Application::from_runtime(&manager))
@@ -1894,7 +1894,7 @@ async fn a_spawn_refused_by_a_project_rename_removes_its_new_checkout() {
     release.notify_one();
     let error = joined(operation).await.err().unwrap();
     assert!(
-        format!("{error:#}").contains("no such worker project"),
+        format!("{error:#}").contains("no such project"),
         "{error:#}"
     );
     assert!(manager.worktree_records().worktrees.is_empty());

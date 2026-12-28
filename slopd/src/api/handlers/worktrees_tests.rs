@@ -99,8 +99,9 @@ async fn root_worktree_listing_does_not_require_an_agent_caller() {
             State(manager.clone()),
             Extension(Cap::Root),
             headers,
-            Query(WorktreeQuery {
+            Query(ListWorktreesQuery {
                 project: "repo".into(),
+                changes: false,
             }),
         )
         .await
@@ -160,8 +161,9 @@ async fn pending_relocation_remains_listable_with_storage_only_recovery_evidence
         State(manager.clone()),
         Extension(Cap::Root),
         headers,
-        Query(WorktreeQuery {
+        Query(ListWorktreesQuery {
             project: "repo".into(),
+            changes: false,
         }),
     )
     .await
@@ -204,8 +206,9 @@ async fn scoped_worktree_requests_cannot_cross_projects_or_register_host_paths()
             );
             headers
         },
-        Query(WorktreeQuery {
+        Query(ListWorktreesQuery {
             project: "other".into(),
+            changes: false,
         }),
     )
     .await;
@@ -433,4 +436,61 @@ async fn worktree_and_land_scopes_decide_which_projects_an_agent_reaches() {
             "read {case}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_listing_reads_changes_and_drift_only_when_asked() {
+    use crate::application::worktrees::WorktreeRequest;
+    let (sessions, root, main) = crate::application::workers::tests::allocation_fixture();
+    let manager = crate::application::Application::from_runtime(&sessions);
+    let tree = Worktrees::new(&manager)
+        .create_worktree(WorktreeRequest {
+            project: "repo".into(),
+            name: "tree".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let path = std::path::Path::new(&tree.path);
+    // Equal commits made within a second would share a hash.
+    for (checkout, message) in [(path, "one"), (path, "two"), (main.as_path(), "three")] {
+        let commit = ["commit", "--quiet", "--allow-empty", "-m", message];
+        crate::test_support::run_git(checkout, &commit);
+    }
+    std::fs::write(path.join("new.txt"), "new").unwrap();
+    let list = async |changes| {
+        let query = ListWorktreesQuery {
+            project: "repo".into(),
+            changes,
+        };
+        let Proto(reply) = list_worktrees(
+            State(manager.clone()),
+            Extension(Cap::Root),
+            HeaderMap::new(),
+            Query(query),
+        )
+        .await
+        .unwrap();
+        reply.worktrees
+    };
+    assert!(list(false).await.iter().all(|row| row.changes.is_none()));
+    let rows = list(true).await;
+    // The main checkout has no branch to compare with.
+    assert_eq!(rows[0].changes.as_ref().unwrap().drift, None);
+    let changes = rows[1].changes.as_ref().unwrap();
+    assert_eq!((changes.files, changes.truncated), (1, false));
+    let drift = changes.drift.as_ref().unwrap();
+    assert_eq!((drift.ahead, drift.behind), (2, 1));
+
+    // Git would answer for the repository around an empty directory or behind a link.
+    std::fs::remove_dir_all(path).unwrap();
+    assert_eq!(list(true).await[1].changes, None);
+    std::fs::create_dir(path).unwrap();
+    assert!(crate::git::status(path).await.unwrap().is_some());
+    assert_eq!(list(true).await[1].changes, None);
+    std::fs::remove_dir(path).unwrap();
+    std::os::unix::fs::symlink(&main, path).unwrap();
+    assert_eq!(list(true).await[1].changes, None);
+    assert!(list(true).await[0].changes.is_some());
+    std::fs::remove_dir_all(root).unwrap();
 }

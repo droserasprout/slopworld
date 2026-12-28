@@ -119,10 +119,13 @@ const builtinInstructions = {
     "Change files only in a worktree, never in the project's main checkout. If your task names a worktree, use it; otherwise create one with `slopctl worktree create --name NAME --base BRANCH`. Do not use `git worktree` or your app's own worktree tools. One worktree may serve several related cards. Remove it with `slopctl worktree remove ID` (IDs: `slopctl worktree list`); if it refuses because of ignored build output, run `git clean -fdX` in that worktree first.",
   ),
   delegation: rule(
-    "Hand work to another agent with `slopctl worker spawn`, not your app's built-in subagents. Keep the task ID and run `slopctl task wait ID` until the task ends, without a short timeout. Do not poll `task show`, `task list` or `status`.",
+    "Hand work to another agent with `slopctl worker spawn --template NAME --worktree ID TASK` (template names: `slopctl template list`; the worktree is optional), not your app's built-in subagents. Then run `slopctl task wait ID` once, without a short timeout; it returns when the task ends. Do not poll `task show`, `task list` or `status`.",
   ),
   board: rule(
-    "Read a card with `slopctl board card KEY`. Take one with `slopctl board assign KEY` (one assignee per card) and move it to {{ in_progress }}. Plan as checklist items (`slopctl board check-add`) and tick them as they land (`slopctl board check`). Link the worktree, related cards and tasks as soon as they exist. Comment only what a later reader needs: decisions, findings that change the plan, what was left out. File a finding outside the card's scope as a new card: `slopctl board add-card COLUMN TITLE --description-file FILE --label NAME --priority LEVEL --link card:KEY`. Its key is on the first line printed; never guess it. While a card waits for a decision, keep it in {{ blocked }}.",
+    "Find cards with `slopctl board show --search TEXT` and read one with `slopctl board card KEY`. Take one with `slopctl board assign KEY` (one assignee per card) and move it to {{ in_progress }}: `slopctl board move-card KEY --role in_progress` (or name the column). Plan as checklist items (`slopctl board check-add KEY TEXT`) and tick them as they land (`slopctl board check KEY ITEM`). Link the worktree, related cards and tasks as soon as they exist: `slopctl board link KEY worktree ID`. Comment only what a later reader needs: decisions, findings that change the plan, what was left out. File a finding outside the card's scope as a new card, after searching for an existing one: `slopctl board add-card COLUMN TITLE --description-file FILE --label NAME --priority LEVEL --link card:KEY`. Its key is on the first line printed; never guess it. While a card waits for a decision, keep it in {{ blocked }}.",
+  ),
+  finishing: rule(
+    "Commit your work in the worktree, run the project's checks with `slopctl check run --worktree ID --wait` and fix what fails. If the work has a card, comment what to try and what you did not verify, then move it to {{ review }}.",
   ),
   asking: rule(
     "When you are blocked or need a decision, do not guess. Ask with `slopctl decision ask TEXT --choice A --choice B` and wait with `slopctl decision wait ID`.",
@@ -936,7 +939,13 @@ export class World {
         project: [project],
         session: this.configs,
         daemon: {
-          instructions: { worktrees: rule(""), delegation: rule(""), board: rule(""), asking: rule("") },
+          instructions: {
+            worktrees: rule(""),
+            delegation: rule(""),
+            board: rule(""),
+            finishing: rule(""),
+            asking: rule(""),
+          },
         },
       },
       metadata: { builtinInstructions },

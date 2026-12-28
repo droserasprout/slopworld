@@ -493,9 +493,10 @@ fn validate_instructions(cfg: &super::InstructionsCfg) -> Result<()> {
         (briefing::WORKTREES, &cfg.worktrees),
         (briefing::DELEGATION, &cfg.delegation),
         (briefing::BOARD, &cfg.board),
+        (briefing::FINISHING, &cfg.finishing),
         (briefing::ASKING, &cfg.asking),
     ] {
-        check_briefing_text(&block.text, briefing::RULE_LIMIT)
+        check_briefing_text(&block.text, rule.limit)
             .with_context(|| format!("The {:?} instructions are invalid", rule.title))?;
     }
     Ok(())

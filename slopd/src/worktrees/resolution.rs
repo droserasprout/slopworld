@@ -53,30 +53,7 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
         .iter()
         .find(|w| w.id == id && w.project_id == p.id && !p.id.is_empty())
         .ok_or_else(|| anyhow!("no worktree {id} in project {}", p.name))?;
-    if w.phase != WorktreePhase::Ready {
-        bail!("worktree {id} is not ready (phase {})", w.phase);
-    }
-    let checkout = Path::new(&w.path);
-    if w.managed && checkout.file_name().and_then(|s| s.to_str()) != Some(&w.name) {
-        bail!("managed worktree {id} path does not match its recorded name");
-    }
-    if checkout.is_symlink() || !checkout.is_dir() {
-        bail!("worktree {id} checkout is missing or is not a directory");
-    }
-    let top = git(checkout, &["rev-parse", "--show-toplevel"]).await?;
-    if Path::new(&top).canonicalize()? != checkout.canonicalize()? {
-        bail!("worktree checkout no longer has its own Git metadata");
-    }
-    let repository = Path::new(&w.repository).canonicalize()?;
-    let common = git(
-        checkout,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )
-    .await?;
-    if Path::new(&common).canonicalize()? != repository {
-        bail!("worktree repository identity changed");
-    }
-    super::validated_metadata_paths(checkout, Some(Path::new(&w.repository)))?;
+    verify_checkout(w).await?;
     let original = std::path::PathBuf::from(expand(&p.dir)).canonicalize()?;
     for mount in &p.mounts {
         // The sandbox expands destinations, so `~/...` and `$HOME/...` are absolute too.
@@ -125,6 +102,36 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
     resolved.worktree_repository = Some(w.repository.clone().into());
     resolved.temp = false;
     Ok(resolved)
+}
+
+/// That a recorded worktree is ready and its path still holds its own checkout: from an empty
+/// directory Git reads the repository around it, and through a link any other one.
+pub(crate) async fn verify_checkout(w: &super::Worktree) -> Result<()> {
+    let id = &w.id;
+    if w.phase != WorktreePhase::Ready {
+        bail!("worktree {id} is not ready (phase {})", w.phase);
+    }
+    let checkout = Path::new(&w.path);
+    if w.managed && checkout.file_name().and_then(|s| s.to_str()) != Some(&w.name) {
+        bail!("managed worktree {id} path does not match its recorded name");
+    }
+    if checkout.is_symlink() || !checkout.is_dir() {
+        bail!("worktree {id} checkout is missing or is not a directory");
+    }
+    let top = git(checkout, &["rev-parse", "--show-toplevel"]).await?;
+    if Path::new(&top).canonicalize()? != checkout.canonicalize()? {
+        bail!("worktree checkout no longer has its own Git metadata");
+    }
+    let repository = Path::new(&w.repository).canonicalize()?;
+    let common = git(
+        checkout,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .await?;
+    if Path::new(&common).canonicalize()? != repository {
+        bail!("worktree repository identity changed");
+    }
+    super::validated_metadata_paths(checkout, Some(Path::new(&w.repository))).map(|_| ())
 }
 /// Only verified daemon cache links may dirty an otherwise completed allocation.
 /// Git walks up from a checkout without metadata of its own, so an allocation
