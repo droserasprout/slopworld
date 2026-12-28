@@ -37,17 +37,22 @@ export function shownScreen(app: AppContext): Screen | undefined {
   return pane ? registeredScreens().find((screen) => screen.shows(pane)) : undefined;
 }
 
-/** Close the screen when it has focus, else open it or bring it forward. */
-export function toggleScreen(app: AppContext, view: string): void {
+/** Close the view's pane when it has focus, else open it or bring it forward; whether it shows now. */
+export function togglePane(app: AppContext, view: string): boolean {
   const { workspace } = app;
   const layout = workspace.layout.get();
   const open = layout && findView(layout, view);
-  if (open && workspace.focused.get() === open.id) {
+  if (!open) workspace.open(view);
+  else if (workspace.focused.get() === open.id) {
     workspace.close(open.id);
-    return;
-  }
-  workspace.open(view, {}, { reuseBy: [] });
-  workspace.requestScreenFocus();
+    return false;
+  } else workspace.focus(open.id);
+  return true;
+}
+
+/** `togglePane` for a screen, which takes the focus into its list. */
+export function toggleScreen(app: AppContext, view: string): void {
+  if (togglePane(app, view)) app.workspace.requestScreenFocus();
 }
 
 /** Back to the pane used before the screens, if there is one. */

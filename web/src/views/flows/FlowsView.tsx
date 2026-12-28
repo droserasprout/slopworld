@@ -4,7 +4,7 @@
 //! `FlowsService`, the runs to `RunsService`.
 
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js";
-import { type AppContext, currentApp, useApp } from "../../app/context";
+import { currentApp, useApp } from "../../app/context";
 import {
   approvalLabel,
   type FlowMode,
@@ -20,7 +20,6 @@ import { openDialog, openMenu } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { FormActions, useSubmission } from "../../ui/kit/submission";
 import { useValue } from "../../ui/reactive";
-import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { flowMenu, openFlow, projectLabel } from "./flowActions";
 import { RunsList } from "./RunsList";
@@ -32,15 +31,6 @@ export const flowsView: ViewDefinition = {
   title: () => "Flows",
   component: FlowsView,
 };
-
-/** F4: close Flows when focused, else open it or bring it forward. */
-export function toggleFlows(app: AppContext): void {
-  const layout = app.workspace.layout.get();
-  const flows = layout && findView(layout, "flows");
-  if (!flows) app.workspace.open("flows");
-  else if (app.workspace.focused.get() === flows.id) app.workspace.close(flows.id);
-  else app.workspace.focus(flows.id);
-}
 
 function FlowsView(props: ViewProps) {
   const app = useApp();

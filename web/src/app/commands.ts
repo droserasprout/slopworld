@@ -14,16 +14,14 @@ import { closePalette, openPaletteAt } from "../ui/CommandPalette";
 import { showHint } from "../ui/kit/bubble";
 import { focusNotice, noticeShown } from "../ui/kit/notice";
 import { agentCommands } from "../views/agents/agentCommands";
-import { toggleBoard } from "../views/board/BoardView";
 import { showCode } from "../views/browse/codeScreen";
-import { newFlowDialog, toggleFlows } from "../views/flows/FlowsView";
+import { newFlowDialog } from "../views/flows/FlowsView";
 import { browseCommands } from "../views/git/gitCommands";
 import { toggleHelp } from "../views/help/ShortcutHelpView";
-import { toggleInbox } from "../views/inbox/InboxView";
 import { jukeboxCommands } from "../views/jukebox/jukeboxCommands";
 import { libraryCommands } from "../views/library/libraryCommands";
 import { projectCommands } from "../views/projects/projectCommands";
-import { registeredScreens } from "../views/screens";
+import { registeredScreens, togglePane } from "../views/screens";
 import { openSettings } from "../views/settings/SettingsView";
 import { taskCommands } from "../views/tasks/taskCommands";
 import type { Command } from "../workspace/commands";
@@ -74,9 +72,9 @@ export function workspaceCommands(app: AppContext): Command[] {
 
   const commands: Command[] = [
     { id: "workspace.settings", title: "Settings", category: "Workspace", run: () => openSettings(app) },
-    { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F3"], run: () => toggleBoard(app) },
-    { id: "flows.toggle", title: "Toggle Flows", category: "View", keys: ["F4"], run: () => toggleFlows(app) },
-    { id: "inbox.toggle", title: "Toggle Queue", category: "View", keys: ["F2"], run: () => toggleInbox(app) },
+    { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F3"], run: () => togglePane(app, "board") },
+    { id: "flows.toggle", title: "Toggle Flows", category: "View", keys: ["F4"], run: () => togglePane(app, "flows") },
+    { id: "inbox.toggle", title: "Toggle Queue", category: "View", keys: ["F2"], run: () => togglePane(app, "inbox") },
     { id: "flows.new", title: "New flow", category: "Create", run: () => newFlowDialog() },
     {
       id: "jukebox.open",

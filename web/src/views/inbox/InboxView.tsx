@@ -6,7 +6,7 @@
 //! `DecisionCard.tsx` draws and answers one decision.
 
 import { createEffect, createMemo, For, Show } from "solid-js";
-import { type AppContext, useApp } from "../../app/context";
+import { useApp } from "../../app/context";
 import { decisionsByProject } from "../../app/services/inbox";
 import { isFailure } from "../../app/services/notifications";
 import { agoText } from "../../app/services/tasks";
@@ -14,7 +14,6 @@ import type { Notification } from "../../protocol/gen/slopworld_pb";
 import { Button, EmptyState, Status } from "../../ui/kit/Fields";
 import { Icon } from "../../ui/kit/Icon";
 import { useValue } from "../../ui/reactive";
-import { findView } from "../../workspace/layout";
 import { openTerminal } from "../agents/sessionUi";
 import { projectLabel } from "../flows/flowActions";
 import type { ViewDefinition, ViewProps } from "../registry";
@@ -29,15 +28,6 @@ export const inboxView: ViewDefinition = {
   title: () => "Queue",
   component: InboxView,
 };
-
-/** F2: close the Inbox when focused, else open it or bring it forward. */
-export function toggleInbox(app: AppContext): void {
-  const layout = app.workspace.layout.get();
-  const inbox = layout && findView(layout, "inbox");
-  if (!inbox) app.workspace.open("inbox");
-  else if (app.workspace.focused.get() === inbox.id) app.workspace.close(inbox.id);
-  else app.workspace.focus(inbox.id);
-}
 
 /**
  * The scroll a pane's props ask for: a key for the navigation to its decision once that is

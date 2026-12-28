@@ -49,14 +49,6 @@ export function focusSettingsSearch(): void {
   searchRequests.set(searchRequests.get() + 1);
 }
 
-/** The gear: close Settings when focused, else open it or bring it forward. */
-export function toggleSettings(app: AppContext): void {
-  const layout = app.workspace.layout.get();
-  const settings = layout && findView(layout, "settings");
-  if (settings && settingsFocused(app)) app.workspace.close(settings.id);
-  else openSettings(app);
-}
-
 export function openAgentStorage(app: AppContext, agent: string): void {
   requestedPage.set({ page: "storage", newPreset: false, agent });
   app.workspace.open("settings", {}, { reuseBy: [] });

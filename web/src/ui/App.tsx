@@ -8,7 +8,7 @@ import { useApp } from "../app/context";
 import { narrowScreen } from "../platform/narrow";
 import { describeError } from "../protocol/wire";
 import { keepKeyboardDown } from "../sidebar/floating";
-import { toggleSettings } from "../views/settings/SettingsView";
+import { togglePane } from "../views/screens";
 import { inCode } from "../workspace/layout";
 import { CommandPalette } from "./CommandPalette";
 import { routeGlobalKey } from "./keyRouting";
@@ -149,7 +149,7 @@ export function App() {
                 class="topbar-button"
                 aria-label="Settings"
                 title="Settings"
-                onClick={() => toggleSettings(app)}
+                onClick={() => togglePane(app, "settings")}
               >
                 <Icon slot="gear" />
               </button>

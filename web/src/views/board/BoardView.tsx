@@ -6,7 +6,7 @@
 //! daemon answers; a failed change shows above the board, or in the open card's window.
 
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
-import { type AppContext, useApp } from "../../app/context";
+import { useApp } from "../../app/context";
 import { type BoardChange, carriesArchive } from "../../app/services/boards";
 import type { BoardCard, BoardCatalog } from "../../protocol/gen/slopworld_pb";
 import { describeError } from "../../protocol/wire";
@@ -14,7 +14,6 @@ import { Icon } from "../../ui/kit/Icon";
 import { confirmAction } from "../../ui/kit/overlay";
 import { Selector } from "../../ui/kit/Selector";
 import { useValue } from "../../ui/reactive";
-import { findView } from "../../workspace/layout";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { ArchiveList } from "./ArchiveList";
 import { BoardError } from "./BoardError";
@@ -37,15 +36,6 @@ import { useCardSelection } from "./boardSelection";
 import { CardWindow } from "./CardWindow";
 import { quietly } from "./cardActions";
 import "./board.css";
-
-/** F3: close Board when focused, else open it or bring it forward. */
-export function toggleBoard(app: AppContext): void {
-  const layout = app.workspace.layout.get();
-  const board = layout && findView(layout, "board");
-  if (!board) app.workspace.open("board");
-  else if (app.workspace.focused.get() === board.id) app.workspace.close(board.id);
-  else app.workspace.focus(board.id);
-}
 
 function BoardView(props: ViewProps) {
   const app = useApp();
