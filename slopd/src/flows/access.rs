@@ -244,7 +244,7 @@ pub(crate) enum Settled {
 /// What `change` does, or why it is refused. Approving is the user's alone and names the
 /// saved version, whose loads must all be known; turning on (On or Dry run) needs a valid flow. The user turns a flow awaiting
 /// approval to Dry run but approves it before On; an agent's request to turn on any flow the
-/// user has not approved asks the user.
+/// user has not approved asks the user, also when it is On and held for approval.
 pub(crate) fn change_settings(
     caller: &Caller,
     current: &FlowSettingsCfg,
@@ -293,15 +293,18 @@ pub(crate) fn change_settings(
         None if next.mode == FlowMode::On && pending => FlowMode::Off,
         None => next.mode,
     };
+    // On already, but a file changed and it starts nothing until the user approves: asking for
+    // On again asks for that approval.
+    let held_on = change.mode == Some(FlowMode::On) && current.mode == FlowMode::On && pending;
     let turning_on = mode != FlowMode::Off && mode != current.mode;
-    if turning_on && !state.valid {
+    if (turning_on || held_on) && !state.valid {
         return Err(Refusal::Conflict(
             "The flow has errors; an invalid flow cannot be turned on or dry-run.".to_owned(),
         ));
     }
     match caller {
         // Its runs act with the project's full permissions, on the agent's say.
-        Caller::Agent(_) if turning_on && next.approval != FlowApproval::Approved => {
+        Caller::Agent(_) if held_on || (turning_on && next.approval != FlowApproval::Approved) => {
             return Ok(Settled::Ask(mode));
         }
         Caller::Host if mode == FlowMode::On && pending => {

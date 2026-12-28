@@ -200,6 +200,22 @@ fn an_agent_turns_on_only_a_flow_the_user_approved() {
         let on = applied(change_settings(&agent, &approved, state(true), &turn(mode)));
         assert_eq!(on, settings(mode, FlowApproval::Approved));
     }
+    // On, but held since a file changed: the same request asks for the approval.
+    let held = settings(FlowMode::On, FlowApproval::Pending);
+    let again = |valid| change_settings(&agent, &held, state(valid), &turn(FlowMode::On));
+    assert_eq!(again(true), Ok(Settled::Ask(FlowMode::On)));
+    assert!(matches!(again(false), Err(Refusal::Conflict(_))));
+    // One that already runs needs nobody.
+    for approval in [FlowApproval::NotRequired, FlowApproval::Approved] {
+        let on = settings(FlowMode::On, approval);
+        let kept = applied(change_settings(
+            &agent,
+            &on,
+            state(true),
+            &turn(FlowMode::On),
+        ));
+        assert_eq!(kept, on);
+    }
     // Turning off needs nobody, and settles an open request.
     for approval in APPROVALS {
         let running = requested(&settings(FlowMode::On, approval));
