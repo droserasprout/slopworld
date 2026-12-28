@@ -115,14 +115,20 @@ function groupOf(diagram: FlowDiagram): Map<string, string> {
   return groups;
 }
 
-/** Edges that go back to a node still on the walk's path (loops); the rest form a DAG. */
-function backEdges(ids: readonly string[], edges: readonly FlowDiagramEdge[]): Set<FlowDiagramEdge> {
+/** The edges leaving each node, in the diagram's order. */
+export function outgoing(edges: readonly FlowDiagramEdge[]): Map<string, FlowDiagramEdge[]> {
   const out = new Map<string, FlowDiagramEdge[]>();
   for (const edge of edges) {
     const list = out.get(edge.from);
     if (list) list.push(edge);
     else out.set(edge.from, [edge]);
   }
+  return out;
+}
+
+/** Edges that go back to a node still on the walk's path (loops); the rest form a DAG. */
+function backEdges(ids: readonly string[], edges: readonly FlowDiagramEdge[]): Set<FlowDiagramEdge> {
+  const out = outgoing(edges);
   const back = new Set<FlowDiagramEdge>();
   const state = new Map<string, "open" | "done">();
   // Iterative depth-first walk: diagrams of long flows must not exhaust the stack.

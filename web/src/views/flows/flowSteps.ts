@@ -17,7 +17,7 @@ import {
   FlowDiagramSchema,
   type RunSummary,
 } from "../../protocol/gen/slopworld_pb";
-import { nodeForLine } from "./diagramLayout";
+import { nodeForLine, outgoing } from "./diagramLayout";
 
 /** What places a journaled call: its file (absent: the flow's own), line and name. */
 type PlacedCall = Pick<FlowCallView, "line" | "name"> & { readonly path?: string };
@@ -109,16 +109,6 @@ export function stepDepths(diagram: FlowDiagram): Map<string, number> {
     }
   }
   return depth;
-}
-
-function outgoing(edges: readonly FlowDiagramEdge[]): Map<string, FlowDiagramEdge[]> {
-  const out = new Map<string, FlowDiagramEdge[]>();
-  for (const edge of edges) {
-    const list = out.get(edge.from);
-    if (list) list.push(edge);
-    else out.set(edge.from, [edge]);
-  }
-  return out;
 }
 
 /** The functions `name` calls, directly or through others, itself included. */

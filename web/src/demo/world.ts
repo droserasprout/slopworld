@@ -1834,13 +1834,7 @@ export class World {
 
   /** The card a board edit names, or the daemon's refusal. */
   #cardRef(ref: string): { column: string; card: CardInit } {
-    for (const { id } of this.columns) {
-      const card = this.cards[id]?.find(
-        (each) => each.id === ref || each.key === ref || !!each.previousKeys?.includes(ref),
-      );
-      if (card) return { column: id, card };
-    }
-    return refuse(400, "card no longer belongs to this board");
+    return this.findCard(ref) ?? refuse(400, "card no longer belongs to this board");
   }
 
   /** Give every card the key prefix `prefix`, keeping its number; the old key still finds it. */
