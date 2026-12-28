@@ -75,14 +75,14 @@ describe("runs service", () => {
     );
     const service = new RunsService(daemon.hub);
     const all = service.watchRuns();
-    const live = service.watchRuns({ project: "p1", flow: "deliver", live: true });
+    const delivery = service.watchRuns({ project: "p1", flow: "deliver" });
     await tick();
     const reads = daemon.to("GET /api/runs");
     expect(reads).toHaveLength(2);
     expect(reads[0]!.caller).toBe("host");
     expect(reads[0]!.query.get("since")).toBeNull();
     expect(reads[0]!.query.get("project")).toBeNull();
-    expect(Object.fromEntries(reads[1]!.query)).toEqual({ project: "p1", flow: "deliver", live: "true" });
+    expect(Object.fromEntries(reads[1]!.query)).toEqual({ project: "p1", flow: "deliver" });
     const first = all.value.get();
     expect(first?.runs.map(({ id }) => id)).toEqual(["r1", "r2"]);
 
@@ -101,7 +101,7 @@ describe("runs service", () => {
     daemon.push({ case: "runs", value: { runs: [] } });
     await tick();
     expect(all.value.get()?.revision).toBe("2");
-    expect(live.value.get()?.revision).toBe("2");
+    expect(delivery.value.get()?.revision).toBe("2");
 
     // The same filter shares one list; the last release stops following it.
     const again = service.watchRuns();
@@ -109,7 +109,7 @@ describe("runs service", () => {
     all.release();
     again.release();
     all.release();
-    live.release();
+    delivery.release();
     daemon.push({ case: "runs", value: { runs: [] } });
     await tick();
     expect(daemon.to("GET /api/runs")).toHaveLength(6);

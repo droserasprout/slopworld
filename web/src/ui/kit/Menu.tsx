@@ -152,12 +152,10 @@ export function MenuFrame(props: { overlay: MenuOverlay }) {
     }, SUBMENU_DELAY_MS);
   };
 
-  const press = (e: MouseEvent, depth: number, index: number, item: MenuItem) => {
+  const press = (depth: number, index: number, item: MenuItem) => {
     if (!selectable(item) || item.input) return;
     clearTimeout(hoverTimer);
-    // Toggle submenu rows: the label runs the toggle, the arrow opens the list.
-    const onArrow = (e.target as HTMLElement).closest(".menu-arrow") !== null;
-    if (item.children && (!item.toggle || onArrow)) {
+    if (item.children) {
       tree.levels[depth]!.selected = index;
       tree.openChild(depth, index, rowTop(depth, index));
       return;
@@ -216,7 +214,7 @@ function MenuPanel(props: {
   tree: MenuTree;
   ref: (el: HTMLDivElement) => void;
   enter: (depth: number, index: number, item: MenuItem) => void;
-  press: (e: MouseEvent, depth: number, index: number, item: MenuItem) => void;
+  press: (depth: number, index: number, item: MenuItem) => void;
 }) {
   const items = () => (props.tick(), props.level.items);
   const ticks = () => items().some((item) => item.checked !== undefined);
@@ -255,15 +253,7 @@ function MenuPanel(props: {
                   <div
                     data-index={index()}
                     role={item.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
-                    aria-checked={
-                      item.checked !== undefined
-                        ? isChecked(item)
-                          ? "true"
-                          : item.mixed
-                            ? "mixed"
-                            : "false"
-                        : undefined
-                    }
+                    aria-checked={item.checked !== undefined ? (isChecked(item) ? "true" : "false") : undefined}
                     aria-disabled={item.disabled ? "true" : undefined}
                     aria-haspopup={item.children ? "menu" : undefined}
                     aria-keyshortcuts={item.chord}
@@ -281,17 +271,11 @@ function MenuPanel(props: {
                     ]}
                     onMouseEnter={() => props.enter(props.depth, index(), item)}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={(e) => props.press(e, props.depth, index(), item)}
+                    onClick={() => props.press(props.depth, index(), item)}
                   >
                     <Show when={ticks()}>
                       <span class="menu-tick" aria-hidden="true">
-                        {(props.tick(), isChecked(item)) ? (
-                          <Icon slot="check" />
-                        ) : item.mixed ? (
-                          <Icon slot="remove" />
-                        ) : (
-                          ""
-                        )}
+                        {(props.tick(), isChecked(item)) ? <Icon slot="check" /> : ""}
                       </span>
                     </Show>
                     <Show when={icons()}>
@@ -312,7 +296,7 @@ function MenuPanel(props: {
                       )}
                     </Show>
                     <Show when={item.children}>
-                      <span class={["menu-arrow", { split: !!item.toggle }]} aria-hidden="true">
+                      <span class="menu-arrow" aria-hidden="true">
                         <Icon slot="chevron_right" />
                       </span>
                     </Show>

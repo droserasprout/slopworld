@@ -43,9 +43,9 @@ export class NotificationsService {
     return this.pending.get().filter((notification) => notification.session === name);
   }
 
-  dismiss(ids: readonly bigint[], session?: string): void {
-    if (!ids.length && session === undefined) return;
-    this.hub.send({ case: "dismiss", value: { ids: [...ids], session } });
+  dismiss(ids: readonly bigint[]): void {
+    if (!ids.length) return;
+    this.hub.send({ case: "dismiss", value: { ids: [...ids] } });
   }
 
   /**

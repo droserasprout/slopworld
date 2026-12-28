@@ -172,8 +172,8 @@ describe("notifications service", () => {
     const { hub, sent } = fakeHub();
     const service = new NotificationsService(hub);
     service.dismiss([]);
-    service.dismiss([2n], "a");
-    expect(dismissals(sent)).toEqual([{ ids: [2n], session: "a" }]);
+    service.dismiss([2n]);
+    expect(dismissals(sent)).toEqual([{ ids: [2n] }]);
   });
 });
 

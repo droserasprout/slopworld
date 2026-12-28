@@ -156,12 +156,12 @@ export class MenuTree {
     const item = level?.items[index];
     if (!level || !selectable(item) || item!.input) return;
     level.selected = index;
-    if (item!.children && !item!.toggle) {
+    if (item!.children) {
       this.openChild(depth, index, rowTop);
       return;
     }
     if (!item!.keepOpen) this.closeTree();
-    (item!.toggle ?? item!.run)?.();
+    item!.run?.();
     if (item!.keepOpen) this.refresh();
   }
 
@@ -173,8 +173,8 @@ export class MenuTree {
   toggle(): boolean {
     const level = this.active;
     const item = level.items[level.selected];
-    if (!selectable(item) || (item!.checked === undefined && !item!.toggle)) return false;
-    (item!.toggle ?? item!.run)?.();
+    if (!selectable(item) || item!.checked === undefined) return false;
+    item!.run?.();
     this.refresh();
     return true;
   }

@@ -1129,10 +1129,6 @@ select {
   color: var(--fg-faint);
   padding-left: 4px;
 }
-.menu-arrow.split {
-  border-left: 1px solid var(--line);
-  padding-left: 8px;
-}
 .menu-empty {
   padding: 5px 10px;
   color: var(--fg-faint);

@@ -149,14 +149,6 @@ describe("submenus", () => {
     key(t, "Escape");
     expect(hooks.close).toHaveBeenCalledOnce();
   });
-
-  it("runs a split submenu row's toggle on activation instead of opening it", () => {
-    const toggle = vi.fn();
-    const { tree: t } = tree([{ label: "station", toggle, children: () => [{ label: "preset" }] }]);
-    t.activate(0, 0);
-    expect(toggle).toHaveBeenCalledOnce();
-    expect(t.levels).toHaveLength(1);
-  });
 });
 
 describe("toggle rows", () => {

@@ -32,8 +32,6 @@ export interface MenuItem {
    * a click flips it and normally closes. An accessor reads live state after each flip.
    */
   readonly checked?: boolean | (() => boolean);
-  /** With `checked` false: some, not all, of what the row stands for is on (a dash tick). */
-  readonly mixed?: boolean;
   /** Leave a multi-selection menu open for pointer and Enter activation too. */
   readonly keepOpen?: boolean;
   /**
@@ -41,8 +39,6 @@ export interface MenuItem {
    * shows live state. Any click on the row opens it at once; hover opens it after a delay.
    */
   readonly children?: () => readonly MenuItem[];
-  /** On a submenu row: the label part runs this and the arrow opens the submenu. */
-  readonly toggle?: () => void;
   /** An editable row. The feature validates and submits; Enter submits. */
   readonly input?: {
     readonly placeholder: string;

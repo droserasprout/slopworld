@@ -7,7 +7,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import type { Hub } from "../../hub/hub";
 import { describeError } from "../../protocol/wire";
 import { ExternalLink } from "./ExternalLink";
-import { Button, Checkbox, Status, TextInput } from "./Fields";
+import { Button, Status, TextInput } from "./Fields";
 import { fileNameError } from "./fileNames";
 import { openDialog } from "./overlay";
 import { FormActions, useSubmission } from "./submission";
@@ -22,8 +22,6 @@ export interface AlertOptions {
   secondary?: string;
   onSecondary?: () => void;
   danger?: boolean;
-  /** An optional checkbox beside the actions, such as "Don't ask again". */
-  checkbox?: { label: string; onChange(value: boolean): void };
   /** An optional link under the message, such as a troubleshooting page. */
   link?: { href: string; label: string };
 }
@@ -33,7 +31,6 @@ export function showAlert(options: AlertOptions): () => void {
   return openDialog(
     options.title ?? "SlopWorld",
     (close) => {
-      const [checked, setChecked] = createSignal(false);
       const accept = () => {
         close();
         options.onPrimary?.();
@@ -54,18 +51,6 @@ export function showAlert(options: AlertOptions): () => void {
               <p class="dialog-message">
                 <ExternalLink href={link().href}>{link().label}</ExternalLink>
               </p>
-            )}
-          </Show>
-          <Show when={options.checkbox}>
-            {(box) => (
-              <Checkbox
-                label={box().label}
-                checked={checked}
-                onChange={(value) => {
-                  setChecked(value);
-                  box().onChange(value);
-                }}
-              />
             )}
           </Show>
           <footer class="dialog-actions">
@@ -129,10 +114,8 @@ export interface TextPromptOptions {
   /** A dim note above the field. */
   note?: string;
   initial?: string;
-  placeholder?: string;
   /** The accept button. Default "Save". */
   action?: string;
-  monospace?: boolean;
   /** A message when the value is unacceptable; checked on accept. */
   validate?(value: string): string | null;
   /**
@@ -174,8 +157,6 @@ function TextForm(props: { options: TextPromptOptions; close: () => void }) {
       </Show>
       <TextInput
         value={draft()}
-        placeholder={props.options.placeholder}
-        monospace={props.options.monospace}
         disabled={submit.busy()}
         autofocus
         onInput={(text) => {

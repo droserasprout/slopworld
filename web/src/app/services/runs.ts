@@ -2,7 +2,7 @@
 //! dry-running flows.
 //!
 //! The daemon owns runs (`/api/runs`). Lists are conditional reads (`since=REVISION`,
-//! `unchanged` keeps the held value), one per filter (`project`, `flow`, `live`) while a view
+//! `unchanged` keeps the held value), one per filter (`project`, `flow`) while a view
 //! holds it, refreshed by every `runs` push. A run's detail is held per ID while a view shows
 //! it and read again only when a `runs` push names it (an empty list names every run). Both
 //! publish through `Resource`, so a reply from a replaced connection or an overtaken read never
@@ -69,7 +69,6 @@ export function parseRunLabel(label: string): { flow: string; run: string } | nu
 export interface RunFilter {
   readonly project?: string;
   readonly flow?: string;
-  readonly live?: boolean;
 }
 
 /** A live run parked on you: on its decision, or on retry or skip of an interrupted call. */
@@ -139,12 +138,11 @@ interface Entry<T> {
   users: number;
 }
 
-const filterKey = (filter: RunFilter) => `${filter.project ?? ""}\n${filter.flow ?? ""}\n${filter.live ? "1" : ""}`;
+const filterKey = (filter: RunFilter) => `${filter.project ?? ""}\n${filter.flow ?? ""}`;
 
 const queryOf = (filter: RunFilter) => ({
   project: filter.project || undefined,
   flow: filter.flow || undefined,
-  live: filter.live ? "true" : undefined,
 });
 
 /** What a start sends: input name to a raw value (worktree ID or name, agent name, card key, scalar). */
