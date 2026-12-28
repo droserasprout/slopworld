@@ -43,9 +43,18 @@ describe("task semantics", () => {
     expect(taskGateLabel(task({ status: "checking", gate: { attempts: 1 } }))).toBe(
       "checks running, after 1 failed round",
     );
-    expect(taskGateLabel(task({ status: "done", gate: { attempts: 2 } }))).toBe("checks: 2 failed rounds");
+    expect(taskGateLabel(task({ status: "working", gate: { attempts: 2 } }))).toBe("checks: 2 failed rounds");
     expect(taskGateLabel(task({ status: "done", gate: { skipped: "docs only" } }))).toBe("checks skipped: docs only");
-    expect(taskGateLabel(task({ status: "done", gate: {} }))).toBe("");
+  });
+
+  it("tells a finish that failed its checks for good from one that passed", () => {
+    expect(taskGateLabel(task({ status: "done", gate: { passed: true } }))).toBe("");
+    expect(taskGateLabel(task({ status: "done", gate: { attempts: 2, passed: true } }))).toBe(
+      "checks passed after 2 failed rounds",
+    );
+    // The last failed round went back to nobody, so `attempts` leaves it out.
+    expect(taskGateLabel(task({ status: "done", gate: { attempts: 2 } }))).toBe("checks failed after 3 rounds");
+    expect(taskGateLabel(task({ status: "done", gate: {} }))).toBe("checks failed");
   });
 
   it("cancels any unfinished task, worker or not", () => {

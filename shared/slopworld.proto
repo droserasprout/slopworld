@@ -548,6 +548,9 @@ message TaskGate {
   repeated string runs = 2;
   // Why the finish skipped the checks; empty when they ran.
   string skipped = 3;
+  // The finish passed its checks. A `done` task whose checks ran without passing failed them
+  // in one round more than `attempts`.
+  bool passed = 4;
 }
 
 // One declared structured-result field. The recipient finishes with
