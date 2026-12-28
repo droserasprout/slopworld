@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -27,7 +28,7 @@ use super::api::dialect;
 use super::engine::evaluate::Sources;
 #[cfg(test)]
 use super::engine::isolate::EvalUnavailable;
-use super::engine::isolate::loads_isolated;
+use super::engine::isolate::{Kept, loads_isolated};
 use super::engine::runs;
 use super::engine::runs::put_source;
 use crate::config::valid_flow_name;
@@ -678,24 +679,26 @@ pub(crate) struct LiveCount {
 }
 
 /// Texts' loads kept by text hash across reads: a file is read in a child once per version.
-static KNOWN_LOADS: std::sync::LazyLock<Mutex<BTreeMap<String, Loads>>> =
+static KNOWN_LOADS: std::sync::LazyLock<Mutex<BTreeMap<String, Kept<Loads>>>> =
     std::sync::LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
 /// Texts kept at most; past it the cache starts over.
 const MAX_KNOWN_LOADS: usize = 4096;
 
-/// The loads of every text in `texts` (by text hash): kept ones, the rest read in a child.
+/// The loads of every text in `texts` (by text hash): kept ones, the rest read in a child. One
+/// whose child ran out of time is read again after a while ([`Kept`]).
 /// A child that could not run is an error to retry: guessing would move review hashes.
 async fn learned(texts: &Sources) -> Result<BTreeMap<String, Loads>> {
     let mut found = BTreeMap::new();
     let mut missing = Sources::new();
+    let now = Instant::now();
     {
         let known = KNOWN_LOADS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (path, text) in texts {
             let hash = sha256_hex(text);
-            match known.get(&hash) {
+            match known.get(&hash).and_then(|kept| kept.get(now)) {
                 Some(loads) => {
                     found.insert(hash, loads.clone());
                 }
@@ -717,14 +720,16 @@ async fn learned(texts: &Sources) -> Result<BTreeMap<String, Loads>> {
     let mut known = KNOWN_LOADS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if known.len() + read.len() > MAX_KNOWN_LOADS {
-        known.clear();
-    }
-    for (path, loads) in read {
+    for (path, loads) in read.loads {
         if let Some(text) = missing.get(&path) {
             let hash = sha256_hex(text);
-            known.insert(hash.clone(), loads.clone());
-            found.insert(hash, loads);
+            let timed_out = read.timed_out.contains(&path);
+            if known.len() >= MAX_KNOWN_LOADS && !known.contains_key(&hash) {
+                known.clear();
+            }
+            let kept = Kept::next(known.remove(&hash), loads, timed_out, Instant::now());
+            found.insert(hash.clone(), kept.result().clone());
+            known.insert(hash, kept);
         }
     }
     Ok(found)

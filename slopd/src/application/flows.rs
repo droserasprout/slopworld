@@ -33,6 +33,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use anyhow::Context;
 
@@ -49,7 +50,7 @@ use crate::flows::api::decl::FlowDecl;
 use crate::flows::engine::check::{CheckReport, CheckRequest, NoWorkspaceChecks};
 use crate::flows::engine::evaluate::Sources;
 use crate::flows::engine::host::{FlowEntry, Gone, Grant, Granted, Held, RunGrant};
-use crate::flows::engine::isolate::{CheckParts, EvalUnavailable, check_parts_isolated};
+use crate::flows::engine::isolate::{CheckParts, EvalUnavailable, Kept, check_parts_isolated};
 use crate::flows::events::ColumnRef;
 use crate::flows::library::{
     FlowFiles, LiveCount, MAX_FILE_BYTES, MAX_FILES, ProjectFiles, Revision, SharedDb,
@@ -161,7 +162,7 @@ pub(crate) struct FlowsRuntime {
     /// flow it starts, and by a start's commit (`hold`), so a delete never passes it.
     writes: Arc<tokio::sync::Mutex<()>>,
     /// Children's check results by the texts they checked.
-    checks: Mutex<HashMap<String, CheckParts>>,
+    checks: Mutex<HashMap<String, Kept<CheckParts>>>,
     /// The flow files' stamps when last reloaded; None before the first reload.
     seen: Mutex<Option<Revision>>,
     /// Test hook: the next change ([`Flows::exclusive`]) waits here before the session
@@ -1311,6 +1312,7 @@ impl Flows {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(&key)
+                .and_then(|kept| kept.get(Instant::now()))
         {
             return parts.clone();
         }
@@ -1324,18 +1326,29 @@ impl Flows {
             others: &others,
         };
         let parts = self.checked(&request).await;
-        if parts.settled {
-            let mut checks = self
-                .runtime()
-                .checks
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if checks.len() >= MAX_KEPT_CHECKS {
-                checks.clear();
-            }
-            checks.insert(key, parts.clone());
+        if !parts.settled {
+            return parts;
         }
-        parts
+        let kept = self.keep(key, &parts);
+        if fresh { parts } else { kept }
+    }
+
+    /// Keeps a settled check and answers what is kept now: another reader's result, when this
+    /// one ran out of time and that one is still good.
+    fn keep(&self, key: String, parts: &CheckParts) -> CheckParts {
+        let mut checks = self
+            .runtime()
+            .checks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if checks.len() >= MAX_KEPT_CHECKS && !checks.contains_key(&key) {
+            checks.clear();
+        }
+        let previous = checks.remove(&key);
+        let kept = Kept::next(previous, parts.clone(), parts.timed_out, Instant::now());
+        let result = kept.result().clone();
+        checks.insert(key, kept);
+        result
     }
 
     /// The children's part of a check, run now.
@@ -1680,14 +1693,16 @@ impl Flows {
                 false,
             )
             .await;
+        let no_facts = parts.checked.facts.is_none();
         if parts
             .checked
             .facts
             .and_then(|facts| facts.declaration)
             .is_none()
         {
-            // Only a check that ran says the flow declares nothing; a busy host says nothing.
-            if !parts.settled {
+            // Only a check that ran says the flow declares nothing; a busy host says nothing,
+            // and may be why one ran out of time.
+            if !parts.settled || (parts.timed_out && no_facts) {
                 return Err(unavailable(run.flow));
             }
             return Ok((Err(Gone::Undeclared), Some(files)));

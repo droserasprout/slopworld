@@ -20,7 +20,7 @@ pub(crate) fn duration_us(duration: std::time::Duration) -> u64 {
     u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
 }
 
-/// How long the host has been suspended since it booted.
+/// How long the host has been suspended since it booted; the longest time when unknown.
 pub(crate) fn suspended() -> std::time::Duration {
     use nix::time::{ClockId, clock_gettime};
     let read = |clock| clock_gettime(clock).map(std::time::Duration::from);
@@ -29,7 +29,7 @@ pub(crate) fn suspended() -> std::time::Duration {
         read(ClockId::CLOCK_BOOTTIME),
     ) {
         (Ok(awake), Ok(all)) => all.saturating_sub(awake),
-        _ => std::time::Duration::ZERO,
+        _ => std::time::Duration::MAX,
     }
 }
 

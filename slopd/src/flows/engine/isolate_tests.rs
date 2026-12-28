@@ -136,7 +136,7 @@ async fn a_child_past_its_deadline_is_killed() {
     );
     assert_eq!(
         failure,
-        ChildFailure::Limit(format!("{LIMIT_MESSAGE}: no result within 1 s"))
+        ChildFailure::TimedOut(format!("{LIMIT_MESSAGE}: no result within 1 s"))
     );
     assert_eq!(slots.available_permits(), 1, "the slot is returned");
 }
@@ -612,7 +612,8 @@ async fn loads_are_read_in_children_and_a_file_past_the_limit_hides_no_other() {
         ("broken.star".to_owned(), "def (:\n".to_owned()),
         ("deep.star".to_owned(), deep),
     ]);
-    let loads = loads_isolated(&files).await.expect("read");
+    let read = loads_isolated(&files).await.expect("read");
+    let loads = &read.loads;
     assert_eq!(
         loads.get("top.star"),
         Some(&Some(["lib.star".to_owned()].into()))
@@ -632,4 +633,80 @@ async fn loads_are_read_in_children_and_a_file_past_the_limit_hides_no_other() {
     loads_with(&missing, &files)
         .await
         .expect_err("no child to run");
+}
+
+/// A loaded host can run a child past its deadline on a file that is fine.
+#[tokio::test]
+async fn a_file_whose_child_ran_out_of_time_is_told_from_one_that_does_not_parse() {
+    let dir = tempfile::tempdir().unwrap();
+    let slots = Semaphore::new(1);
+    let stuck = Runner {
+        slots: &slots,
+        deadline: Duration::from_millis(200),
+        program: fake_child(dir.path(), "stuck", "cat >/dev/null\nexec sleep 60"),
+    };
+    let files = Sources::from([
+        ("a.star".to_owned(), "X = 1\n".to_owned()),
+        ("b.star".to_owned(), "Y = 1\n".to_owned()),
+    ]);
+    let read = loads_with(&stuck, &files).await.expect("a verdict");
+    assert_eq!(read.loads["a.star"], None, "counted as not parsing");
+    assert!(read.timed_out.contains("a.star") && read.timed_out.contains("b.star"));
+
+    let others = Sources::new();
+    let request = CheckRequest {
+        path: "a.star",
+        text: "X = 1\n",
+        test_text: None,
+        run_tests: false,
+        others: &others,
+    };
+    let parts = parts_with(&stuck, &request).await;
+    assert!(parts.settled && parts.timed_out);
+
+    // A child that crashed gives the same answer every time.
+    let crashing = Runner {
+        slots: &slots,
+        deadline: Duration::from_secs(60),
+        program: fake_child(dir.path(), "crashing", "cat >/dev/null\nexit 1"),
+    };
+    let read = loads_with(&crashing, &files).await.expect("a verdict");
+    assert_eq!(read.loads["a.star"], None);
+    assert!(read.timed_out.is_empty());
+    let parts = parts_with(&crashing, &request).await;
+    assert!(parts.settled && !parts.timed_out);
+}
+
+#[test]
+fn a_timed_out_result_is_kept_for_a_while_and_each_time_longer() {
+    let start = Instant::now();
+    let after = |secs| start + Duration::from_secs(secs);
+    let settled = Kept::next(None, "read", false, start);
+    assert_eq!(settled.get(after(1_000_000)), Some(&"read"));
+
+    let mut kept = Kept::next(None, "late", true, start);
+    let mut at = 0;
+    for wait in [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600] {
+        assert_eq!(kept.get(after(at + wait - 1)), Some(&"late"));
+        at += wait;
+        assert_eq!(kept.get(after(at)), None);
+        kept = Kept::next(Some(kept), "late", true, after(at));
+    }
+    // Read at last.
+    let read = Kept::next(Some(kept), "read", false, after(at));
+    assert_eq!(read.get(after(1_000_000)), Some(&"read"));
+}
+
+#[test]
+fn a_timeout_among_overlapping_reads_neither_replaces_a_result_nor_counts_twice() {
+    let start = Instant::now();
+    let after = |secs| start + Duration::from_secs(secs);
+    let settled = Kept::next(None, "read", false, start);
+    let settled = Kept::next(Some(settled), "late", true, after(5));
+    assert_eq!(settled.get(after(1_000_000)), Some(&"read"));
+
+    let first = Kept::next(None, "late", true, start);
+    let second = Kept::next(Some(first), "late", true, after(5));
+    assert_eq!(second.get(after(29)), Some(&"late"));
+    assert_eq!(second.get(after(30)), None);
 }

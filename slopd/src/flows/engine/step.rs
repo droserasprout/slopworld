@@ -145,10 +145,12 @@ impl<X: Executor + 'static> Engine<X> {
 
     /// The guards' verdict: the grant is read first and the clock after it, so no await
     /// separates the wall-time check from what the caller does next. `Err`: the grant could
-    /// not be read.
+    /// not be read, and the run still has time to try again.
     async fn verdict(&self, row: &RunRow) -> Result<Guarded> {
-        let grant = self.read_grant(row).await?;
-        Ok(self.judge(row, grant))
+        match self.read_grant(row).await {
+            Ok(grant) => Ok(self.judge(row, grant)),
+            Err(error) => self.overdue(row, self.host.now_ms()).ok_or(error),
+        }
     }
 
     /// [`Self::verdict`] now, for an effect that waited after its step's guard: an error
@@ -173,14 +175,19 @@ impl<X: Executor + 'static> Engine<X> {
     /// The verdict on a grant just read: the clock is read here, with no await after it.
     fn judge(&self, row: &RunRow, grant: Result<Grant, Gone>) -> Guarded {
         let now = self.host.now_ms();
-        let (_, meta) = meta::split(&row.inputs);
-        if now >= wall_deadline(row, &meta) {
-            return Guarded::Fail("the run exceeded its wall time".to_owned());
+        if let Some(failed) = self.overdue(row, now) {
+            return failed;
         }
         match grant {
             Ok(grant) => Guarded::Go(Box::new(context(row, grant, now))),
             Err(gone) => Guarded::Fail(gone.message()),
         }
+    }
+
+    fn overdue(&self, row: &RunRow, now: u64) -> Option<Guarded> {
+        let (_, meta) = meta::split(&row.inputs);
+        (now >= wall_deadline(row, &meta))
+            .then(|| Guarded::Fail("the run exceeded its wall time".to_owned()))
     }
 
     /// The run's grant now, within the limits it pinned at start ([`RunMeta::limits`]).

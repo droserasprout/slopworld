@@ -12,10 +12,11 @@
 //! host's memory or processes; a request that finds no free slot within its deadline is turned
 //! away as busy.
 //!
-//! A child that fails is one of two things ([`ChildFailure`]). `Limit`: the flow's evaluation
+//! A child that fails is one of three things ([`ChildFailure`]). `Limit`: the flow's evaluation
 //! was killed, went over a limit or crashed; a check reports it and a step fails with it.
 //! `Unavailable`: the host could not run the evaluation (busy, spawn or pipe failure); a
-//! check says to try again and a step is retried, never failed. A reply that does not decode
+//! check says to try again and a step is retried, never failed. `TimedOut`: as `Limit`, but the
+//! host's load may be the cause, so a kept result of it is read again later ([`Kept`]). A reply that does not decode
 //! is `Limit`: the same request would give it again. Values never nest deeper than
 //! `MAX_VALUE_DEPTH` (refused in the child where they are made, and in step requests here),
 //! so replies and requests stay within serde_json's decoding limit.
@@ -23,11 +24,11 @@
 //! The live workspace checks need daemon state, so they stay in the parent and run on the
 //! call sites the child returns (`check::finish_check`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::LazyLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
 
@@ -94,14 +95,68 @@ static SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(max_children
 /// Why a child gave no usable reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ChildFailure {
-    /// The evaluation was killed (deadline, CPU, a signal while reading its request), went
+    /// The evaluation was killed (CPU, a signal while reading its request), went
     /// over its memory limit, crashed, exited without a reply, replied too much or
     /// undecodably, or its request is over `MAX_REQUEST_BYTES`: the flow's doing.
     Limit(String),
+    /// No reply within the wall-clock deadline: the flow's doing, or a host too loaded to run
+    /// it. A step fails with it, and a check reports it, but what is kept of it is read again
+    /// ([`Kept`]).
+    TimedOut(String),
     /// The host could not run it: no free slot in time, a spawn or pipe failure, a child that
     /// exited with [`SETUP_FAILED`], or one that stopped reading its request without being
     /// killed. Nothing is known about the flow; try again later.
     Unavailable(String),
+}
+
+/// A child's result kept across reads. One whose child ran out of time is good only for a
+/// while: a loaded host would otherwise condemn the file until it is edited. The wait doubles,
+/// so a file that always takes too long does not keep a child slot busy.
+#[derive(Debug)]
+pub(crate) struct Kept<T> {
+    result: T,
+    /// After a timeout: when to read it again, and the wait that led there.
+    retry: Option<(Instant, Duration)>,
+}
+
+impl<T> Kept<T> {
+    const FIRST_WAIT: Duration = Duration::from_secs(30);
+    const LONGEST_WAIT: Duration = Duration::from_secs(3600);
+
+    /// What to keep of `result`, read at `now`, and what was kept meanwhile. A timeout does not
+    /// replace a result that is still good: another reader of the same text left it, and either
+    /// knows more or has already counted this wait.
+    pub(crate) fn next(previous: Option<Self>, result: T, timed_out: bool, now: Instant) -> Self {
+        if !timed_out {
+            return Self {
+                result,
+                retry: None,
+            };
+        }
+        let wait = match previous {
+            Some(good) if good.get(now).is_some() => return good,
+            Some(Self {
+                retry: Some((_, wait)),
+                ..
+            }) => wait.saturating_mul(2).min(Self::LONGEST_WAIT),
+            _ => Self::FIRST_WAIT,
+        };
+        Self {
+            result,
+            retry: Some((now + wait, wait)),
+        }
+    }
+
+    pub(crate) fn result(&self) -> &T {
+        &self.result
+    }
+
+    /// The result while it is good; None once it is to be read again.
+    pub(crate) fn get(&self, now: Instant) -> Option<&T> {
+        self.retry
+            .is_none_or(|(at, _)| now < at)
+            .then_some(&self.result)
+    }
 }
 
 /// [`evaluate_isolated`] could not evaluate; the engine retries the step later.
@@ -257,6 +312,8 @@ pub(crate) struct CheckParts {
     /// False when a child was unavailable (busy host, spawn or pipe failure): the result says
     /// nothing about the flow, so it must not be kept.
     pub(crate) settled: bool,
+    /// A child ran out of time: a verdict, but one to check again later ([`Kept`]).
+    pub(crate) timed_out: bool,
 }
 
 impl CheckParts {
@@ -285,19 +342,20 @@ async fn parts_with(runner: &Runner<'_>, request: &CheckRequest<'_>) -> CheckPar
         Ok(other) => return stopped_parts(request, &unexpected(&other)),
         Err(failure) => return stopped_parts(request, &failure),
     };
-    let (tests, settled) = match (request.run_tests, request.test_text, &checked.facts) {
+    let (tests, failure) = match (request.run_tests, request.test_text, &checked.facts) {
         (true, Some(test_text), Some(_)) => {
             let mut sources = request.others.clone();
             sources.insert(request.path.to_owned(), request.text.to_owned());
-            let (tests, settled) = test_parts(runner, &sources, request.path, test_text).await;
-            (Some(tests), settled)
+            let (tests, failure) = test_parts(runner, &sources, request.path, test_text).await;
+            (Some(tests), failure)
         }
-        _ => (None, true),
+        _ => (None, None),
     };
     CheckParts {
         checked,
         tests,
-        settled,
+        settled: failure.as_ref().is_none_or(ChildFailure::settles),
+        timed_out: matches!(failure, Some(ChildFailure::TimedOut(_))),
     }
 }
 
@@ -323,32 +381,30 @@ async fn tests_with(
     test_parts(runner, sources, entry, test_text).await.0
 }
 
-/// The tests' results, and whether they settle anything (false when the child was
-/// unavailable).
+/// The tests' results, and why their child gave none.
 async fn test_parts(
     runner: &Runner<'_>,
     sources: &Sources,
     entry: &str,
     test_text: &str,
-) -> (Result<Vec<TestResult>, TestFileError>, bool) {
+) -> (Result<Vec<TestResult>, TestFileError>, Option<ChildFailure>) {
     let asked = EvalRequest::Tests {
         sources: sources.clone(),
         entry: entry.to_owned(),
         test_path: check::test_path(entry),
         test_text: test_text.to_owned(),
     };
-    let (message, settled) = match runner.run(&asked).await {
-        Ok(EvalReply::Tests(result)) => return (result, true),
-        Ok(other) => (unexpected(&other).message(), false),
-        Err(failure @ ChildFailure::Limit(_)) => (failure.message(), true),
-        Err(failure @ ChildFailure::Unavailable(_)) => (failure.message(), false),
+    let failure = match runner.run(&asked).await {
+        Ok(EvalReply::Tests(result)) => return (result, None),
+        Ok(other) => unexpected(&other),
+        Err(failure) => failure,
     };
     (
         Err(TestFileError {
-            message,
+            message: failure.message(),
             line: None,
         }),
-        settled,
+        Some(failure),
     )
 }
 
@@ -401,7 +457,7 @@ async fn step_with(
         Ok(EvalReply::Step(evaluation)) => return Ok(evaluation),
         Ok(other) => return Err(EvalUnavailable(unexpected(&other).message())),
         Err(ChildFailure::Unavailable(message)) => return Err(EvalUnavailable(message)),
-        Err(ChildFailure::Limit(message)) => message,
+        Err(ChildFailure::Limit(message) | ChildFailure::TimedOut(message)) => message,
     };
     Ok(failed_evaluation(message))
 }
@@ -446,47 +502,66 @@ fn failed_evaluation(message: String) -> Evaluation {
     }
 }
 
-/// What each of `files` loads, by path, read in children: one for all, and when that one
-/// stops on a limit, one per file, so a file the parser cannot survive counts as not parsing
-/// (loading every file) without hiding the others. A child that could not run is
-/// [`EvalUnavailable`]: try again.
-pub(crate) async fn loads_isolated(
-    files: &Sources,
-) -> Result<BTreeMap<String, Loads>, EvalUnavailable> {
+/// What children read of files' loads.
+#[derive(Debug, Default)]
+pub(crate) struct LoadsRead {
+    /// What each file loads, by path.
+    pub(crate) loads: BTreeMap<String, Loads>,
+    /// The files whose child ran out of time: counted as not parsing until read again.
+    pub(crate) timed_out: BTreeSet<String>,
+}
+
+/// What each of `files` loads, read in children: one for all, and when that one stops on a
+/// limit, one per file, so a file the parser cannot survive counts as not parsing (loading
+/// every file) without hiding the others. A child that could not run is [`EvalUnavailable`]:
+/// try again.
+pub(crate) async fn loads_isolated(files: &Sources) -> Result<LoadsRead, EvalUnavailable> {
     loads_with(&Runner::shared(), files).await
 }
 
-async fn loads_with(
+async fn loads_with(runner: &Runner<'_>, files: &Sources) -> Result<LoadsRead, EvalUnavailable> {
+    if files.len() > 1 {
+        match loads_in_one(runner, files).await {
+            Ok(loads) => {
+                return Ok(LoadsRead {
+                    loads,
+                    timed_out: BTreeSet::new(),
+                });
+            }
+            Err(failure) if !failure.settles() => return Err(EvalUnavailable(failure.message())),
+            Err(_) => {}
+        }
+    }
+    let mut read = LoadsRead::default();
+    for (path, text) in files {
+        let one = Sources::from([(path.clone(), text.clone())]);
+        let loads = match loads_in_one(runner, &one).await {
+            Ok(mut loads) => loads.remove(path).flatten(),
+            Err(failure) if !failure.settles() => return Err(EvalUnavailable(failure.message())),
+            Err(failure) => {
+                if matches!(failure, ChildFailure::TimedOut(_)) {
+                    read.timed_out.insert(path.clone());
+                }
+                None
+            }
+        };
+        read.loads.insert(path.clone(), loads);
+    }
+    Ok(read)
+}
+
+/// The loads of `files` from one child.
+async fn loads_in_one(
     runner: &Runner<'_>,
     files: &Sources,
-) -> Result<BTreeMap<String, Loads>, EvalUnavailable> {
-    let unavailable = |failure: ChildFailure| EvalUnavailable(failure.message());
-    let all = EvalRequest::Loads {
+) -> Result<BTreeMap<String, Loads>, ChildFailure> {
+    let asked = EvalRequest::Loads {
         files: files.clone(),
     };
-    match runner.run(&all).await {
-        Ok(EvalReply::Loads(loads)) => return Ok(loads),
-        Ok(other) => return Err(unavailable(unexpected(&other))),
-        Err(failure @ ChildFailure::Unavailable(_)) => return Err(unavailable(failure)),
-        Err(ChildFailure::Limit(_)) if files.len() <= 1 => {
-            return Ok(files.keys().map(|path| (path.clone(), None)).collect());
-        }
-        Err(ChildFailure::Limit(_)) => {}
+    match runner.run(&asked).await? {
+        EvalReply::Loads(loads) => Ok(loads),
+        other => Err(unexpected(&other)),
     }
-    let mut loads = BTreeMap::new();
-    for (path, text) in files {
-        let one = EvalRequest::Loads {
-            files: Sources::from([(path.clone(), text.clone())]),
-        };
-        let read = match runner.run(&one).await {
-            Ok(EvalReply::Loads(mut read)) => read.remove(path).flatten(),
-            Ok(other) => return Err(unavailable(unexpected(&other))),
-            Err(failure @ ChildFailure::Unavailable(_)) => return Err(unavailable(failure)),
-            Err(ChildFailure::Limit(_)) => None,
-        };
-        loads.insert(path.clone(), read);
-    }
-    Ok(loads)
 }
 
 /// The parts of a check whose child was unavailable (a busy host), for the flow store's tests.
@@ -501,7 +576,7 @@ pub(crate) fn unavailable_parts(request: &CheckRequest) -> CheckParts {
 /// A check whose child did not reply: one error saying why, and a summary of nothing.
 fn stopped_parts(request: &CheckRequest, failure: &ChildFailure) -> CheckParts {
     let code = match failure {
-        ChildFailure::Limit(_) => "evaluation-limit",
+        ChildFailure::Limit(_) | ChildFailure::TimedOut(_) => "evaluation-limit",
         ChildFailure::Unavailable(_) => "evaluation-unavailable",
     };
     let mut summary = check::check_text(request.path, "", &Sources::new())
@@ -527,7 +602,8 @@ fn stopped_parts(request: &CheckRequest, failure: &ChildFailure) -> CheckParts {
             facts: None,
         },
         tests: None,
-        settled: matches!(failure, ChildFailure::Limit(_)),
+        settled: failure.settles(),
+        timed_out: matches!(failure, ChildFailure::TimedOut(_)),
     }
 }
 
@@ -539,9 +615,14 @@ fn unexpected(reply: &EvalReply) -> ChildFailure {
 }
 
 impl ChildFailure {
+    /// Whether it says something about the flow; otherwise the host could not run the child.
+    fn settles(&self) -> bool {
+        !matches!(self, ChildFailure::Unavailable(_))
+    }
+
     fn message(&self) -> String {
         match self {
-            ChildFailure::Limit(message) => message.clone(),
+            ChildFailure::Limit(message) | ChildFailure::TimedOut(message) => message.clone(),
             ChildFailure::Unavailable(message) if message == BUSY_MESSAGE => message.clone(),
             ChildFailure::Unavailable(message) => {
                 format!("evaluation unavailable, try again: {message}")
@@ -589,7 +670,7 @@ impl Runner<'_> {
         {
             Ok(output) => output,
             Err(error) if error.is::<TimedOut>() => {
-                return Err(ChildFailure::Limit(format!(
+                return Err(ChildFailure::TimedOut(format!(
                     "{LIMIT_MESSAGE}: no result within {} s",
                     self.deadline.as_secs()
                 )));

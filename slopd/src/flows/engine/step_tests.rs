@@ -313,6 +313,8 @@ flow(name="Slow", on=start(), inputs={"wt": param.worktree()}, limits=limits(wal
     );
     h.exec().wait("task.wait", task_wait(), None);
     let run = h.start("slow", json!({"wt": "w1"})).await.unwrap().id;
+    // The time limit holds although the grant cannot be read any more.
+    h.host.grant_broken.lock().unwrap().push("slow".into());
     h.host.advance(3_600_000);
     h.recheck().await;
     assert_eq!(h.run(&run).await.status, RunStatus::Waiting);

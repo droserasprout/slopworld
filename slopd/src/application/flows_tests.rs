@@ -1644,6 +1644,49 @@ async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict(
 }
 
 #[tokio::test]
+async fn a_check_out_of_time_does_not_fail_a_live_run_or_hide_a_better_result() {
+    let app = app();
+    let flows = Flows::new(&app);
+    save(&app, &Caller::Host, "m", FLOW, None)
+        .await
+        .expect("saved");
+    let limits = LimitsSpec::default();
+    let run = RunGrant {
+        project: OWN,
+        flow: "m",
+        limits: &limits,
+    };
+    flows.run_grant(run).await.expect("read").expect("granted");
+
+    let (key, kept) = app
+        .services
+        .flows
+        .checks
+        .lock()
+        .unwrap()
+        .drain()
+        .next()
+        .expect("one check");
+    let good = kept.result().clone();
+    let mut late = good.clone();
+    late.timed_out = true;
+    late.checked.facts = None;
+
+    // Alone, it says nothing about the flow: the run's guard retries.
+    assert!(flows.keep(key.clone(), &late).timed_out);
+    flows
+        .run_grant(run)
+        .await
+        .expect_err("a run's guard retries");
+
+    // Two readers missed the cache together, and the other one read the flow.
+    assert!(!flows.keep(key.clone(), &good).timed_out);
+    let answered = flows.keep(key, &late);
+    assert!(!answered.timed_out && answered.checked.facts.is_some());
+    flows.run_grant(run).await.expect("read").expect("granted");
+}
+
+#[tokio::test]
 async fn an_event_while_checks_cannot_run_starts_its_run_once_they_can() {
     let app = app();
     let (engine, looping) = on_task_engine(&app).await;
