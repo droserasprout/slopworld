@@ -4,17 +4,26 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::{Change, Status, run};
 
-/// Hash everything the reply shows, and what its line counts are read from: `HEAD` and each
-/// changed file's identity, size and times. Counts themselves stay out, so a status-only
+/// What line counts depend on besides the changed files.
+pub(super) struct Basis {
+    /// The commit they compare with; empty before the first commit.
+    head: String,
+    /// The repository's own attributes file, which can turn a file's counts off. An edit to
+    /// a `.gitattributes` shows as a change or moves `HEAD`.
+    attributes: Option<PathBuf>,
+}
+
+/// Hash everything the reply shows, and what its line counts are read from: the [`Basis`] and
+/// each changed file's identity, size and times. Counts themselves stay out, so a status-only
 /// read can be compared. `None` when the files could not be examined.
-pub(super) async fn stamp(status: &Status, head: &str) -> Option<String> {
+pub(super) async fn stamp(status: &Status, basis: Basis) -> Option<String> {
     let mut hasher = DefaultHasher::new();
     status.root.hash(&mut hasher);
-    head.hash(&mut hasher);
+    basis.head.hash(&mut hasher);
     status.branch.hash(&mut hasher);
     status.truncated.hash(&mut hasher);
     rows(&status.changes, &mut hasher);
@@ -29,6 +38,7 @@ pub(super) async fn stamp(status: &Status, head: &str) -> Option<String> {
     let root = status.root.clone();
     let paths: Vec<String> = status.changes.iter().map(|row| row.path.clone()).collect();
     tokio::task::spawn_blocking(move || {
+        basis.attributes.as_deref().and_then(file).hash(&mut hasher);
         for path in &paths {
             file(&root.join(path)).hash(&mut hasher);
         }
@@ -38,11 +48,28 @@ pub(super) async fn stamp(status: &Status, head: &str) -> Option<String> {
     .ok()
 }
 
-/// The commit line counts compare with; empty before the first commit.
-pub(super) async fn head(root: &Path) -> String {
-    run(root, &["rev-parse", "-q", "--verify", "HEAD"])
-        .await
-        .unwrap_or_default()
+pub(super) async fn basis(root: &Path) -> Basis {
+    const ATTRIBUTES: &str = "info/attributes";
+    // `--revs-only` leaves an unborn `HEAD` out instead of failing.
+    let args = [
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        ATTRIBUTES,
+        "--revs-only",
+        "HEAD",
+    ];
+    let out = run(root, &args).await.unwrap_or_default();
+    match out.rsplit_once(&format!("{ATTRIBUTES}\n")) {
+        Some((info, head)) => Basis {
+            head: head.to_owned(),
+            attributes: Some(PathBuf::from(format!("{info}{ATTRIBUTES}"))),
+        },
+        None => Basis {
+            head: out,
+            attributes: None,
+        },
+    }
 }
 
 fn rows(changes: &[Change], hasher: &mut DefaultHasher) {

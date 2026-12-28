@@ -573,3 +573,12 @@ async fn constant_writes_are_checked_at_intervals() {
     let reports = follower.settle().await.len();
     assert!((1..=7).contains(&reports), "{reports} reports");
 }
+
+#[tokio::test]
+async fn an_edit_to_the_repository_attributes_is_reported() {
+    let (_dir, root) = repository();
+    fs::create_dir_all(root.join(".git/info")).unwrap();
+    let mut follower = Follower::armed(&root).await;
+    fs::write(root.join(".git/info/attributes"), "f1 -diff\n").unwrap();
+    assert!(!follower.settle().await.is_empty());
+}

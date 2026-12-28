@@ -175,10 +175,10 @@ pub async fn status_with_counts(
     // It can omit ignored trees, including build output and nested checkouts.
     // Expand ordinary untracked directories in one batch below.
     // Keep nested repositories as boundary rows.
-    let (rows_result, branch, head, parent) = tokio::join!(
+    let (rows_result, branch, basis, parent) = tokio::join!(
         status_rows(&root),
         branch(&root),
-        stamp::head(&root),
+        stamp::basis(&root),
         parent::parent(&root, include_counts)
     );
     let (rows, truncated) = rows_result?;
@@ -225,7 +225,7 @@ pub async fn status_with_counts(
         parent,
         stamp: None,
     };
-    status.stamp = stamp::stamp(&status, &head).await;
+    status.stamp = stamp::stamp(&status, basis).await;
     Ok(Some(status))
 }
 

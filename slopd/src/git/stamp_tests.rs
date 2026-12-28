@@ -76,3 +76,34 @@ async fn a_linked_worktree_follows_its_parent_branch() {
     run_git(&main, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
     assert_ne!(stamp(&linked).await, before);
 }
+
+#[tokio::test]
+async fn repository_attributes_move_the_stamp_of_every_checkout() {
+    let dir = crate::test_support::fixture("git-stamp-attributes");
+    let main = dir.join("main");
+    std::fs::create_dir(&main).unwrap();
+    run_git(&main, &["init", "-q", "--initial-branch=main"]);
+    std::fs::write(main.join("file"), "one\n").unwrap();
+    // Before the first commit too.
+    let unborn = stamp(&main).await;
+    std::fs::create_dir_all(main.join(".git/info")).unwrap();
+    let attributes = main.join(".git/info/attributes");
+    std::fs::write(&attributes, "other -diff\n").unwrap();
+    assert_ne!(stamp(&main).await, unborn);
+    run_git(&main, &["add", "."]);
+    run_git(&main, &["commit", "-qm", "initial"]);
+    let linked = dir.join("linked");
+    let path = linked.to_str().unwrap();
+    run_git(&main, &["worktree", "add", "-q", "-b", "side", path]);
+
+    for checkout in [&main, &linked] {
+        std::fs::write(checkout.join("file"), "one\ntwo\n").unwrap();
+        std::fs::remove_file(&attributes).unwrap();
+        let before = status_with_counts(checkout, true).await.unwrap().unwrap();
+        assert_eq!(before.changes[0].added, Some(1));
+        std::fs::write(&attributes, "file -diff\n").unwrap();
+        let after = status_with_counts(checkout, true).await.unwrap().unwrap();
+        assert_eq!(after.changes[0].added, None, "the counts changed");
+        assert_ne!(after.stamp, before.stamp);
+    }
+}

@@ -405,7 +405,10 @@ impl Watch {
         let is_folder = event.mask.contains(AddWatchFlags::IN_ISDIR);
         match role {
             Role::Metadata | Role::Common => {
-                batch.restart |= name == "exclude" && folder.ends_with("info");
+                let info = folder.ends_with("info");
+                batch.restart |= info && name == "exclude";
+                // Attributes decide which changes have line counts.
+                batch.metadata |= info && name == "attributes";
                 let index = role == Role::Metadata && name == "index";
                 batch.index |= index;
                 // The shared HEAD and packed refs hold the main worktree's branch, which the
