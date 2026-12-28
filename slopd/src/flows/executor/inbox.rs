@@ -22,7 +22,7 @@ use crate::config::BoardAccess;
 use crate::flows::api::call::Call;
 use crate::flows::api::values;
 use crate::flows::decisions::{
-    AnsweredBy, AskRequest, Decision, RefKind, Reference, validate_items,
+    AnsweredBy, AskRequest, Decision, MAX_ABOUT, RefKind, Reference, validate_items,
 };
 use crate::flows::exec::{Checked, Executed, RunContext};
 use crate::flows::store::{
@@ -277,13 +277,20 @@ struct NotifyArgs {
     about: Json,
 }
 
-/// A transient notice: shown, never an Inbox item. There is no notification kind for flow
-/// notices yet (reported as a contract gap), so it goes out as the informational kind
-/// `turn_ended` under that setting, titled by the run, on no session.
+/// A notice in the Inbox until the user dismisses it, titled by the run and its first line, and
+/// linked to the run and what it is about.
 async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     let args: NotifyArgs = decode(call)?;
-    // Checked like an ask's subjects, though a notice only names them.
-    references(app, ctx, &args.about, false).await?;
+    // Checked like an ask's subjects: their labels say what the run may read.
+    let mut about = references(app, ctx, &args.about, false).await?;
+    about.truncate(MAX_ABOUT);
+    if !about
+        .iter()
+        .any(|named| named.kind == RefKind::Run && named.id == ctx.run)
+    {
+        about.insert(0, Reference::new(RefKind::Run, ctx.run.clone()));
+    }
+    let about = Inbox::new(app).label_notice(&ctx.project, about).await;
     let settings = app
         .config_authority
         .read_config()
@@ -291,20 +298,37 @@ async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
         .daemon
         .notifications
         .clone();
-    let first_line = args.text.lines().next().unwrap_or_default();
-    let title: String = first_line.chars().take(NOTICE_TITLE_CHARS).collect();
+    let (title, body) = headline(&args.text);
     app.services.notifications.raise(
         &settings,
         NotificationDraft {
-            kind: NotificationKind::TurnEnded,
+            kind: NotificationKind::FlowNotice,
             session: String::new(),
             title: format!("{}: {title}", ctx.actor.label()),
-            body: args.text,
+            body,
             task_id: String::new(),
             decision: None,
+            about,
+            project: ctx.project.clone(),
         },
     );
     nothing()
+}
+
+/// A notice's first line, for the title, and the rest; the whole text again when the title
+/// cuts the line short.
+fn headline(text: &str) -> (String, String) {
+    let text = text.trim();
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let first = first.trim_end();
+    if first.chars().count() <= NOTICE_TITLE_CHARS {
+        return (first.to_owned(), rest.trim().to_owned());
+    }
+    let cut = first
+        .chars()
+        .take(NOTICE_TITLE_CHARS - 1)
+        .collect::<String>();
+    (format!("{cut}…"), text.to_owned())
 }
 
 /// Re-checks a `Decision` wait: the answer once given (by the user, or by the deadline's

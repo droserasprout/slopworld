@@ -9,6 +9,9 @@ import type { Hub } from "../../hub/hub";
 import { Value } from "../../hub/value";
 import type { Notification } from "../../protocol/gen/slopworld_pb";
 
+/** What a flow told the user (`notify.host`): an alert until dismissed, with links. */
+export const FLOW_NOTICE = "flow_notice";
+
 /** Kinds that report a problem rather than progress. */
 export function isFailure(kind: string): boolean {
   return kind === "task_failed" || kind === "session_died";

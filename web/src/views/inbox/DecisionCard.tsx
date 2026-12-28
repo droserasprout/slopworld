@@ -19,7 +19,8 @@ import { describeError } from "../../protocol/wire";
 import { Button, Status, TextArea } from "../../ui/kit/Fields";
 import { showNotice } from "../../ui/kit/notice";
 import { MarkdownText } from "../markdown/MarkdownText";
-import { decisionLinks, linkOpens, openFlowLink } from "./links";
+import { AboutLinks } from "./AboutLinks";
+import { decisionLinks } from "./links";
 import "./inbox.css";
 
 /** A run asker (`flow:NAME#RUN`) reads as the flow; agents and the host as themselves. */
@@ -154,32 +155,7 @@ export function DecisionCard(props: { decision: Decision; highlighted?: boolean;
           />
         </div>
       </Show>
-      <Show when={links().length}>
-        <ul class="inbox-links" aria-label="About">
-          <For each={links()} keyed={(link) => `${link.kind}:${link.id}`}>
-            {(link) => (
-              <li>
-                <Show
-                  when={linkOpens(link())}
-                  fallback={
-                    <span class="inbox-link" title={`${link().kind} ${link().id}`}>
-                      {link().kind}: {link().label || link().id}
-                    </span>
-                  }
-                >
-                  <button
-                    type="button"
-                    class="inbox-link"
-                    onClick={() => openFlowLink(app, link(), props.decision.project)}
-                  >
-                    {link().kind}: {link().label || link().id}
-                  </button>
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
-      </Show>
+      <AboutLinks links={links()} project={props.decision.project} />
       <Show when={props.decision.earlier.length}>
         <details class="inbox-earlier">
           <summary>

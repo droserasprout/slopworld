@@ -8,6 +8,7 @@
 use super::flow_runs;
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
+use crate::api::events;
 use crate::api::protobuf::{ApiError, Proto};
 use crate::application::flows::{FlowError, FlowView, Flows, SaveRequest, StillAdmitted};
 use crate::application::inbox::{Inbox, Viewer};
@@ -857,14 +858,6 @@ fn input_rule(text: &str) -> Result<CommentRule, ApiError> {
     })
 }
 
-fn link_view(reference: Reference) -> wire::FlowLink {
-    wire::FlowLink {
-        kind: reference.kind.as_str().to_owned(),
-        id: reference.id,
-        label: reference.label,
-    }
-}
-
 fn item_answer_view(item: DecisionItemAnswer) -> wire::DecisionItemAnswer {
     wire::DecisionItemAnswer {
         key: item.key,
@@ -883,7 +876,7 @@ fn decision_view(decision: Decision) -> wire::Decision {
             at_ms: answer.at_ms,
             items: answer.items.into_iter().map(item_answer_view).collect(),
         }),
-        about: decision.about.into_iter().map(link_view).collect(),
+        about: decision.about.into_iter().map(events::link).collect(),
         choices: decision
             .choices
             .into_iter()
@@ -918,15 +911,6 @@ fn decision_view(decision: Decision) -> wire::Decision {
     }
 }
 
-/// Alerts as the `notification` push carries them.
-fn alert_views(
-    alerts: &[crate::application::notifications::NotificationView],
-) -> Result<Vec<wire::Notification>, ApiError> {
-    serde_json::to_value(alerts)
-        .and_then(serde_json::from_value)
-        .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))
-}
-
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct InboxQuery {
     /// A revision from an earlier read; an equal one answers `unchanged`.
@@ -951,7 +935,12 @@ pub(crate) async fn inbox(
     };
     Ok(Proto(wire::InboxReply {
         decisions: content.decisions.into_iter().map(decision_view).collect(),
-        alerts: alert_views(&content.alerts)?,
+        alerts: content
+            .alerts
+            .into_iter()
+            .map(events::notification)
+            .collect::<Result<_, _>>()
+            .map_err(|error| err(StatusCode::INTERNAL_SERVER_ERROR, error))?,
         revision: view.revision,
         unchanged: false,
     }))

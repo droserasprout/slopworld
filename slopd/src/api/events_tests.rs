@@ -176,6 +176,11 @@ async fn every_event_encodes_its_protobuf_payload() {
             Payload::Notification(notification) => {
                 assert_eq!(notification.kind, "needs_input");
                 assert!(notification.persistent && notification.os);
+                let link = &notification.about[0];
+                assert_eq!(
+                    (link.kind.as_str(), link.id.as_str(), link.label.as_str()),
+                    ("card", "SW-1", "Fix it")
+                );
                 "notification"
             }
             Payload::Attention(attention) => {
@@ -232,5 +237,15 @@ fn notification_view() -> crate::application::notifications::NotificationView {
         at_ms: 1,
         task_id: String::new(),
         decision: None,
+        // A card that was found: its stable ID stays in the daemon.
+        about: vec![crate::flows::decisions::Reference {
+            label: "Fix it".into(),
+            card: "3a7e059e".into(),
+            ..crate::flows::decisions::Reference::new(
+                crate::flows::decisions::RefKind::Card,
+                "SW-1",
+            )
+        }],
+        project: "p1".into(),
     }
 }

@@ -11,9 +11,13 @@ root-only.
 
 ## Alerts and what resolves them
 
-The pending entries for needs input, task failed and agent exited are the Inbox's alerts
-(`application/inbox.rs`, `GET /api/inbox`). An alert stays until its cause clears or the
-user dismisses it. Unresolved entries are never evicted.
+The pending entries for needs input, task failed, agent exited and flow notices are the
+Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). An alert stays until its cause
+clears or the user dismisses it. Unresolved entries are never evicted.
+
+**Flow notices** (`notify.host`, a refused flow approval) have no cause that clears, so only
+the user dismisses them and none replaces another. They are the one kind with a cap, since a
+flow can run unattended for weeks.
 
 **Needs input** resolves when a client's keys, paste or prompt reach the session, when the
 agent prints new output after going idle, or when the session stops. A change of title is
@@ -63,5 +67,6 @@ even before the tick expires the decision.
   name an unrelated alert on the new daemon.
 - **The focused session's failures still alert,** because a dead pane does not say why.
 - **Turn end is a guess from activity decay** ([session state](daemon-session-state.md)).
+  Worked time (`Live::worked`) is monotonic: wall time would count a suspended host as work.
 - **WebKitGTK forgets a notification permission** when its web process ends. The desktop
   shell marks its own origin as allowed at startup (`window.rs`).

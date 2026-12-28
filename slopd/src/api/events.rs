@@ -1,5 +1,7 @@
 //! Daemon event wire projection and shared Protobuf encoding.
+use crate::application::notifications::NotificationView;
 use crate::application::{Event, EventMessage};
+use crate::flows::decisions::Reference;
 use crate::session::ScreenView;
 use crate::shared::wire;
 use prost::Message;
@@ -50,6 +52,36 @@ impl EventMessage {
 fn project<T: serde::de::DeserializeOwned>(value: impl serde::Serialize) -> anyhow::Result<T> {
     Ok(serde_json::from_value(serde_json::to_value(value)?)?)
 }
+
+/// Explicit: a reference also holds what only the daemon uses, and the wire takes no unknown
+/// field.
+pub(super) fn link(reference: Reference) -> wire::FlowLink {
+    wire::FlowLink {
+        kind: reference.kind.as_str().to_owned(),
+        id: reference.id,
+        label: reference.label,
+    }
+}
+
+/// A notification for the socket's `notification` and `attention` and the Inbox's alerts.
+pub(super) fn notification(view: NotificationView) -> anyhow::Result<wire::Notification> {
+    Ok(wire::Notification {
+        id: view.id,
+        kind: project(view.kind)?,
+        session: view.session,
+        title: view.title,
+        body: view.body,
+        persistent: view.persistent,
+        in_app: view.in_app,
+        os: view.os,
+        at_ms: view.at_ms,
+        task_id: view.task_id,
+        decision: view.decision,
+        about: view.about.into_iter().map(link).collect(),
+        project: view.project,
+    })
+}
+
 impl Event {
     /// Uncompressed socket bytes per event kind; `websocket-bytes` counts wire bytes.
     pub(crate) fn perf_bytes_lane(&self) -> &'static str {
@@ -120,11 +152,15 @@ impl Event {
                         revision: *revision,
                     })
                 }
-                Self::Notification { notification } => {
-                    Payload::Notification(project(notification)?)
+                Self::Notification { notification: view } => {
+                    Payload::Notification(notification(view.clone())?)
                 }
                 Self::Attention { pending } => Payload::Attention(wire::Attention {
-                    pending: project(pending)?,
+                    pending: pending
+                        .iter()
+                        .cloned()
+                        .map(notification)
+                        .collect::<anyhow::Result<_>>()?,
                 }),
                 Self::FilesChanged { files, checkouts } => {
                     Payload::FilesChanged(wire::FilesChanged {

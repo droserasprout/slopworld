@@ -53,6 +53,8 @@ message NotificationSettings {
   uint64 min_work_secs = 6;
   // A new decision in the Inbox; it stays pending until the decision leaves the Inbox.
   NotifyChannels decision = 7;
+  // A flow's `notify.host`; it stays pending until dismissed.
+  NotifyChannels flow_notice = 8;
 }
 
 message NotifyChannels {
@@ -460,14 +462,15 @@ message UsageRow {
   optional UsageWindow window = 8;
   // The account source this row was read for: "anthropic", or "anthropic~work" for a later
   // account. Keys the snapshot's per-source maps (source_fetched_ms, source_poll_secs,
-  // failed_sources).
+  // source_plan, failed_sources).
   string source = 9;
 }
 
 message UsageSnapshot {
   bool ok = 1;
   optional string error = 2;
-  string plan = 3;
+  reserved 3;
+  reserved "plan";
   uint64 fetched_ms = 4;
   repeated string sources = 5;
   repeated string failed_sources = 6;
@@ -477,6 +480,8 @@ message UsageSnapshot {
   map<string, uint64> source_fetched_ms = 10;
   // Each enabled provider's poll interval, so clients age its rows against its own cadence.
   map<string, uint64> source_poll_secs = 11;
+  // The plan of each source that states one, such as "max": accounts can differ.
+  map<string, string> source_plan = 12;
 }
 
 message Capabilities {
@@ -1461,6 +1466,10 @@ message Notification {
   string task_id = 10;
   // The decision a `decision` notification announces.
   optional string decision = 11;
+  // What a `flow_notice` is about: its run, then what the flow named.
+  repeated FlowLink about = 12;
+  // The project ID of a `flow_notice`, which its links are in.
+  string project = 13;
 }
 
 // Every pending persistent notification, oldest first, sent whole after each change.

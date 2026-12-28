@@ -308,6 +308,27 @@ describe("notification presentation", () => {
     expect(notices.at(-1)?.text).toBe("a finished: this came from another daemon");
   });
 
+  it("opens a flow's notice in the Inbox, or its run when it was not kept", () => {
+    const { workspace, emit } = setup();
+    const views = () => {
+      const layout = workspace.layout.get();
+      return layout ? ["inbox", "run"].filter((view) => findView(layout, view)) : [];
+    };
+    const notice = {
+      kind: "flow_notice",
+      session: "",
+      title: "flow:tidy#r1: Done",
+      project: "p1",
+      about: [{ kind: "run", id: "r1", label: "flow:tidy#r1" }],
+    };
+    emit("notification", delivery({ ...notice, id: 3n, persistent: false }));
+    notices[0]!.action!.run();
+    expect(views()).toEqual(["run"]);
+    emit("notification", delivery({ ...notice, id: 4n, persistent: true }));
+    notices[1]!.action!.run();
+    expect(views()).toContain("inbox");
+  });
+
   it("offers Open only for a session the client knows", () => {
     const { emit } = setup();
     emit("notification", delivery({ session: "gone", kind: "task_failed", title: "x failed a task" }));

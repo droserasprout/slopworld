@@ -1,5 +1,14 @@
 import { fromBinary } from "@bufbuild/protobuf";
-import { DecisionAskSchema, DecisionSchema } from "../src/protocol/gen/slopworld_pb";
+import {
+  BoardEditSchema,
+  DecisionAskSchema,
+  DecisionSchema,
+  FlowSaveSchema,
+  FlowSettingsSchema,
+  FlowStartSchema,
+  ProjectsReplySchema,
+  RunSummarySchema,
+} from "../src/protocol/gen/slopworld_pb";
 import { cleaned, expect, openClient, PROTOBUF, protobuf, test } from "./fixtures";
 
 // The Inbox answers a question with items (rows ticked and written on) at phone width.
@@ -78,5 +87,59 @@ test("a question's items are ticked, written on and sent with the choice", async
   } finally {
     const host = { ...PROTOBUF, "x-slop-session": "host" };
     await cleaned(await page.request.delete(`${url()}/api/decisions/${id}`, { headers: host }), 409);
+  }
+});
+
+const REPORT = `def main():
+    kept = card.create(title="Kept logs", column="Backlog")
+    notify.host("E2E tidied up\\n\\nRemoved **two** worktrees.", about=kept)
+
+flow(name="E2E report", on=start(), main=main)
+`;
+
+test("a flow's notice stays in the Inbox, opens its run and leaves when dismissed", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openClient(page);
+  const flow = `${url()}/api/flows/E2E-Checkout/e2e_report`;
+  const host = { "x-slop-session": "host" };
+  const send = async (path: string, data: ReturnType<typeof protobuf>, method = "POST") => {
+    const reply = await page.request.fetch(path, { ...data, method });
+    expect(reply.ok(), await reply.text()).toBe(true);
+    return reply.body();
+  };
+  const projects = await page.request.get(`${url()}/api/projects`);
+  const project = fromBinary(ProjectsReplySchema, await projects.body()).projects.find(
+    ({ name }) => name === "E2E-Checkout",
+  );
+  const enable = { action: "enable-board", board: project!.id!, text: "E2E Board", prefix: "E2E" };
+  await send(`${url()}/api/boards`, protobuf(BoardEditSchema, enable));
+  const saved = { project: "E2E-Checkout", name: "e2e_report", text: REPORT };
+  await send(`${url()}/api/flows`, protobuf(FlowSaveSchema, saved, host));
+  try {
+    await send(`${flow}/settings`, protobuf(FlowSettingsSchema, { mode: "on" }, host), "PUT");
+    const started = await send(`${flow}/start`, protobuf(FlowStartSchema, { inputsJson: "{}" }, host));
+    const { id } = fromBinary(RunSummarySchema, started);
+
+    await page.keyboard.press("F2");
+    const notice = page.locator(".inbox-alert", { hasText: "E2E tidied up" });
+    await expect(notice.locator("strong").first()).toHaveText(`flow:e2e_report#${id}: E2E tidied up`, {
+      timeout: 60_000,
+    });
+    await expect(notice.locator(".inbox-alert-body strong")).toHaveText("two");
+    await page.reload();
+    await expect(notice).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("inbox-notice-phone.png"), fullPage: true });
+    await notice.getByRole("button", { name: "card: Kept logs" }).click();
+    await expect(page.getByRole("dialog", { name: /^Card E2E-\d+$/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("F2");
+    await notice.getByRole("button", { name: /^run: / }).click();
+    await expect(page.locator(".run-view, .run-side").first()).toBeVisible();
+
+    await page.keyboard.press("F2");
+    await notice.getByRole("button", { name: "Dismiss" }).click();
+    await expect(notice).toHaveCount(0);
+  } finally {
+    await cleaned(await page.request.delete(flow, { headers: { ...PROTOBUF, ...host } }));
   }
 });

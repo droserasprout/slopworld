@@ -858,7 +858,8 @@ pub(crate) fn ask_module(builder: &mut GlobalsBuilder) {
 
 #[starlark_module]
 pub(crate) fn notify_module(builder: &mut GlobalsBuilder) {
-    /// A transient notice to the user (not an Inbox item).
+    /// A notice to the user, which stays in the Inbox until they dismiss it. The first line is its
+    /// title.
     fn host<'v>(
         text: &str,
         #[starlark(require = named, default = NoneOr::None)] about: NoneOr<SubjectArg<'v>>,

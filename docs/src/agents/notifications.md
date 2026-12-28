@@ -12,6 +12,7 @@ SlopWorld tells you when an agent needs you, finishes or fails.
 | Task you sent finished | The task is done. | No |
 | Task you sent failed | The task failed, or its worker was lost. | Yes |
 | Decision | An agent or flow [asked you something](../workspace/inbox.md#decisions). | Until it is answered, withdrawn or expired |
+| Notice from a flow | A [flow](../workspace/flows.md) told you something, or your approval of one was refused. | Until you dismiss it |
 
 You are not notified about workers that agents start or tasks between agents, unless such a
 worker needs input. Host shells do not notify either.

@@ -993,6 +993,8 @@ async fn a_renamed_agents_exit_alert_clears_when_it_restarts() {
             body: String::new(),
             task_id: String::new(),
             decision: None,
+            about: Vec::new(),
+            project: String::new(),
         },
     );
     manager

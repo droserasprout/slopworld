@@ -279,29 +279,42 @@ async fn inbox_reads_are_conditional_on_the_revision() {
     assert!(after.decisions.is_empty());
 }
 
-#[test]
-fn alerts_and_decision_notices_project_onto_the_wire() {
-    let view = crate::application::notifications::NotificationView {
-        id: 3,
-        kind: crate::application::notifications::NotificationKind::Decision,
-        session: String::new(),
-        title: "host asks: Land it?".into(),
-        body: String::new(),
-        persistent: true,
-        in_app: true,
-        os: true,
-        at_ms: 1,
-        task_id: String::new(),
-        decision: Some("0123456789abcdef".into()),
-    };
-    let wire = alert_views(std::slice::from_ref(&view)).unwrap();
-    assert_eq!(wire[0].kind, "decision");
-    assert_eq!(wire[0].decision.as_deref(), Some("0123456789abcdef"));
-    let plain = crate::application::notifications::NotificationView {
-        decision: None,
-        ..view
-    };
-    assert_eq!(alert_views(&[plain]).unwrap()[0].decision, None);
+#[tokio::test]
+async fn the_inbox_answers_with_a_notice_about_a_card() {
+    use crate::application::notifications::{NotificationDraft, NotificationKind};
+    use crate::flows::decisions::{RefKind, Reference};
+    let m = app();
+    m.services.notifications.raise(
+        &Default::default(),
+        NotificationDraft {
+            kind: NotificationKind::FlowNotice,
+            session: String::new(),
+            title: "flow:deliver#r1: Deployed".into(),
+            body: String::new(),
+            task_id: String::new(),
+            decision: None,
+            about: vec![Reference {
+                label: "Fix it".into(),
+                card: "3a7e059e".into(),
+                ..Reference::new(RefKind::Card, "SW-1")
+            }],
+            project: "p1".into(),
+        },
+    );
+    let Proto(reply) = inbox(State(m), Query(InboxQuery::default())).await.unwrap();
+    let alert = &reply.alerts[0];
+    assert_eq!(
+        (alert.kind.as_str(), alert.project.as_str()),
+        ("flow_notice", "p1")
+    );
+    assert_eq!(
+        alert.about,
+        [wire::FlowLink {
+            kind: "card".into(),
+            id: "SW-1".into(),
+            label: "Fix it".into(),
+        }]
+    );
 }
 
 #[tokio::test]

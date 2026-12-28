@@ -269,6 +269,14 @@ const notificationsSearch: readonly SearchEntry[] = [
     keywords: ["alert", "notify", "question"],
   },
   {
+    label: "Notice from a flow: in the workspace",
+    keywords: ["alert", "notify"],
+  },
+  {
+    label: "Notice from a flow: system notification",
+    keywords: ["alert", "notify"],
+  },
+  {
     label: "Minimum turn length before notifying (seconds)",
     keywords: ["threshold", "delay"],
   },

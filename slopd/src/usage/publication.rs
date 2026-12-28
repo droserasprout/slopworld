@@ -89,8 +89,8 @@ pub(super) fn merge<'a>(
         out.fetched_ms = out.fetched_ms.max(p.fetched_ms);
         out.source_fetched_ms
             .insert(source.to_string(), p.fetched_ms);
-        if out.plan.is_empty() {
-            out.plan.clone_from(&p.plan);
+        if !p.plan.is_empty() {
+            out.source_plan.insert(source.to_owned(), p.plan.clone());
         }
         out.windows.extend(p.windows.iter().cloned());
         if !p.ok {

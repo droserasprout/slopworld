@@ -1326,6 +1326,8 @@ async fn input_for_a_restored_alert_leaves_a_fresh_prompt_and_its_latch() {
                 body: String::new(),
                 task_id: String::new(),
                 decision: None,
+                about: Vec::new(),
+                project: String::new(),
             },
         )
         .unwrap();

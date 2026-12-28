@@ -141,7 +141,8 @@ impl Flows {
                 self.withdraw(&settling.decision, Actor::Daemon).await;
             }
             if let Settle::Refused(reason) = &settling.settle {
-                self.notify_refused(&settling.flow, reason).await;
+                self.notify_refused(&settling.project, &settling.flow, reason)
+                    .await;
             }
         }
         let mut projects: Vec<String> = committed.iter().map(|s| s.project.clone()).collect();
@@ -153,18 +154,23 @@ impl Flows {
     }
 
     /// Tells the user their approval in the Inbox did nothing: the decision is closed, so
-    /// nothing else would. An informational notice, as `notify.host` raises.
-    async fn notify_refused(&self, flow: &str, reason: &str) {
+    /// nothing else would. A notice that stays in the Inbox, as `notify.host` raises.
+    async fn notify_refused(&self, project: &str, flow: &str, reason: &str) {
         let config = self.config().await;
         self.app.services.notifications.raise(
             &config.daemon.notifications,
             NotificationDraft {
-                kind: NotificationKind::TurnEnded,
+                kind: NotificationKind::FlowNotice,
                 session: String::new(),
                 title: format!("Flow {flow} was not approved"),
                 body: reason.to_owned(),
                 task_id: String::new(),
                 decision: None,
+                about: vec![Reference {
+                    label: flow.to_owned(),
+                    ..Reference::new(RefKind::Flow, format!("{project}/{flow}"))
+                }],
+                project: project.to_owned(),
             },
         );
     }

@@ -1,7 +1,7 @@
 # Inbox
 
 The Inbox collects everything that waits for you: questions from agents and
-[flows](flows.md), and alerts about agents and tasks. Open it with **Queue** in the top bar
+[flows](flows.md), and alerts about agents, tasks and flows. Open it with **Queue** in the top bar
 or **F2**. It is laid out for a phone too, so you can answer a review away from your desk.
 
 Questions come first, by project, with alerts below. An item stays until you answer or
@@ -37,7 +37,10 @@ Decisions disappear if their run is cancelled or their agent is removed.
 
 Alerts tell you that an agent needs input, that one exited unexpectedly, or that a task you
 sent failed. They go away when the cause does, or when you **Dismiss** them. **Dismiss all**
-clears every alert. See [Notifications](../agents/notifications.md) for what raises them.
+clears every alert.
+
+A flow's notices are listed here too, with links to the run and what it is about. They stay
+until you dismiss them; past 100, the oldest go. See [Notifications](../agents/notifications.md) for what raises them.
 
 ## Answer from the command line
 

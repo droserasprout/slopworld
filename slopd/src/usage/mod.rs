@@ -101,8 +101,12 @@ pub struct Snapshot {
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
-    /// The daemon reads this value from the credentials file. Examples include "pro" and "max".
+    /// One source's plan, read from its credentials file or its reply, such as "pro" or "max".
+    /// Publication keys it by source.
+    #[serde(skip)]
     pub plan: String,
+    /// The plan of each source that states one: accounts can differ.
+    pub source_plan: HashMap<String, String>,
     /// Unix millis of the last successful poll, so the client can age the numbers.
     pub fetched_ms: u64,
     /// Last successful poll per provider, preserved when its values survive a failed poll.
@@ -138,6 +142,7 @@ impl Snapshot {
         self.ok == other.ok
             && self.error == other.error
             && self.plan == other.plan
+            && self.source_plan == other.source_plan
             && self.failed_sources == other.failed_sources
             && self.source_poll_secs == other.source_poll_secs
             && self.windows == other.windows
@@ -154,6 +159,7 @@ impl Default for Snapshot {
             ok: false,
             error: None,
             plan: String::new(),
+            source_plan: HashMap::new(),
             fetched_ms: 0,
             source_fetched_ms: HashMap::new(),
             source_poll_secs: HashMap::new(),

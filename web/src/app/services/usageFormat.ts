@@ -102,23 +102,24 @@ export function rowProblem(snapshot: UsageSnapshot, row: UsageRow): string | und
   return undefined;
 }
 
-/** Plan and refresh age; the chip's tooltip repeats them per row. */
+/** The row's plan and refresh age; the chip's tooltip repeats them per row. */
 export function statusLines(snapshot: UsageSnapshot, row: UsageRow, now: number): string[] {
   const lines: string[] = [];
   const problem = rowProblem(snapshot, row);
   if (problem) lines.push(problem);
-  if (snapshot.plan) lines.push(`Plan: ${snapshot.plan}`);
+  const plan = snapshot.sourcePlan[row.source];
+  if (plan) lines.push(`Plan: ${plan}`);
   const fetched = fetchedAt(snapshot, row);
   if (row.window && fetched > 0) lines.push(`Refreshed ${span((now - fetched) / 1000)} ago`);
   return lines;
 }
 
-/** The card's footer: plan and the newest refresh. */
+/** The card's footer: the accounts' plans, in row order, and the newest refresh. */
 export function footerText(snapshot: UsageSnapshot, now: number): string {
   const fetched = Math.max(Number(snapshot.fetchedMs), ...Object.values(snapshot.sourceFetchedMs).map(Number));
-  return [snapshot.plan && `Plan: ${snapshot.plan}`, fetched > 0 && `Refreshed ${span((now - fetched) / 1000)} ago`]
-    .filter(Boolean)
-    .join(" · ");
+  const plans = [...new Set(snapshot.rows.map((row) => snapshot.sourcePlan[row.source]))].filter(Boolean);
+  const plan = plans.length > 0 && `${plans.length > 1 ? "Plans" : "Plan"}: ${plans.join(", ")}`;
+  return [plan, fetched > 0 && `Refreshed ${span((now - fetched) / 1000)} ago`].filter(Boolean).join(" · ");
 }
 
 /** Severity of a window by how much is spent, for the bar's color. */

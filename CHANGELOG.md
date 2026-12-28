@@ -9,6 +9,16 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 ### Changed
 
 - Function keys follow the top bar: **F2** Queue, **F3** Board, **F4** Flows, **F5** Code, **F6** Library. **F7** opens Tasks and **F8** searches files.
+- What a flow tells you stays in the Inbox until you dismiss it, with links to its run.
+- Agent names can no longer contain `#` or `\`, which tmux rewrites.
+
+### Fixed
+
+- A finished turn no longer counts the time the host was suspended.
+- Shell errands and explicit commands no longer get the template's arguments.
+- An agent that turns on a flow waiting for approval now asks you.
+- Usage shows each account's own plan.
+- Saving in the file editor could overwrite a change an agent made at the same moment.
 
 ### Fixed
 

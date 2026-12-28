@@ -547,6 +547,8 @@ impl<'a> Inbox<'a> {
                 body: first_line(&decision.body, 160),
                 task_id: String::new(),
                 decision: Some(decision.id.clone()),
+                about: Vec::new(),
+                project: String::new(),
             },
         );
     }
@@ -599,6 +601,26 @@ impl<'a> Inbox<'a> {
                 "Unknown project `{project}`."
             )))
         }
+    }
+
+    /// A flow notice's references with their labels. One that is gone stays as it was given and
+    /// has no label, so clients do not link it: a notice may well be about what the flow just
+    /// removed.
+    pub(crate) async fn label_notice(
+        &self,
+        project: &str,
+        references: Vec<Reference>,
+    ) -> Vec<Reference> {
+        let mut labelled = Vec::with_capacity(references.len());
+        for reference in references {
+            let found = self
+                .label_references(project, vec![reference.clone()], Viewer::Any)
+                .await
+                .ok()
+                .and_then(|mut found| found.pop());
+            labelled.push(found.unwrap_or(reference));
+        }
+        labelled
     }
 
     /// Check each reference against the decision's project and give it its label: the

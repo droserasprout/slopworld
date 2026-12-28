@@ -45,8 +45,20 @@ fn sources_merge_into_one_list() {
     assert_eq!(m.windows.len(), a.windows.len() + 1);
     assert_eq!(m.windows.last().unwrap().key, "openai_session");
     // Only one source supplies a subscription plan in this fixture.
-    assert_eq!(m.plan, "max");
+    assert_eq!(m.source_plan, [("anthropic".into(), "max".into())].into());
     assert!(m.error.is_none());
+}
+
+#[test]
+fn each_account_keeps_its_own_plan() {
+    let first = parse(&serde_json::from_str(REAL).unwrap(), "max".into());
+    let second = parse(&serde_json::from_str(REAL).unwrap(), "pro".into());
+    let m = merge(
+        [("anthropic", &first), ("anthropic~work", &second)],
+        &enabled_daemon(),
+    );
+    assert_eq!(m.source_plan["anthropic"], "max");
+    assert_eq!(m.source_plan["anthropic~work"], "pro");
 }
 
 #[test]

@@ -9,6 +9,8 @@ fn draft(kind: NotificationKind, session: &str) -> NotificationDraft {
         body: String::new(),
         task_id: String::new(),
         decision: None,
+        about: Vec::new(),
+        project: String::new(),
     }
 }
 
@@ -161,6 +163,8 @@ fn open_inbox_entries_are_never_evicted() {
             &settings,
             NotificationDraft {
                 decision: Some(format!("d{index}")),
+                about: Vec::new(),
+                project: String::new(),
                 ..draft(NotificationKind::Decision, "")
             },
         );
@@ -313,6 +317,8 @@ fn persisted(path: std::path::PathBuf) -> Notifications {
 fn decision_draft(decision: &str, session: &str) -> NotificationDraft {
     NotificationDraft {
         decision: Some(decision.into()),
+        about: Vec::new(),
+        project: String::new(),
         ..draft(NotificationKind::Decision, session)
     }
 }
@@ -439,4 +445,23 @@ fn failed_task_alerts_are_one_per_task_and_resolve_by_entry() {
         notifications.failed_task_alerts(),
         vec![(again, "t2".to_owned())]
     );
+}
+
+#[test]
+fn flow_notices_stay_until_dismissed_and_only_the_oldest_past_the_cap_leave() {
+    let notifications = Notifications::new(EventPublisher::new(16));
+    let settings = NotificationSettings::default();
+    let failed = notifications
+        .raise(&settings, draft(NotificationKind::SessionDied, "a"))
+        .unwrap();
+    let raised: Vec<u64> = (0..MAX_FLOW_NOTICES + 2)
+        .map(|_| {
+            notifications
+                .raise(&settings, draft(NotificationKind::FlowNotice, ""))
+                .unwrap()
+        })
+        .collect();
+    let pending: Vec<u64> = notifications.pending().iter().map(|view| view.id).collect();
+    assert_eq!(pending[0], failed, "no other alert is evicted");
+    assert_eq!(pending[1..], raised[2..]);
 }

@@ -3,8 +3,9 @@ use serde_json::{Value as Json, json};
 
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::BoardAccess;
-use crate::flows::decisions::{AskRequest, RefKind, Reply};
+use crate::flows::decisions::{AskRequest, MAX_ABOUT, RefKind, Reply};
 use crate::flows::exec::{Checked, Executed, Executor};
+use crate::flows::executor::inbox::{NOTICE_TITLE_CHARS, headline};
 use crate::flows::executor::tests::{Fixture, STRANGER, TREE, ready};
 use crate::flows::store::{
     CommentRule, DecisionChoice, DecisionItemAnswer, DecisionState, Outcome, WaitSpec,
@@ -387,28 +388,67 @@ async fn an_ask_names_only_what_the_run_may_read() {
 }
 
 #[tokio::test]
-async fn a_notice_is_shown_as_the_run_and_never_kept() {
-    let fixture = Fixture::new(&[]).await;
+async fn a_notice_stays_in_the_inbox_linked_to_its_run_and_subject_until_dismissed() {
+    let fixture = Fixture::new(&["Backlog"]).await;
+    let card = fixture.card("Fix it", "Backlog").await;
     let ctx = fixture.ctx();
-    let mut events = fixture.app.services.subscribe();
-    fixture
-        .value(
-            &ctx,
-            "notify.host",
-            json!({"text": "Deployed\nAll green.", "about": null}),
-        )
-        .await;
-    let shown = loop {
-        let message = events.try_recv().expect("the notice was published");
-        if let crate::application::Event::Notification { notification } = message.event() {
-            break notification.clone();
-        }
+    for about in [
+        json!({"$ref": "card", "id": card.id}),
+        // Gone: a notice may be about what the flow just removed.
+        json!({"$ref": "worktree", "id": "removed"}),
+    ] {
+        let args = json!({"text": "Deployed\n\nAll green.\nTwo hosts.", "about": about});
+        fixture.value(&ctx, "notify.host", args).await;
+    }
+    let notifications = &fixture.app.services.notifications;
+    let pending = notifications.pending();
+    assert_eq!(pending.len(), 2, "one does not replace the other");
+    let kept = &pending[0];
+    assert!(kept.persistent && kept.kind.is_alert());
+    assert_eq!(kept.title, "flow:deliver#r1: Deployed");
+    assert_eq!(kept.body, "All green.\nTwo hosts.");
+    assert_eq!(kept.project, ctx.project);
+    let about = |index: usize| {
+        pending[index]
+            .about
+            .iter()
+            .map(|link| (link.kind, link.label.as_str()))
+            .collect::<Vec<_>>()
     };
-    assert_eq!(shown.title, "flow:deliver#r1: Deployed");
-    assert_eq!(shown.body, "Deployed\nAll green.");
-    assert!(!shown.persistent);
-    assert!(fixture.app.services.notifications.pending().is_empty());
+    assert_eq!(
+        about(0),
+        [(RefKind::Run, "flow:deliver#r1"), (RefKind::Card, "Fix it")]
+    );
+    assert_eq!(about(1)[1], (RefKind::Worktree, ""));
+    // With the card resolved, the list still encodes for every client.
+    let event = crate::application::Event::Attention {
+        pending: pending.clone(),
+    };
+    event.to_protobuf().unwrap();
     assert_no_open_decisions(&fixture).await;
+
+    notifications.dismiss(&[kept.id], None);
+    assert_eq!(notifications.pending().len(), 1);
+
+    // As many subjects as an ask takes, and the run.
+    let subjects: Vec<_> = (0..MAX_ABOUT)
+        .map(|index| json!({"$ref": "worktree", "id": format!("removed-{index}")}))
+        .collect();
+    let args = json!({"text": "Cleaned up", "about": subjects});
+    fixture.value(&ctx, "notify.host", args).await;
+    let last = &notifications.pending()[1].about;
+    assert_eq!(last.len(), MAX_ABOUT + 1);
+    assert_eq!(last[MAX_ABOUT].id, format!("removed-{}", MAX_ABOUT - 1));
+}
+
+#[test]
+fn a_notice_s_title_is_its_first_line_and_a_cut_one_is_repeated_whole() {
+    assert_eq!(headline("Done"), ("Done".to_owned(), String::new()));
+    let long = format!("{}\nrest", "é".repeat(NOTICE_TITLE_CHARS + 1));
+    let (title, body) = headline(&long);
+    assert_eq!(title.chars().count(), NOTICE_TITLE_CHARS);
+    assert!(title.ends_with('…'));
+    assert_eq!(body, long);
 }
 
 fn cleanup(items: &Json) -> Json {

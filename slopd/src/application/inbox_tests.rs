@@ -194,6 +194,8 @@ async fn inbox_reads_are_conditional_and_list_alerts_newest_first() {
                     body: String::new(),
                     task_id: String::new(),
                     decision: None,
+                    about: Vec::new(),
+                    project: String::new(),
                 },
             )
             .unwrap()
@@ -641,6 +643,8 @@ async fn startup_reconciles_persisted_notices_with_the_store() {
             body: String::new(),
             task_id: String::new(),
             decision: Some("0000000000000000".into()),
+            about: Vec::new(),
+            project: String::new(),
         },
     );
     // An open decision whose notice was never raised (a crash after the commit).
@@ -829,6 +833,8 @@ async fn failed_reconciliation_and_asker_checks_are_retried_on_later_ticks() {
             body: String::new(),
             task_id: String::new(),
             decision: Some("0000000000000000".into()),
+            about: Vec::new(),
+            project: String::new(),
         },
     );
 

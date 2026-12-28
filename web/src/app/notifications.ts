@@ -17,11 +17,11 @@
 import type { Notification as Delivery } from "../protocol/gen/slopworld_pb";
 import { showNotice } from "../ui/kit/notice";
 import { openTerminal } from "../views/agents/sessionUi";
-import { openDecision } from "../views/inbox/links";
+import { openDecision, openFlowLink } from "../views/inbox/links";
 import { findPane } from "../workspace/layout";
 import type { AppContext } from "./context";
 import { DECISION_NOTIFICATION, notifiedDecision } from "./services/inbox";
-import { isFailure } from "./services/notifications";
+import { FLOW_NOTICE, isFailure } from "./services/notifications";
 
 const BODY_CHARS = 160;
 
@@ -122,14 +122,16 @@ function brief(text: string): string {
 
 function tone(kind: string) {
   if (isFailure(kind)) return "danger" as const;
-  return kind === "needs_input" || kind === DECISION_NOTIFICATION ? ("info" as const) : ("success" as const);
+  const asks = kind === "needs_input" || kind === DECISION_NOTIFICATION || kind === FLOW_NOTICE;
+  return asks ? ("info" as const) : ("success" as const);
 }
 
 export function bindNotifications(app: AppContext, host: NotificationHost = browserHost): void {
   const { notifications, preferences } = app.services;
   const known = (name: string) => app.hub.sessions.get().some((session) => session.name === name);
   /**
-   * What a delivery's Open does: its decision in the Inbox, else its session's terminal. A
+   * What a delivery's Open does: its decision or a flow's kept notice in the Inbox, a notice
+   * that was not kept its run, else its session's terminal. A
    * toast or system notification outlives its moment, so the click checks again: the same
    * daemon is connected, and the session still exists.
    */
@@ -143,6 +145,15 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
     if (delivery.kind === DECISION_NOTIFICATION) {
       return () => {
         if (sameDaemon()) openDecision(app, notifiedDecision(delivery));
+      };
+    }
+    if (delivery.kind === FLOW_NOTICE) {
+      const link = delivery.about[0];
+      if (!delivery.persistent && !link) return undefined;
+      return () => {
+        if (!sameDaemon()) return;
+        if (delivery.persistent) openDecision(app, undefined);
+        else if (link) openFlowLink(app, link, delivery.project);
       };
     }
     const name = delivery.session;

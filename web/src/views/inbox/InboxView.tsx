@@ -8,7 +8,7 @@
 import { createEffect, createMemo, For, Show } from "solid-js";
 import { useApp } from "../../app/context";
 import { decisionsByProject } from "../../app/services/inbox";
-import { isFailure } from "../../app/services/notifications";
+import { FLOW_NOTICE, isFailure } from "../../app/services/notifications";
 import { agoText } from "../../app/services/tasks";
 import type { Notification } from "../../protocol/gen/slopworld_pb";
 import { Button, EmptyState, Status } from "../../ui/kit/Fields";
@@ -16,8 +16,10 @@ import { Icon } from "../../ui/kit/Icon";
 import { useValue } from "../../ui/reactive";
 import { openTerminal } from "../agents/sessionUi";
 import { projectLabel } from "../flows/flowActions";
+import { MarkdownText } from "../markdown/MarkdownText";
 import type { ViewDefinition, ViewProps } from "../registry";
 import { openTask } from "../tasks/taskActions";
+import { AboutLinks } from "./AboutLinks";
 import { DecisionCard, RefusalNote } from "./DecisionCard";
 import { QueueHead } from "./QueueHead";
 import "./inbox.css";
@@ -156,8 +158,14 @@ function AlertRow(props: { alert: Notification }) {
       <div class="inbox-alert-text">
         <strong>{props.alert.title}</strong>
         <Show when={props.alert.body}>
-          <span class="inbox-alert-body">{props.alert.body}</span>
+          <Show
+            when={props.alert.kind === FLOW_NOTICE}
+            fallback={<span class="inbox-alert-body">{props.alert.body}</span>}
+          >
+            <MarkdownText class="inbox-alert-body" text={props.alert.body} />
+          </Show>
         </Show>
+        <AboutLinks links={props.alert.about} project={props.alert.project} />
         <span class="inbox-dim">
           {props.alert.session ? `${props.alert.session} · ` : ""}
           {agoText(props.alert.atMs)}

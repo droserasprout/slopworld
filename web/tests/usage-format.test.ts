@@ -136,6 +136,19 @@ describe("usage figures for a second account", () => {
     window: { ...pct(5), resetsIn: 3600n },
   });
 
+  it("shows its own plan, and the footer each account's", () => {
+    const plans = (sourcePlan: Record<string, string>) =>
+      create(UsageSnapshotSchema, { rows: [first, second], sourcePlan });
+    const both = plans({ anthropic: "max", "anthropic~work": "pro" });
+    expect(statusLines(both, first, 0)).toContain("Plan: max");
+    expect(statusLines(both, second, 0)).toContain("Plan: pro");
+    expect(footerText(both, 0)).toBe("Plans: max, pro");
+    const one = plans({ anthropic: "max" });
+    expect(statusLines(one, second, 0)).toEqual([]);
+    expect(footerText(one, 0)).toBe("Plan: max");
+    expect(footerText(plans({ anthropic: "max", "anthropic~work": "max" }), 0)).toBe("Plan: max");
+  });
+
   it("reads its own fetch time and poll interval, not the first account's", () => {
     const snapshot = create(UsageSnapshotSchema, {
       fetchedMs: 2_000_000n,
