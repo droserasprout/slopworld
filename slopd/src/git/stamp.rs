@@ -12,9 +12,9 @@ use super::{Change, Status, run};
 pub(super) struct Basis {
     /// The commit they compare with; empty before the first commit.
     head: String,
-    /// The repository's own attributes file, which can turn a file's counts off. An edit to
-    /// a `.gitattributes` shows as a change or moves `HEAD`.
-    attributes: Option<PathBuf>,
+    /// The repository's own attributes file, with symlinks resolved by Git: it can turn a
+    /// file's counts off. An edit to a `.gitattributes` shows as a change or moves `HEAD`.
+    attributes: PathBuf,
 }
 
 /// Hash everything the reply shows, and what its line counts are read from: the [`Basis`] and
@@ -38,7 +38,7 @@ pub(super) async fn stamp(status: &Status, basis: Basis) -> Option<String> {
     let root = status.root.clone();
     let paths: Vec<String> = status.changes.iter().map(|row| row.path.clone()).collect();
     tokio::task::spawn_blocking(move || {
-        basis.attributes.as_deref().and_then(file).hash(&mut hasher);
+        file(&basis.attributes).hash(&mut hasher);
         for path in &paths {
             file(&root.join(path)).hash(&mut hasher);
         }
@@ -49,26 +49,25 @@ pub(super) async fn stamp(status: &Status, basis: Basis) -> Option<String> {
 }
 
 pub(super) async fn basis(root: &Path) -> Basis {
-    const ATTRIBUTES: &str = "info/attributes";
     // `--revs-only` leaves an unborn `HEAD` out instead of failing.
     let args = [
         "rev-parse",
         "--path-format=absolute",
         "--git-path",
-        ATTRIBUTES,
+        "info/attributes",
         "--revs-only",
         "HEAD",
     ];
     let out = run(root, &args).await.unwrap_or_default();
-    match out.rsplit_once(&format!("{ATTRIBUTES}\n")) {
-        Some((info, head)) => Basis {
-            head: head.to_owned(),
-            attributes: Some(PathBuf::from(format!("{info}{ATTRIBUTES}"))),
-        },
-        None => Basis {
-            head: out,
-            attributes: None,
-        },
+    let out = out.trim_end_matches('\n');
+    let is_commit = |line: &str| line.len() >= 40 && line.bytes().all(|b| b.is_ascii_hexdigit());
+    let (attributes, head) = out
+        .rsplit_once('\n')
+        .filter(|(_, head)| is_commit(head))
+        .unwrap_or((out, ""));
+    Basis {
+        head: head.to_owned(),
+        attributes: PathBuf::from(attributes),
     }
 }
 

@@ -106,4 +106,13 @@ async fn repository_attributes_move_the_stamp_of_every_checkout() {
         assert_eq!(after.changes[0].added, None, "the counts changed");
         assert_ne!(after.stamp, before.stamp);
     }
+
+    // An edit behind a symlink leaves the link itself as it was.
+    let target = main.join(".git/attributes");
+    std::fs::write(&target, "file -diff\n").unwrap();
+    std::fs::remove_file(&attributes).unwrap();
+    std::os::unix::fs::symlink("../attributes", &attributes).unwrap();
+    let before = stamp(&main).await;
+    std::fs::write(&target, "").unwrap();
+    assert_ne!(stamp(&main).await, before);
 }
