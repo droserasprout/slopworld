@@ -24,7 +24,6 @@ export interface ConfigField {
   read?: (config: Config) => string;
   validate?: (value: string) => string | undefined;
   emptyNumber?: boolean;
-  hidden?: boolean;
   factoryValue?: (defaults?: Config) => string | undefined;
   preview?: (value: string) => JSX.Element;
   control?: (value: () => string, edit: (value: string) => void) => JSX.Element;
@@ -133,7 +132,6 @@ export function DaemonForm(props: {
   id: string;
   fields: readonly ConfigField[];
   save?: (changes: Fields, apply: (changes?: Fields) => Promise<unknown>) => Promise<unknown>;
-  afterSave?: (changes: Fields) => void;
   body?: (bind: (path: string) => FieldBinding) => JSX.Element;
 }) {
   const state = daemonSettings(useApp().hub);
@@ -171,7 +169,6 @@ export function DaemonForm(props: {
         connected={() => status().kind === "connected"}
         loaded={() => !!config()?.values}
         save={save}
-        afterSave={props.afterSave}
         reload={() => state.config.refresh()}
         hub={state.hub}
         body={props.body}
@@ -207,7 +204,6 @@ export function DraftEditor(props: {
   connected: () => boolean;
   loaded: () => boolean;
   save: (values: Fields) => Promise<unknown>;
-  afterSave?: (changes: Fields) => void;
   reload: () => Promise<void>;
   hub: Hub;
   /** Replaces the default one-row-per-field list, e.g. with a table; actions stay. */
@@ -255,7 +251,6 @@ export function DraftEditor(props: {
       await props.save(changes);
       if (generation !== props.hub.generation) return;
       draft.acknowledge(changes);
-      props.afterSave?.(changes);
       await props.reload();
       if (current()) setMessage("Saved.");
     } catch (failure) {
@@ -311,7 +306,7 @@ export function DraftEditor(props: {
             )
           }
         </Show>
-        <For each={props.body ? [] : props.fields.filter((field) => !field.hidden)} keyed={(field) => field.path}>
+        <For each={props.body ? [] : props.fields} keyed={(field) => field.path}>
           {(entry) => {
             const value = () => values()[entry().path] ?? "";
             const edit = (next: string) => props.draft.edit(entry().path, next);
