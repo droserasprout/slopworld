@@ -18,6 +18,10 @@ class Socketed implements Transport {
     this.handlers = handlers;
     return { endpointIdentity: this.endpointIdentity, send() {}, close() {} };
   }
+  /** The projects changed: an event without the new list. */
+  pushProjects(): void {
+    this.handlers!.message(event({ payload: { case: "projects", value: {} } }));
+  }
 }
 
 /** A started hub on a hand-driven socket; its timers never fire unless `on` says so. */
@@ -44,12 +48,11 @@ describe("Resource", () => {
       refreshOn: ["projects"],
     });
     resource.retain();
-    const push = () => transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
     // A burst of pushes and a mutation's own reload while the first read is in flight.
-    push();
-    push();
+    transport.pushProjects();
+    transport.pushProjects();
     const own = resource.refresh();
-    push();
+    transport.pushProjects();
     await tick();
     expect(reads.length).toBe(1);
     reads[0]!.resolve("before the burst");
@@ -163,7 +166,7 @@ describe("Resource", () => {
     for (const fire of timers.splice(0)) fire();
     await tick();
     loads = 0;
-    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
+    transport.pushProjects();
     for (const fire of timers.splice(0)) fire();
     expect(loads).toBe(1);
     read.resolve("catalog");
@@ -176,7 +179,7 @@ describe("Resource", () => {
     resource.retain();
     await tick();
     expect(resource.value.get()).toBe(1);
-    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
+    transport.pushProjects();
     await tick();
     expect(resource.value.get()).toBe(2);
   });
@@ -317,12 +320,12 @@ describe("Resource", () => {
     expect(loads).toBe(1);
     first();
     first();
-    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
+    transport.pushProjects();
     await tick();
     expect(loads).toBe(2);
 
     second();
-    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
+    transport.pushProjects();
     transport.handlers!.closed("gone");
     manual.fire();
     await tick();

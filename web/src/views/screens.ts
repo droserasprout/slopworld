@@ -1,6 +1,7 @@
 //! Screens with a list of their own (Code, Tasks, Library): their keys, and what the
-//! palette's Refresh and Fold All act on while one is shown. Queue, Board and Flows own
-//! theirs in their views. Register screens in `views/index.ts`.
+//! palette's Refresh and Fold All act on while one is shown. Register them in `views/index.ts`.
+//! Queue, Board, Flows and Settings are not registered: `app/commands.ts` holds their keys, and
+//! they share only `togglePane` with the screens.
 
 import type { AppContext } from "../app/context";
 import { findView, isScreen, type PaneRef } from "../workspace/layout";

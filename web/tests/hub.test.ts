@@ -11,7 +11,7 @@ import { type EventInit, event, fromBinaryClient, ManualClock, SessionsReplySche
 
 class FakeTransport implements Transport {
   readonly kind = "browser";
-  sockets: { handlers: SocketHandlers; sent: Uint8Array[]; closed: boolean }[] = [];
+  sockets: { handlers: SocketHandlers; push(init: EventInit): void; sent: Uint8Array[]; closed: boolean }[] = [];
   httpSessions: string[][] = [];
   pendingHttp: ((bytes: Uint8Array) => void)[] = [];
 
@@ -21,7 +21,8 @@ class FakeTransport implements Transport {
   }
 
   async connect(handlers: SocketHandlers): Promise<DaemonSocket> {
-    const record = { handlers, sent: [] as Uint8Array[], closed: false };
+    const push = (init: EventInit) => handlers.message(event(init));
+    const record = { handlers, push, sent: [] as Uint8Array[], closed: false };
     this.sockets.push(record);
     return { send: (b) => record.sent.push(b), close: () => (record.closed = true) };
   }
@@ -209,8 +210,7 @@ describe("Hub", () => {
 
   it("applies a title delta to listed titles alone, leaving the catalog and its rows untouched", async () => {
     const { transport, hub } = await started();
-    const { handlers } = transport.sockets[0]!;
-    const push = (init: EventInit) => handlers.message(event(init));
+    const { push } = transport.sockets[0]!;
     push({
       payload: {
         case: "sessions",
@@ -252,8 +252,7 @@ describe("Hub", () => {
 
   it("keeps a title delta that lands while an older catalog read is in flight", async () => {
     const { transport, hub } = await started();
-    const { handlers } = transport.sockets[0]!;
-    const push = (init: EventInit) => handlers.message(event(init));
+    const { push } = transport.sockets[0]!;
     push({
       payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n, title: "A" } }] } },
     });
@@ -285,8 +284,7 @@ describe("Hub", () => {
     try {
       hub.start();
       await tick();
-      const { handlers } = transport.sockets[0]!;
-      const push = (init: EventInit) => handlers.message(event(init));
+      const { push } = transport.sockets[0]!;
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
       const terminal = hub.openTerminal("agent");
       const clip = (runId: bigint, text: string) =>
@@ -312,8 +310,7 @@ describe("Hub", () => {
     try {
       hub.start();
       await tick();
-      const { handlers } = transport.sockets[0]!;
-      const push = (init: EventInit) => handlers.message(event(init));
+      const { push } = transport.sockets[0]!;
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
       const { feed } = hub.openTerminal("agent");
       const clip = (text: string) =>
@@ -355,8 +352,7 @@ describe("Hub", () => {
     try {
       hub.start();
       await tick();
-      const { handlers } = transport.sockets[0]!;
-      const push = (init: EventInit) => handlers.message(event(init));
+      const { push } = transport.sockets[0]!;
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
       const terminal = hub.openTerminal("agent");
       terminal.feed.keys(["y"], false);
@@ -392,7 +388,7 @@ describe("Hub", () => {
       hub.start();
       await tick();
       const socket = transport.sockets[0]!;
-      const push = (init: EventInit) => socket.handlers.message(event(init));
+      const { push } = socket;
       // A session the daemon started first, or adopted after a restart, is on run 0.
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 0n } }] } } });
       const { feed } = hub.openTerminal("agent");
@@ -413,11 +409,9 @@ describe("Hub", () => {
     const { transport, hub } = await started();
     const socket = transport.sockets[0]!;
     const { feed } = hub.openTerminal("agent");
-    socket.handlers.message(
-      event({
-        payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a"], history: 10 } },
-      }),
-    );
+    socket.push({
+      payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a"], history: 10 } },
+    });
     feed.scrollBy(2);
     expect(feed.historyOff).toBe(2);
     expect(hub.send({ case: "pastePrompt", value: { name: "agent", prompt: "stored" } })).toBe(true);
@@ -587,7 +581,7 @@ describe("Hub connection lifecycle", () => {
   it("sends no acknowledgements to a daemon without frame pacing", async () => {
     const { transport } = await started();
     const socket = transport.sockets[0]!;
-    socket.handlers.message(event({ payload: { case: "capabilities", value: {} } }));
+    socket.push({ payload: { case: "capabilities", value: {} } });
     socket.handlers.message(runs("shell", 0n));
     expect(socket.sent.map((bytes) => fromBinaryClient(bytes).payload.case)).not.toContain("ack");
   });
@@ -791,7 +785,7 @@ describe("Hub held input across a rename", () => {
       hub.openTerminal("renamed");
       socket.handlers.message(list({ id: "b", name: "agent", run: 9n }, { id: "a", name: "renamed", run: 4n }));
       const clip = (name: string, runId: bigint) =>
-        socket.handlers.message(event({ payload: { case: "clipboard", value: { name, runId, text: name } } }));
+        socket.push({ payload: { case: "clipboard", value: { name, runId, text: name } } });
       clip("agent", 9n);
       expect(writeText).not.toHaveBeenCalled();
       expect(hub.clipboardRequest.get()).toMatchObject({ name: "agent" });
@@ -1051,11 +1045,9 @@ describe("Hub connection failures", () => {
   it("an anchor saved on an old generation is not restored when the terminal reopens", async () => {
     const { transport, clock, hub } = await started();
     const frame = (socket: number) =>
-      transport.sockets[socket]!.handlers.message(
-        event({
-          payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a", "b"], history: 10 } },
-        }),
-      );
+      transport.sockets[socket]!.push({
+        payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a", "b"], history: 10 } },
+      });
     const readAndClose = (socket: number) => {
       const { feed, release } = hub.openTerminal("agent");
       frame(socket);
