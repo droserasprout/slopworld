@@ -1,7 +1,8 @@
 //! Workspace-level commands and their default chords.
 //!
 //! Defaults (docs/src/reference/keyboard-shortcuts.md): F1 the
-//! agent list, F2–F6 screens, F7 flows, F8 queue, F9 the Open list, F10 board, F12 terminal,
+//! agent list, F2–F6 the screens in top bar order, F7 tasks, F8 search, F9 the Open list,
+//! F11 fullscreen, F12 terminal,
 //! ? help, Ctrl+` palette, Alt+N New, Alt+Z/X sessions, Alt+A/S open files, Alt+1..0 session by tree position, Alt+Shift
 //! splits and pane focus. Feature commands live with their features and register through
 //! `CommandRegistry`.
@@ -73,9 +74,9 @@ export function workspaceCommands(app: AppContext): Command[] {
 
   const commands: Command[] = [
     { id: "workspace.settings", title: "Settings", category: "Workspace", run: () => openSettings(app) },
-    { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F10"], run: () => toggleBoard(app) },
-    { id: "flows.toggle", title: "Toggle Flows", category: "View", keys: ["F7"], run: () => toggleFlows(app) },
-    { id: "inbox.toggle", title: "Toggle Queue", category: "View", keys: ["F8"], run: () => toggleInbox(app) },
+    { id: "board.toggle", title: "Toggle Board", category: "View", keys: ["F3"], run: () => toggleBoard(app) },
+    { id: "flows.toggle", title: "Toggle Flows", category: "View", keys: ["F4"], run: () => toggleFlows(app) },
+    { id: "inbox.toggle", title: "Toggle Queue", category: "View", keys: ["F2"], run: () => toggleInbox(app) },
     { id: "flows.new", title: "New flow", category: "Create", run: () => newFlowDialog() },
     {
       id: "jukebox.open",
@@ -171,7 +172,7 @@ export function workspaceCommands(app: AppContext): Command[] {
       id: "sidebar.search",
       title: "Search",
       category: "Focus",
-      keys: ["F4"],
+      keys: ["F8"],
       run: () => showCode(app, { search: true }),
     },
     {

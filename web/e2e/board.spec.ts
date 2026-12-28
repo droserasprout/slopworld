@@ -63,7 +63,7 @@ async function openBoard(page: Page, size = WIDE) {
   await page.setViewportSize(size);
   await openClient(page);
   await setBoard(page.request, "enable-board");
-  await page.keyboard.press("F10");
+  await page.keyboard.press("F3");
   const view = board(page);
   // Every locator action waits for the last change; a raw mouse, touch or key press needs `saved`.
   await page.addLocatorHandler(view.and(page.locator('[aria-busy="true"]')), () => saved(page));
@@ -500,10 +500,10 @@ test("an open archived card is still open after its board was hidden", async ({ 
     const { pathname, searchParams } = new URL(reply.url());
     return pathname === "/api/boards" && !searchParams.has("archived") && !searchParams.has("card");
   });
-  await page.keyboard.press("F8");
+  await page.keyboard.press("F2");
   await expect(view).toBeHidden();
   await dropped;
-  await page.keyboard.press("F10");
+  await page.keyboard.press("F3");
   await expect(window.locator(".card-archived")).toBeVisible();
   await expect(view.getByRole("alert")).toHaveCount(0);
 });

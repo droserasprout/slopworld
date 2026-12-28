@@ -30,7 +30,7 @@ export const inboxView: ViewDefinition = {
   component: InboxView,
 };
 
-/** F8: close the Inbox when focused, else open it or bring it forward. */
+/** F2: close the Inbox when focused, else open it or bring it forward. */
 export function toggleInbox(app: AppContext): void {
   const layout = app.workspace.layout.get();
   const inbox = layout && findView(layout, "inbox");

@@ -2,10 +2,10 @@ import { expect, type Locator, type Page } from "./fixtures";
 
 export const codeColumn = (page: Page) => page.getByRole("complementary", { name: "Code" });
 
-/** The Code screen's column, opened with F2 when it is not on show. */
+/** The Code screen's column, opened with F5 when it is not on show. */
 export async function openCode(page: Page): Promise<Locator> {
   const code = codeColumn(page);
-  if (!(await code.isVisible())) await page.keyboard.press("F2");
+  if (!(await code.isVisible())) await page.keyboard.press("F5");
   await expect(code).toBeVisible();
   return code;
 }

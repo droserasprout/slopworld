@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { workspaceCommands } from "../src/app/commands";
 import type { AppContext } from "../src/app/context";
+import { SCREEN_LINKS } from "../src/ui/shell/screenNav";
+import "../src/views";
 
 /** Any property is another stub, calls return stubs, and iteration yields nothing. */
 function stub(): unknown {
@@ -39,5 +41,16 @@ describe("default chords", () => {
     );
     expect(commands.length).toBeGreaterThan(20);
     expect(offenders).toEqual([]);
+  });
+
+  it("give the screens F2 to F6 in top bar order", () => {
+    const commands = workspaceCommands(stub() as AppContext);
+    const keys = SCREEN_LINKS.map((link) => commands.find(({ id }) => id === link.command)?.keys);
+    expect(keys).toEqual([["F2"], ["F3"], ["F4"], ["F5"], ["F6"]]);
+  });
+
+  it("belong to one global command each", () => {
+    const chords = workspaceCommands(stub() as AppContext).flatMap(({ keys }) => keys ?? []);
+    expect(chords.filter((chord, index) => chords.indexOf(chord) !== index)).toEqual([]);
   });
 });

@@ -33,7 +33,7 @@ test("the Tasks page lists, filters, opens, cancels and removes delegated tasks"
   const first = await delegate(page, other, "E2E first task\nwith a second line");
   await delegate(page, other, "E2E second task");
 
-  await page.keyboard.press("F5");
+  await page.keyboard.press("F7");
   const board = page.getByRole("region", { name: "Tasks", exact: true });
   const rows = board.getByRole("option");
   const row = (text: string) => rows.filter({ hasText: text });
@@ -91,7 +91,7 @@ test("the task reader shows the agent's progress", async ({ page }) => {
 
     const id = await delegate(page, agent, "E2E delegated task");
 
-    await page.keyboard.press("F5");
+    await page.keyboard.press("F7");
     const board = page.getByRole("region", { name: "Tasks", exact: true });
     const row = board.getByRole("option").filter({ hasText: "E2E delegated task" });
     await expect(row).toContainText(`you -> ${agent}`);

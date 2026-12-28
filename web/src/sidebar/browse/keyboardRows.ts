@@ -74,7 +74,7 @@ function keyRow(row: HTMLElement): KeyRow {
 /**
  * Makes a tree or list container keyboard-operable; use as its `ref`. Rows carry
  * `tabindex="-1"` so a click focuses the row itself. The container takes Tab while no
- * row has been focused and hands focus on to a row; F2–F6 focus it the same way.
+ * row has been focused and hands focus on to a row; the screen keys focus it the same way.
  */
 export function keyboardRows(container: HTMLElement): void {
   container.tabIndex = 0;

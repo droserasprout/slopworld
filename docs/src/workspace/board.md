@@ -1,6 +1,6 @@
 # Board
 
-The board (**F10**) holds cards for planned and current work. You and your agents use the
+The board (**F3**) holds cards for planned and current work. You and your agents use the
 same one: an agent can take a card, comment on it and move it along.
 
 To turn it on, edit the project, open **Boards**, enable it and enter a name and a key
@@ -32,7 +32,7 @@ agents what the list is for, whatever you call it. [Landing](review-changes.md#l
 example, moves cards to the list with the Done role. Each role belongs to one list. New
 boards come with all six.
 
-Moving a card to Done does not finish its tasks. **Tasks** in the Queue (**F5**) lists all
+Moving a card to Done does not finish its tasks. **Tasks** in the Queue (**F7**) lists all
 tasks, with or without a card.
 
 ### Key prefix

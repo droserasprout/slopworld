@@ -1,6 +1,6 @@
 # Files and search
 
-The **Code** screen (**F2**) lists the files of every checkout, searches them and shows Git
+The **Code** screen (**F5**) lists the files of every checkout, searches them and shows Git
 changes. The [Project filter](project-worktrees.md#browse-several-checkouts) decides which
 checkouts you see.
 
@@ -46,7 +46,7 @@ here**. To run your own command on a file, add a [file action](library.md#file-a
 
 ## Search workspace text
 
-Press **F4**, type a query and press Enter. Editing the query does nothing until you press
+Press **F8**, type a query and press Enter. Editing the query does nothing until you press
 Enter again, but changing the checkout filter searches again at once. **Back to checkouts**
 leaves the results.
 

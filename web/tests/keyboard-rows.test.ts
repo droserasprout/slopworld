@@ -42,7 +42,7 @@ describe("sidebar tab row keys", () => {
     expect(rowKeyStep(tree, 2, "Enter", true)).toEqual({ kind: "pin" });
     expect(rowKeyStep(tree, 2, "ContextMenu", false)).toEqual({ kind: "menu" });
     expect(rowKeyStep(tree, 2, "F10", true)).toEqual({ kind: "menu" });
-    // Plain F10 is the Board's chord; other keys pass through to the global router.
+    // Plain F10 and other keys pass through to the global router.
     expect(rowKeyStep(tree, 2, "F10", false)).toBeUndefined();
     expect(rowKeyStep(tree, 2, "a", false)).toBeUndefined();
   });

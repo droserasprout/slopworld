@@ -5,7 +5,7 @@ a review, ask you, land. Flows handle the mechanics; agents handle the judgment.
 reacts to workspace events or starts when you start it, waits for agents and for you,
 and survives daemon restarts.
 
-**F7** opens Flows. It lists the runs that need you first, then the running and the recent
+**F4** opens Flows. It lists the runs that need you first, then the running and the recent
 ones, each named after its subject, beside each project's flows with their mode,
 approval and live runs. Select a flow to open its page:
 

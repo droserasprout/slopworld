@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog], and this project adheres to [Semantic Versioning].
 
+## [Unreleased]
+
+### Changed
+
+- Function keys follow the top bar: **F2** Queue, **F3** Board, **F4** Flows, **F5** Code, **F6** Library. **F7** opens Tasks and **F8** searches files.
+
 ## [0.3.1] - 2026-12-26
 
 Update the desktop app together with the daemon: saving an agent from an older app resets some of its permissions.

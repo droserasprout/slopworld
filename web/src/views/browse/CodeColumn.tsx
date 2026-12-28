@@ -139,7 +139,7 @@ export const codeScreen: Screen = {
   id: "code",
   title: "Code",
   command: "sidebar.files",
-  keys: ["F2", "F3"],
+  keys: ["F5"],
   shows: inCode,
   toggle: toggleCode,
   refresh: refreshCheckouts,

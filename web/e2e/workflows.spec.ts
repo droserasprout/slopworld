@@ -95,7 +95,7 @@ test("Code stages, commits and discards through the daemon", async ({ page }) =>
 });
 
 test("Search opens a match in its own code pane at the line and jumps within it", async ({ page }) => {
-  await page.keyboard.press("F4");
+  await page.keyboard.press("F8");
   const search = codeColumn(page);
   const query = search.getByRole("searchbox", { name: "Search files" });
   await query.fill("open task");
@@ -171,7 +171,7 @@ test("Search lists a checkout's first 100 matches and the rest on request", asyn
   const names = ["many-a.txt", "many-b.txt"].map((name) => join(checkout(), name));
   try {
     for (const name of names) await writeFile(name, "manyprobe line\n".repeat(80));
-    await page.keyboard.press("F4");
+    await page.keyboard.press("F8");
     const code = codeColumn(page);
     const query = code.getByRole("searchbox", { name: "Search files" });
     await query.fill("manyprobe");

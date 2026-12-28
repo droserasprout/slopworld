@@ -11,10 +11,6 @@ palette or take a binding there.
 | --- | --- |
 | Ctrl+backquote | Command palette |
 | ? | Open or leave the keyboard shortcuts view |
-| F7 | Open or raise Flows; close it when focused |
-| F8 | Open or raise the Queue ([Inbox](../workspace/inbox.md)); close it when focused |
-| F9 | Show Code's **Open** list; fold/unfold it in Code |
-| F10 | Open or raise Board; close it when focused |
 | F11 | Toggle window-manager fullscreen |
 | F12 | Open/close terminal |
 | Alt+F | In Settings, focus its search |
@@ -32,8 +28,11 @@ palette or take a binding there.
 | Default | Action |
 | --- | --- |
 | F1 | Focus the agent list |
-| F2 or F3 / F5 / F6 | Show or leave Code / Tasks / Library |
-| F4 | Search files in Code |
+| F2 | Show or leave the Queue ([Inbox](../workspace/inbox.md)) |
+| F3 / F4 / F5 / F6 | Show or leave Board / Flows / Code / Library |
+| F7 | Show or leave Tasks, a tab of the Queue |
+| F8 | Search files in Code |
+| F9 | Show Code's **Open** list; fold/unfold it in Code |
 | Alt+N | Open the New menu |
 | Alt+Z / Alt+X | Previous/next agent or shell session, workers included |
 | Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) |

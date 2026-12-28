@@ -31,11 +31,11 @@ test("View: Back and Forward and Ctrl+screen key return to earlier views", async
   await palette(page, "View: Forward");
   await expect(screen(page, /^Library/)).toHaveAttribute("aria-current", "page");
 
-  // Ctrl+F2 shows Code's last target from anywhere.
+  // Ctrl+F5 shows Code's last target from anywhere.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("Shift+Slash");
   await expect(page.locator(".topbar-context")).toContainText("Keyboard shortcuts");
-  await page.keyboard.press("Control+F2");
+  await page.keyboard.press("Control+F5");
   await expect(screen(page, /^Code/)).toHaveAttribute("aria-current", "page");
   await expect(page.locator(".pane-host:not(.hidden) .reader-path")).toContainText("notes.md");
 });

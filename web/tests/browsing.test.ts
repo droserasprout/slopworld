@@ -160,7 +160,7 @@ async function setup(transport = new BrowseTransport()) {
 
 describe("shared checkout browsing", () => {
   it("registers the Code shortcuts and both pane views", () => {
-    expect(registeredScreens().find(({ id }) => id === "code")?.keys).toEqual(["F2", "F3"]);
+    expect(registeredScreens().find(({ id }) => id === "code")?.keys).toEqual(["F5"]);
     expect(viewDefinition("browse")).toBeDefined();
     expect(viewDefinition("projects")).toBeDefined();
     expect(viewDefinition("reader")).toBeDefined();

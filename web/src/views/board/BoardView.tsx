@@ -38,7 +38,7 @@ import { CardWindow } from "./CardWindow";
 import { quietly } from "./cardActions";
 import "./board.css";
 
-/** F10: close Board when focused, else open it or bring it forward. */
+/** F3: close Board when focused, else open it or bring it forward. */
 export function toggleBoard(app: AppContext): void {
   const layout = app.workspace.layout.get();
   const board = layout && findView(layout, "board");

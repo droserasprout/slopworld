@@ -33,7 +33,7 @@ export const flowsView: ViewDefinition = {
   component: FlowsView,
 };
 
-/** F7: close Flows when focused, else open it or bring it forward. */
+/** F4: close Flows when focused, else open it or bring it forward. */
 export function toggleFlows(app: AppContext): void {
   const layout = app.workspace.layout.get();
   const flows = layout && findView(layout, "flows");

@@ -54,7 +54,7 @@ be waiting for you, so look at what it says.
 
 ## Review the result
 
-1. Press **F2** to open **Code**, choose **Git** and unfold your project. `hello-world.md` is
+1. Press **F5** to open **Code**, choose **Git** and unfold your project. `hello-world.md` is
    listed among its changes.
 2. Click it to see the diff. To see it rendered, switch to **Files** and click it there.
 3. If you like it, go back to **Git**, right-click it and choose **Stage**.

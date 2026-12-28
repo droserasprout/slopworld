@@ -92,7 +92,7 @@ test("Code covers the terminals and lists open files; the agent list stays", asy
   const code = await openCode(page);
   await expect(page.locator(".terminal-view:visible")).toHaveCount(0);
   await expect(tree(page)).toBeVisible();
-  await page.keyboard.press("F2");
+  await page.keyboard.press("F5");
   await expect(code).toBeHidden();
   await expect(page.locator(".terminal-view:visible")).toHaveCount(1);
 
@@ -234,7 +234,7 @@ test("Code lists untracked files under Unstaged for the checkout", async ({ page
 });
 
 test("Search groups matches by checkout and file with line:column", async ({ page }) => {
-  await page.keyboard.press("F4");
+  await page.keyboard.press("F8");
   const search = page.getByRole("complementary", { name: "Code" });
   const query = search.getByRole("searchbox", { name: "Search files" });
   await query.fill("second line");

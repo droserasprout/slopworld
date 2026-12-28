@@ -284,7 +284,7 @@ export const tasksScreen: Screen = {
   id: "tasks",
   title: "Tasks",
   command: "sidebar.tasks",
-  keys: ["F5"],
+  keys: ["F7"],
   shows: ({ view }) => view === "tasks",
   toggle: (app) => toggleScreen(app, "tasks"),
   refresh: (app) => refreshTasks(app),

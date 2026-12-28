@@ -47,10 +47,10 @@ The top bar opens screens over the terminals. Click the same button again to ret
 
 | Screen | Key | What it is for |
 | --- | --- | --- |
-| [Queue](inbox.md) | **F8** | Questions and alerts waiting for you. Its **Tasks** tab (**F5**) lists the tasks agents work on. |
-| [Board](board.md) | **F10** | Cards for planned and current work. |
-| [Flows](flows.md) | **F7** | Automated processes and their runs. |
-| Code | **F2** | [Files, search](files-and-search.md) and [Git changes](review-changes.md) in every checkout. |
+| [Queue](inbox.md) | **F2** | Questions and alerts waiting for you. Its **Tasks** tab (**F7**) lists the tasks agents work on. |
+| [Board](board.md) | **F3** | Cards for planned and current work. |
+| [Flows](flows.md) | **F4** | Automated processes and their runs. |
+| Code | **F5** | [Files, search](files-and-search.md) and [Git changes](review-changes.md) in every checkout. |
 | [Library](library.md) | **F6** | Saved prompts, commands and agent templates. |
 
 The top bar also has provider usage, the Jukebox and

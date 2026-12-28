@@ -32,7 +32,7 @@ test("a question's items are ticked, written on and sent with the choice", async
   expect(asked.ok(), await asked.text()).toBe(true);
   const id = fromBinary(DecisionSchema, await asked.body()).id;
   try {
-    await page.keyboard.press("F8");
+    await page.keyboard.press("F2");
     const card = page.locator(`[data-decision="${id}"]`);
     await expect(card.getByRole("heading", { name: "E2E clean up?" })).toBeVisible();
     const rows = card.locator(".inbox-item");

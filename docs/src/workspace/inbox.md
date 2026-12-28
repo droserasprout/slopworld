@@ -2,7 +2,7 @@
 
 The Inbox collects everything that waits for you: questions from agents and
 [flows](flows.md), and alerts about agents and tasks. Open it with **Queue** in the top bar
-or **F8**. It is laid out for a phone too, so you can answer a review away from your desk.
+or **F2**. It is laid out for a phone too, so you can answer a review away from your desk.
 
 Questions come first, by project, with alerts below. An item stays until you answer or
 dismiss it, or until its cause is gone. Looking at it does not remove it.
