@@ -526,7 +526,7 @@ async fn tracked_counts(
         }
         // Collected: a closure here would tie this future to one lifetime of the rows.
         let mut paths = Vec::new();
-        for row in rows {
+        for row in &rows {
             paths.push(row.path.as_str());
             paths.extend(row.source.as_deref());
         }
@@ -539,7 +539,11 @@ async fn tracked_counts(
             "-z",
             base,
         ];
-        counts.extend(parse_numstat(&run_paths(root, &args, paths).await?));
+        // Only the paths asked for: a deleted file's path that now holds a directory also names
+        // the files below it, which other rows count. A rename's source is one of them: it has
+        // a count of its own once its new file no longer resembles it.
+        let mut found = parse_numstat(&run_paths(root, &args, paths.iter().copied()).await?);
+        counts.extend(paths.iter().filter_map(|path| found.remove_entry(*path)));
     }
     Ok(counts)
 }

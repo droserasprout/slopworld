@@ -285,3 +285,40 @@ async fn a_deletion_status_lists_apart_from_its_new_name_has_its_own_count() {
     );
     assert!(answer.counts_complete);
 }
+
+#[tokio::test]
+async fn a_file_replaced_by_a_directory_does_not_count_the_renames_into_it() {
+    let repo = Repository::new();
+    std::fs::write(repo.0.join("d"), "one\n").unwrap();
+    std::fs::write(repo.0.join("moved.txt"), "a\nb\nc\n").unwrap();
+    repo.commit();
+    repo.git(&["rm", "-q", "d"]);
+    std::fs::create_dir(repo.0.join("d")).unwrap();
+    repo.git(&["mv", "moved.txt", "d/file"]);
+
+    let answer = status(&repo.0).await.unwrap().unwrap();
+    let mut rows: Vec<_> = answer
+        .changes
+        .iter()
+        .map(|row| (row.path.as_str(), row.added, row.deleted))
+        .collect();
+    rows.sort_unstable();
+    assert_eq!(
+        rows,
+        [("d", Some(0), Some(1)), ("d/file", Some(0), Some(0))]
+    );
+}
+
+#[tokio::test]
+async fn a_renamed_file_rewritten_afterwards_still_counts_the_lines_of_its_source() {
+    let repo = Repository::new();
+    std::fs::write(repo.0.join("old.txt"), "one\ntwo\nthree\n").unwrap();
+    repo.commit();
+    repo.git(&["mv", "old.txt", "new.txt"]);
+    std::fs::write(repo.0.join("new.txt"), "other\n").unwrap();
+
+    let answer = status(&repo.0).await.unwrap().unwrap();
+    assert_eq!(answer.changes.len(), 1);
+    assert_eq!(answer.changes[0].source.as_deref(), Some("old.txt"));
+    assert_eq!((answer.added, answer.deleted), (1, 3));
+}
