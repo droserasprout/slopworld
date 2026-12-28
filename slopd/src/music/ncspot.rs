@@ -95,7 +95,7 @@ impl Music {
         sessions: &impl HostSessions,
         cols: Option<u16>,
         rows: Option<u16>,
-        volume: Option<f32>,
+        volume: f32,
     ) -> Result<String> {
         let root = runtime()?;
         let mut player = self.ncspot.lock().await;
@@ -106,9 +106,7 @@ impl Music {
         }
         if let Some(name) = player.session.clone() {
             if self.tmux.is_ncspot(&name).await {
-                if let Some(volume) = volume {
-                    player.volume = volume.clamp(0.0, 1.0);
-                }
+                player.volume = volume.clamp(0.0, 1.0);
                 player.exited = false;
                 player.socket = Some(root.join("slopworld-ncspot/ncspot/ncspot.sock"));
                 self.audio.stop();
@@ -150,7 +148,7 @@ impl Music {
         player.session = Some(session.clone());
         player.exited = false;
         player.socket = Some(socket);
-        player.volume = volume.unwrap_or(1.0).clamp(0.0, 1.0);
+        player.volume = volume.clamp(0.0, 1.0);
         player.applied_volume = None;
         player.persisted_volume = None;
         Ok(session)

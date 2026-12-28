@@ -67,7 +67,7 @@ async fn invalid_selection_replies_without_changing_shared_state() {
         ..Default::default()
     }
     .into();
-    let reply = music.select_music(request).await.unwrap();
+    let reply = app.services.music.select(&music, request).await.unwrap();
     assert!(reply.error.unwrap().contains("Select a station and stream"));
     assert!(app.services.music.state().await.error.is_none());
     assert!(music.host_sessions().await.is_empty());
@@ -83,7 +83,11 @@ async fn spotify_open_propagates_failure_without_retaining_a_terminal() {
         "/dev/null/slopworld-spotify-test",
     );
     let music = super::MusicOperations::new(&app);
-    music.open_spotify(None, None).await.unwrap_err();
+    app.services
+        .music
+        .open_spotify(&music, None, None)
+        .await
+        .unwrap_err();
     assert!(music.host_sessions().await.is_empty());
     assert!(
         app.config_authority
@@ -141,8 +145,9 @@ async fn settings_save_under_the_boundary_does_not_deadlock_with_player_stop() {
                 change: Some(Change::Stop(Empty::default())),
                 ..Default::default()
             };
-            super::MusicOperations::new(&app)
-                .select_music(request.into())
+            app.services
+                .music
+                .select(&super::MusicOperations::new(&app), request.into())
                 .await
         })
     };

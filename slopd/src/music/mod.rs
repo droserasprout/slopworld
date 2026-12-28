@@ -5,7 +5,6 @@ use anyhow::Result;
 use std::future::Future;
 
 mod librespot;
-pub(crate) use librespot::Opened as LibrespotOpened;
 mod navigation;
 mod ncspot;
 mod request;
@@ -135,9 +134,7 @@ impl Music {
         rows: Option<u16>,
     ) -> Result<String> {
         let mut shared = self.transition.lock().await;
-        let opened = self
-            .open_ncspot(sessions, cols, rows, Some(shared.volume))
-            .await;
+        let opened = self.open_ncspot(sessions, cols, rows, shared.volume).await;
         self.changed.notify_one();
         let session = opened?;
         shared.selection = Some(Source::Spotify);
@@ -212,7 +209,7 @@ impl Music {
         };
         let source = match &selection {
             Source::Spotify => {
-                self.open_ncspot(sessions, None, None, Some(gain)).await?;
+                self.open_ncspot(sessions, None, None, gain).await?;
                 None
             }
             Source::Station { station, stream } => Some(resolve_station(station, stream)?),

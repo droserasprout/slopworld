@@ -38,8 +38,11 @@ pub(crate) async fn ncspot(
     State(m): State<App>,
     super::super::protobuf::Proto(q): super::super::protobuf::Proto<wire::RedrawReq>,
 ) -> ApiResult<wire::SessionResult> {
-    let session = crate::application::MusicOperations::new(&m)
+    let session = m
+        .services
+        .music
         .open_spotify(
+            &crate::application::MusicOperations::new(&m),
             q.cols
                 .map(|n| u16::try_from(n.clamp(1, u32::from(u16::MAX))).unwrap_or(u16::MAX)),
             q.rows
@@ -58,8 +61,14 @@ pub(crate) async fn librespot(
     let size = |n: Option<u32>| {
         n.map(|n| u16::try_from(n.clamp(1, u32::from(u16::MAX))).unwrap_or(u16::MAX))
     };
-    let opened = crate::application::MusicOperations::new(&m)
-        .open_librespot(size(q.cols), size(q.rows))
+    let opened = m
+        .services
+        .music
+        .open_librespot(
+            &crate::application::MusicOperations::new(&m),
+            size(q.cols),
+            size(q.rows),
+        )
         .await
         .map_err(|e| super::super::err(axum::http::StatusCode::INTERNAL_SERVER_ERROR, e))?;
     reply(json!({"ok": true, "session": opened.session, "sign_in": opened.sign_in}))

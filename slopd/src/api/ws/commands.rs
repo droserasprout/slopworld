@@ -381,7 +381,8 @@ pub(super) async fn handle_audio(
     if !cap.may_create() {
         return None;
     }
-    crate::application::MusicOperations::new(m)
-        .select_music(req)
+    m.services
+        .music
+        .select(&crate::application::MusicOperations::new(m), req)
         .await
 }
