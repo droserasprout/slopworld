@@ -47,6 +47,7 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
             runs: gate.runs,
             skipped: gate.skipped,
             passed: gate.passed,
+            reason: gate.reason,
         }),
         result: task
             .result

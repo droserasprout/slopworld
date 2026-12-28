@@ -37,11 +37,10 @@ export function taskGateLabel(task: Pick<Task, "status" | "gate">): string {
   const failed = gate.attempts === 1 ? "1 failed round" : `${gate.attempts} failed rounds`;
   const status = taskStatus(task.status);
   if (status === "checking") return gate.attempts ? `checks running, after ${failed}` : "checks running";
-  if (status === "done") {
-    if (gate.passed) return gate.attempts ? `checks passed after ${failed}` : "";
-    // `attempts` counts the rounds handed back to the worker; the last failed one is not.
-    return gate.attempts ? `checks failed after ${gate.attempts + 1} rounds` : "checks failed";
-  }
+  if (gate.passed) return gate.attempts ? `checks passed after ${failed}` : "";
+  // The gate's own words: `attempts` leaves out the last failed round, and a finish can end
+  // without a verdict or before any check ran.
+  if (gate.reason) return gate.reason.replace(/^Checks/u, "checks").replace(/\.$/u, "");
   return gate.attempts ? `checks: ${failed}` : "";
 }
 
