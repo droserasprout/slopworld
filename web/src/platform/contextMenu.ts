@@ -2,9 +2,8 @@
 //! text fields (paste, spelling) and links (open in a new tab). Everywhere else a
 //! right-click shows SlopWorld's menu for that spot, or nothing.
 
-type ContextMenuTarget = Pick<Element, "closest">;
-
-export function nativeContextMenuAllowed(target: ContextMenuTarget | null): boolean {
+/** Text fields and links keep the browser's own right-click and middle-click. */
+export function keepsBrowserDefault(target: Pick<Element, "closest"> | null): boolean {
   return !!target?.closest("input, textarea, [contenteditable=''], [contenteditable='true'], a[href]");
 }
 
@@ -14,7 +13,7 @@ export function suppressNativeContextMenu(root: Document = document): void {
     "contextmenu",
     (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (!nativeContextMenuAllowed(target)) event.preventDefault();
+      if (!keepsBrowserDefault(target)) event.preventDefault();
     },
     true,
   );

@@ -7,7 +7,7 @@
 //! their own touch gestures and stay outside the scope. `contextMenu.ts` owns which
 //! targets keep the browser's own menu; those are left alone here too.
 
-import { nativeContextMenuAllowed } from "./contextMenu";
+import { keepsBrowserDefault } from "./contextMenu";
 
 export const TOUCH_MENU_HOLD_MS = 450;
 /** Movement beyond this many CSS pixels is a scroll or a drag, not a hold. */
@@ -112,7 +112,7 @@ const windowClock: PressClock = {
 function holdTarget(event: PointerEvent): Element | null {
   if (event.pointerType !== "touch" || !event.isPrimary || event.button !== 0) return null;
   const target = event.target instanceof Element ? event.target : null;
-  if (!target?.closest(TOUCH_MENU_SCOPE) || nativeContextMenuAllowed(target)) return null;
+  if (!target?.closest(TOUCH_MENU_SCOPE) || keepsBrowserDefault(target)) return null;
   return target;
 }
 
