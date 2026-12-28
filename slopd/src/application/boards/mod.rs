@@ -478,45 +478,10 @@ enum Access {
     Write,
 }
 
-/// `schema.sql` is idempotent, so it runs on every open. A store from before card
-/// change stamps gains the column first, every card stamped with the current counter,
-/// and a new store identity, so no reader takes a delta across the upgrade.
+/// `schema.sql` is idempotent, so it runs on every open.
 fn prepare_schema(db: &mut Connection) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let unstamped: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='cards')
-         AND NOT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='changed')",
-        [],
-        |r| r.get(0),
-    )?;
-    if unstamped {
-        tx.execute(
-            "ALTER TABLE cards ADD COLUMN changed INTEGER NOT NULL DEFAULT -1",
-            [],
-        )?;
-    }
-    let untimed: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='cards')
-         AND NOT EXISTS(SELECT 1 FROM pragma_table_info('cards') WHERE name='created_ms')",
-        [],
-        |r| r.get(0),
-    )?;
-    if untimed {
-        tx.execute_batch(
-            "ALTER TABLE cards ADD COLUMN created_ms INTEGER NOT NULL DEFAULT 0;
-             ALTER TABLE cards ADD COLUMN updated_ms INTEGER NOT NULL DEFAULT 0;",
-        )?;
-    }
     create_tables(&tx)?;
-    if untimed {
-        backfill_card_times(&tx)?;
-    }
-    if unstamped {
-        tx.execute_batch(
-            "UPDATE board_revision SET store=lower(hex(randomblob(8)));
-             UPDATE cards SET changed=(SELECT counter FROM board_revision);",
-        )?;
-    }
     tx.commit()?;
     Ok(())
 }
@@ -528,25 +493,6 @@ fn create_tables(db: &Connection) -> Result<()> {
         db,
         crate::application::flow_events::outbox::BOARD_TABLE,
     )
-}
-
-/// Cards from before `created_ms` and `updated_ms` take them from their recorded history:
-/// the first and last timed activity entry, comment or picture. A card with none keeps
-/// zero, which readers show as unknown rather than as an invented date. The update touches
-/// neither `changed` nor a trigger's columns, so it is no content change.
-fn backfill_card_times(tx: &Transaction<'_>) -> Result<()> {
-    tx.execute_batch(
-        "CREATE TEMP TABLE card_times AS
-             SELECT card, MIN(timestamp_ms) AS first, MAX(timestamp_ms) AS last FROM (
-                 SELECT card, timestamp_ms FROM card_activity WHERE timestamp_ms>0
-                 UNION ALL SELECT card, timestamp_ms FROM comments WHERE timestamp_ms>0
-                 UNION ALL SELECT card, timestamp_ms FROM attachments WHERE timestamp_ms>0
-             ) GROUP BY card;
-         UPDATE cards SET created_ms=card_times.first, updated_ms=card_times.last
-             FROM card_times WHERE card_times.card=cards.id;
-         DROP TABLE temp.card_times;",
-    )?;
-    Ok(())
 }
 
 fn stale_boards(tx: &Transaction<'_>, projects: &[(String, String)]) -> Result<Vec<String>> {

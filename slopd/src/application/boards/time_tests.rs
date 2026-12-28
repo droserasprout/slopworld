@@ -1,5 +1,5 @@
 //! Card times: `created_ms` is set once when a card is added; `updated_ms` follows what
-//! a person sees change. Older stores take both from the cards' recorded history.
+//! a person sees change.
 use super::tests::{board_with_cards, edit};
 use super::*;
 use wire::BoardEdit;
@@ -69,41 +69,4 @@ fn reorders_key_changes_and_unchanged_saves_are_not_updates() {
     edits::apply(&tx, &edit("title", "SW-2", "Two"), "host").unwrap();
     edits::apply(&tx, &edit("set-prefix", "", "NEW"), "host").unwrap();
     assert_eq!(times(&tx, "NEW-2").1, 1);
-}
-
-#[test]
-fn an_older_store_takes_card_times_from_history_and_leaves_unknown_ones_zero() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("boards.sqlite3");
-    {
-        let mut db = Connection::open(&path).unwrap();
-        let tx = board_with_cards(&mut db, &["One", "Two"]);
-        tx.execute_batch(
-            "UPDATE card_activity SET timestamp_ms=100;
-             UPDATE card_activity SET timestamp_ms=0 WHERE card=(SELECT id FROM cards WHERE public_key='SW-2');
-             INSERT INTO comments(card,author,text,timestamp_ms)
-                 SELECT id,'host','later',300 FROM cards WHERE public_key='SW-1';",
-        )
-        .unwrap();
-        tx.commit().unwrap();
-        // Back to the schema before card times.
-        let triggers: Vec<String> = db
-            .prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name LIKE 'card_touched_%'")
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        for name in triggers {
-            db.execute_batch(&format!("DROP TRIGGER {name}")).unwrap();
-        }
-        db.execute_batch(
-            "ALTER TABLE cards DROP COLUMN created_ms; ALTER TABLE cards DROP COLUMN updated_ms;",
-        )
-        .unwrap();
-    }
-    let (mut db, _) = open(&path).unwrap();
-    let tx = db.transaction().unwrap();
-    assert_eq!(times(&tx, "SW-1"), (100, 300));
-    assert_eq!(times(&tx, "SW-2"), (0, 0));
 }

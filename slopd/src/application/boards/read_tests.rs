@@ -5,7 +5,6 @@ use wire::{BoardCatalog, BoardEdit};
 
 struct Fixture {
     _dir: tempfile::TempDir,
-    path: PathBuf,
     store: Store,
     projects: Vec<(String, String)>,
     columns: Vec<String>,
@@ -15,8 +14,7 @@ impl Fixture {
     /// A root board keyed `SW` with cards `SW-1`.. titled by `titles`, in its first column.
     async fn new(titles: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("boards.sqlite3");
-        let store = Store::new(path.clone());
+        let store = Store::new(dir.path().join("boards.sqlite3"));
         let projects = vec![("root".to_owned(), "Root".to_owned())];
         let enable = BoardEdit {
             board: "root".into(),
@@ -36,7 +34,6 @@ impl Fixture {
             .collect();
         let fixture = Self {
             _dir: dir,
-            path,
             store,
             projects,
             columns,
@@ -353,73 +350,4 @@ async fn a_reference_read_shows_the_named_cards_and_summaries_of_their_links() {
         titles(&reply.boards[0].columns[0].archived_cards),
         ["Three"]
     );
-}
-
-#[tokio::test]
-async fn an_older_store_gains_change_stamps_and_a_new_identity() {
-    let board = Fixture::new(&["One", "Two"]).await;
-    let held = board.read(Read::default()).await;
-    drop(board.store);
-    {
-        // Back to the schema before change stamps.
-        let db = Connection::open(&board.path).unwrap();
-        let triggers: Vec<String> = db
-            .prepare(
-                "SELECT name FROM sqlite_schema WHERE type='trigger' AND name!='recycle_card_key'",
-            )
-            .unwrap()
-            .query_map([], |r| r.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
-        for name in triggers {
-            db.execute_batch(&format!("DROP TRIGGER {name}")).unwrap();
-        }
-        db.execute_batch("DROP INDEX cards_changed; ALTER TABLE cards DROP COLUMN changed;")
-            .unwrap();
-    }
-    let reopened = Store::new(board.path.clone());
-    let projects = board.projects.clone();
-    let reply = reopened
-        .read(
-            projects.clone(),
-            Read {
-                known: Some(held.revision.clone()),
-                delta: true,
-                ..Read::default()
-            },
-        )
-        .await
-        .unwrap();
-    assert!(!reply.delta && !reply.unchanged);
-    assert_ne!(
-        reply.revision.split('-').next(),
-        held.revision.split('-').next()
-    );
-    assert_eq!(reply.boards[0].columns[0].cards.len(), 2);
-    // Stamped cards are not carried by a delta from the new revision; a change is.
-    let edit = BoardEdit {
-        board: "root".into(),
-        action: "comment".into(),
-        card: "SW-2".into(),
-        text: "After the upgrade".into(),
-        ..Default::default()
-    };
-    reopened
-        .run(projects.clone(), Some((edit, "host".into())))
-        .await
-        .unwrap();
-    let delta = reopened
-        .read(
-            projects,
-            Read {
-                known: Some(reply.revision),
-                delta: true,
-                ..Read::default()
-            },
-        )
-        .await
-        .unwrap();
-    assert!(delta.delta);
-    assert_eq!(titles(&delta.boards[0].columns[0].cards), ["Two"]);
 }
