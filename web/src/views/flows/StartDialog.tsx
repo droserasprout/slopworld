@@ -195,6 +195,16 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
       });
   };
 
+  const InputPicker = (picker: { name: string; options: SelectorOption<string>[]; placeholder: string }) => (
+    <Selector
+      value={() => String(draft()[picker.name] ?? "")}
+      options={picker.options}
+      placeholder={picker.placeholder}
+      label={picker.name}
+      onChange={(value) => set(picker.name, value)}
+    />
+  );
+
   return (
     <form
       class="flows-new flow-start"
@@ -254,39 +264,23 @@ function StartForm(props: { close: () => void; summary: FlowSummary; mode: "star
                   />
                 </Match>
                 <Match when={inputKind(input()) === "worktree"}>
-                  <Selector
-                    value={() => String(draft()[input().name] ?? "")}
-                    options={worktreeOptions()}
-                    placeholder="Pick a worktree"
-                    label={input().name}
-                    onChange={(value) => set(input().name, value)}
-                  />
+                  <InputPicker name={input().name} options={worktreeOptions()} placeholder="Pick a worktree" />
                 </Match>
                 <Match when={inputKind(input()) === "agent"}>
-                  <Selector
-                    value={() => String(draft()[input().name] ?? "")}
+                  <InputPicker
+                    name={input().name}
                     options={agentOptions()}
                     placeholder={hasDefault(input()) ? "Default" : "Pick an agent"}
-                    label={input().name}
-                    onChange={(value) => set(input().name, value)}
                   />
                 </Match>
                 <Match when={inputKind(input()) === "card"}>
-                  <Selector
-                    value={() => String(draft()[input().name] ?? "")}
-                    options={cardOptions()}
-                    placeholder="Pick a card"
-                    label={input().name}
-                    onChange={(value) => set(input().name, value)}
-                  />
+                  <InputPicker name={input().name} options={cardOptions()} placeholder="Pick a card" />
                 </Match>
                 <Match when={inputKind(input()) === "choice"}>
-                  <Selector
-                    value={() => String(draft()[input().name] ?? "")}
+                  <InputPicker
+                    name={input().name}
                     options={input().choices.map((choice) => ({ value: choice, label: choice }))}
                     placeholder={hasDefault(input()) ? "Default" : "Pick one"}
-                    label={input().name}
-                    onChange={(value) => set(input().name, value)}
                   />
                 </Match>
               </Switch>
