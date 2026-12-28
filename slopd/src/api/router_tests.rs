@@ -870,6 +870,54 @@ async fn turning_slopworld_control_off_stops_a_request_still_uploading() {
     );
 }
 
+/// The same for a route without the boundary, whose change starts right after the upload.
+#[tokio::test]
+async fn turning_slopworld_control_off_stops_a_file_change_still_uploading() {
+    let Some(root) = crate::test_support::isolated() else {
+        return;
+    };
+    let owner = crate::application::test_application(Config {
+        sessions: vec![controller("agent")],
+        ..Default::default()
+    });
+    let app = super::router(owner.clone())
+        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth));
+    let agent = owner.sessions.mint_grant("agent".into()).await.unwrap();
+    let create = |name: &str| {
+        wire::FileReq {
+            path: Some(root.display().to_string()),
+            name: Some(name.into()),
+            kind: Some("file".into()),
+        }
+        .encode_to_vec()
+    };
+    let (status, error) = send(&app, "POST", "/api/files", &agent, create("early")).await;
+    assert_eq!(status, StatusCode::OK, "{error}");
+    assert!(root.join("early").exists());
+
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel::<()>();
+    let body = create("late");
+    let upload = Body::from_stream(futures::stream::once(async move {
+        entered.send(()).unwrap();
+        resume.await.unwrap();
+        Ok::<_, std::io::Error>(body)
+    }));
+    let sending =
+        tokio::spawn(async move { send(&app, "POST", "/api/files", &agent, upload).await });
+    observed.await.unwrap();
+    owner.config_authority.write().await.sessions[0]
+        .allow
+        .clear();
+    release.send(()).unwrap();
+    let (status, error) = sending.await.unwrap();
+    assert_eq!(
+        (status, error.as_str()),
+        (StatusCode::FORBIDDEN, super::ROOT_ONLY)
+    );
+    assert!(!root.join("late").exists());
+}
+
 #[tokio::test]
 async fn slopworld_control_does_not_approve_flows() {
     let Some(_) = crate::test_support::isolated() else {

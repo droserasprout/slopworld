@@ -46,8 +46,9 @@ impl<S: Send + Sync, T: Message + Default> FromRequest<S> for Proto<T> {
             .map_err(|e| super::err(StatusCode::BAD_REQUEST, e))
     }
 }
-/// [`Proto`] for changes that take no session boundary: nothing checks the credential again after
-/// a slow upload, so a token rotated or a browser revoked meanwhile would still act.
+/// [`Proto`] for administrative changes that take no session boundary: nothing else checks the
+/// caller again after a slow upload, so a token rotated, a browser revoked or an agent's
+/// SlopWorld control turned off meanwhile would still act.
 #[derive(Debug)]
 pub(crate) struct Readmitted<T>(pub T);
 #[async_trait]
@@ -61,6 +62,9 @@ impl<T: Message + Default> FromRequest<super::App> for Readmitted<T> {
         let Proto(value) = Proto::from_request(req, m).await?;
         if !m.config_authority.still_admits(&cap, generation) {
             return Err(revoked());
+        }
+        if !m.sessions.administers(&cap).await {
+            return Err(super::err(StatusCode::FORBIDDEN, super::router::ROOT_ONLY));
         }
         Ok(Self(value))
     }

@@ -17,7 +17,7 @@ use super::ws::ws_upgrade;
 use super::{App, err};
 
 /// Every root group refuses other credentials with this message, before any handler.
-const ROOT_ONLY: &str =
+pub(super) const ROOT_ONLY: &str =
     "Only the root token or an agent with SlopWorld control can access this route.";
 /// The user groups refuse every agent, SlopWorld control or not.
 const USER_ONLY: &str =
