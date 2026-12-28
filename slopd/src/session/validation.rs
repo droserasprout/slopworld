@@ -6,9 +6,23 @@ use super::*;
 /// after the exact-match `=`).
 const TARGET_SIGILS: &[char] = &['$', '@', '%', '=', '!', '~', '+', '-', '{'];
 
-/// Session names must be exact tmux targets: tmux splits `:` and `.`, treats `*?[`
-/// as patterns, and ends a command at a trailing `;`.
+/// Characters tmux rewrites in a name it is given: it expands `#` as a format and stores `\`
+/// escaped, so the session would not have the name the daemon addresses.
+const REWRITTEN: &[char] = &['#', '\\'];
+
+/// A new session's name: an exact tmux target ([`check_target`]) that tmux keeps as it is.
 pub(crate) fn check_name(name: &str) -> Result<()> {
+    check_target(name)?;
+    if name.contains(REWRITTEN) {
+        bail!("Do not use # or \\ in the session name.");
+    }
+    Ok(())
+}
+
+/// Session names must be exact tmux targets: tmux splits `:` and `.`, treats `*?[`
+/// as patterns, and ends a command at a trailing `;`. Enough for a saved name: some with `#`,
+/// like `C#-zsh`, reach tmux unchanged and may be running.
+pub(crate) fn check_target(name: &str) -> Result<()> {
     if name.is_empty()
         || name.contains(|c: char| c.is_whitespace() || c.is_control() || c == ':' || c == '.')
     {
@@ -33,6 +47,7 @@ pub(crate) fn name_slug(name: &str, fallback: &str) -> String {
         if ch.is_whitespace()
             || ch.is_control()
             || matches!(ch, ':' | '.' | '/' | '*' | '?' | '[' | ';')
+            || REWRITTEN.contains(&ch)
         {
             if !out.ends_with('-') {
                 out.push('-');

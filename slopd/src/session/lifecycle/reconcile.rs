@@ -122,7 +122,7 @@ impl SessionRuntime {
     pub(in crate::session) async fn upsert_host_terminals(&self, cfg: &Config) {
         let mut live = self.live.write().await;
         for tab in &cfg.host_terminals {
-            if let Err(error) = crate::session::check_name(&tab.name) {
+            if let Err(error) = crate::session::check_target(&tab.name) {
                 tracing::warn!("ignoring invalid host terminal {}: {error:#}", tab.name);
                 continue;
             }

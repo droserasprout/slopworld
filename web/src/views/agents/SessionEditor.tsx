@@ -169,7 +169,8 @@ function SessionForm(props: Omit<FormOptions, "kind"> & { kind: Kind; initial: S
   const [version, setVersion] = createSignal(props.copy ? 0n : (props.template?.version ?? 0n));
   const save = useSubmission();
   const editing = !!(kind === "agent" && props.source && props.mode === "edit");
-  const nameError = () => (kind === "agent" ? sessionNameError(draft().name?.trim() ?? "") : null);
+  const nameError = () =>
+    kind === "agent" ? sessionNameError(draft().name?.trim() ?? "", editing ? initial.name : undefined) : null;
   // A new agent starts at once; it cannot without its profile, which the form offers to create.
   const profileMissing = () =>
     !editing && kind === "agent" && missingProfiles(profileApps(), profiles.value(), profileName()).length > 0;

@@ -61,6 +61,10 @@ describe("Agent actions and row labels", () => {
     for (const bad of ["-flag", "$1", "@w", "%p", "=x", "!x", "~x", "+x", "{x", "a*", "a?", "a[b", "end;"]) {
       expect(sessionNameError(bad)).toContain("letter or digit");
     }
+    for (const bad of ["C#", "a#Hb", "a\\b"]) expect(sessionNameError(bad)).toContain("Do not use #");
+    // Saved before the rule: it may stay, but not be given to another agent.
+    expect(sessionNameError("C#", "C#")).toBeNull();
+    expect(sessionNameError("D#", "C#")).toContain("Do not use #");
   });
 
   it("counts trimmed Unicode scalars and restores a host path only for matching suffixes", () => {

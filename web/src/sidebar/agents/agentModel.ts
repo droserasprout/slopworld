@@ -57,13 +57,15 @@ export function workersLine(workers: readonly SessionView[]): string {
   return `${total} · ${count("working") ? `${count("working")} working` : "idle"}`;
 }
 
-/** The daemon's `check_name` rule (`session/validation.rs`): names are tmux targets. */
-export function sessionNameError(name: string): string | null {
-  if (!name) return null;
+/** The daemon's `check_name` rule (`session/validation.rs`): names are tmux targets. It checks
+ * only new names, so an agent keeps the one it has (`current`). */
+export function sessionNameError(name: string, current?: string): string | null {
+  if (!name || name === current) return null;
   if (/[\s\p{Cc}:.]/u.test(name)) return "Enter a session name without whitespace, colon, or period.";
   if (/^[$@%=!~+\-{]/.test(name) || /[*?[]/.test(name) || name.endsWith(";")) {
     return "Start the session name with a letter or digit, and do not use * ? [ or a trailing semicolon.";
   }
+  if (/[#\\]/.test(name)) return "Do not use # or \\ in the session name.";
   return null;
 }
 

@@ -126,6 +126,7 @@ fn placeholder() -> Live {
         last_change: 0,
         activity_at: None,
         state_since: 0,
+        working_since: None,
         bell: false,
         went_idle: false,
         prompts: super::capture::LivePrompts::default(),
@@ -238,6 +239,9 @@ fn rejects_names_tmux_would_read_as_targets() {
         "a?",
         "a[1]",
         "x;",
+        "a#Hb",
+        "C#",
+        r"a\b",
         "bell\u{7}",
     ] {
         assert!(check_name(name).is_err(), "{name:?}");

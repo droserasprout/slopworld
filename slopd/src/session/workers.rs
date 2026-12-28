@@ -54,7 +54,8 @@ impl SessionRuntime {
             let prefix = if caller == crate::tasks::HOST {
                 super::validation::name_slug(project, "project")
             } else {
-                caller.to_owned()
+                // A saved agent may have a name that new sessions are refused.
+                super::validation::name_slug(caller, "agent")
             };
             return self
                 .reserve_numbered_worker_name(&format!("{prefix}-worker"))
