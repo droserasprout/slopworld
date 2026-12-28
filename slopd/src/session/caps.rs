@@ -171,48 +171,33 @@ impl SessionRuntime {
         self.live.read().await.contains_key(name) || self.config().await.session(name).is_some()
     }
 
+    /// The credential a launch of `grantor` would carry, without launching it.
     #[cfg(test)]
     pub async fn mint_grant(&self, grantor: String) -> Result<String> {
-        self.session_operation(self.mint_grant_inner(grantor)).await
-    }
-
-    #[cfg(test)]
-    async fn mint_grant_inner(&self, grantor: String) -> Result<String> {
-        if !self.session_known(&grantor).await {
-            bail!("no such session to grant to: {grantor}");
-        }
-        let cfg = self.config().await;
-        let live = self.live.read().await;
-        let grantor_state_id = match live.get(&grantor) {
-            Some(session) if session.role.is_host() => String::new(),
-            Some(session) => session.cfg.state_id.clone(),
-            None => cfg
-                .session(&grantor)
-                .map(|session| session.state_id.clone())
-                .unwrap_or_default(),
-        };
-        if grantor_state_id.is_empty()
-            && !live
-                .get(&grantor)
-                .is_some_and(|session| session.role.is_host())
-        {
-            bail!("session {grantor} has no stable identity for a grant");
-        }
-        drop(live);
-        self.config_authority
-            .mint_grant(
-                crate::credentials::AgentCredential {
-                    grantor,
-                    revoked: Default::default(),
-                },
-                grantor_state_id,
-            )
-            .await
+        self.session_operation(async {
+            let live = self.live.read().await.get(&grantor).map(|session| {
+                assert!(!session.role.is_host(), "host terminals hold no credential");
+                session.cfg.state_id.clone()
+            });
+            let state_id = match live {
+                Some(state_id) => state_id,
+                None => self
+                    .config()
+                    .await
+                    .session(&grantor)
+                    .map(|session| session.state_id.clone())
+                    .ok_or_else(|| anyhow::anyhow!("no such session to grant to: {grantor}"))?,
+            };
+            self.config_authority
+                .mint_launch_credential(&grantor, &state_id)
+                .await
+        })
+        .await
     }
 
     #[cfg(test)]
     pub async fn revoke_grants(&self, grantor: &str) -> Result<()> {
-        self.session_operation(self.config_authority.revoke_grants(grantor))
+        self.session_operation(self.config_authority.revoke_launch_credentials(grantor))
             .await
     }
 

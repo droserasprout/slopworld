@@ -113,7 +113,6 @@ async fn stale_reader_exit_cannot_detach_a_replacement_and_current_exit_does_not
         plan.reader,
         ReaderDisposition::CompletingCurrent(_)
     ));
-    assert!(!plan.revoke_grants);
     let row = &live["agent"];
     assert_eq!(row.run_id, 43);
     assert_eq!(row.state, State::Down);

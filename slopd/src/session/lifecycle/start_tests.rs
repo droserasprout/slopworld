@@ -89,7 +89,7 @@ async fn failed_prepared_worker_launch_cleans_created_resources_and_can_retry() 
                 .is_some()
         );
         manager.stop("worker").await.unwrap();
-        manager.cleanup_failed_start("worker", true, None).await;
+        manager.cleanup_failed_start("worker", None).await;
         assert!(!manager.tmux.exists("worker").await);
     }
 }
@@ -467,7 +467,7 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
         .await
         .unwrap();
 
-    manager.cleanup_failed_start("agent", true, None).await;
+    manager.cleanup_failed_start("agent", None).await;
 
     assert!(!cap.is_valid());
     assert!(
@@ -481,7 +481,7 @@ async fn failed_worker_start_removes_owned_state_and_revokes_credentials() {
     assert!(unrelated.exists());
     assert!(!manager.tmux.exists("agent").await);
     // Cleanup can repeat after a partially completed failure path.
-    manager.cleanup_failed_start("agent", true, None).await;
+    manager.cleanup_failed_start("agent", None).await;
 }
 
 #[tokio::test]
@@ -619,10 +619,9 @@ async fn temporary_agent_adoption_preserves_configuration_and_cleans_original_st
 }
 
 #[tokio::test]
-async fn ordinary_launch_failure_revokes_only_automatic_authority_and_retry_rotates_it() {
+async fn launch_failure_revokes_the_credential_and_retry_rotates_it() {
     let manager = manager_for_start();
     let session = manager.config().await.sessions[0].clone();
-    let manual = manager.mint_grant("agent".into()).await.unwrap();
     let old = manager
         .config_authority
         .mint_launch_credential("agent", &session.state_id)
@@ -640,8 +639,8 @@ async fn ordinary_launch_failure_revokes_only_automatic_authority_and_retry_rota
         .unwrap();
     assert!(!cap.is_valid());
     assert_ne!(old, new);
-    manager.cleanup_failed_start("agent", false, None).await;
-    manager.cleanup_failed_start("agent", false, None).await;
+    manager.cleanup_failed_start("agent", None).await;
+    manager.cleanup_failed_start("agent", None).await;
     assert!(
         manager
             .config_authority
@@ -649,24 +648,10 @@ async fn ordinary_launch_failure_revokes_only_automatic_authority_and_retry_rota
             .await
             .is_none()
     );
-    assert!(
-        manager
-            .config_authority
-            .resolve_cap(Some(&manual))
-            .await
-            .is_some()
-    );
-    // A sandbox planning error follows the same targeted rollback.
+    // A sandbox planning error follows the same rollback.
     manager.config_authority.write().await.sessions[0].sandbox = vec!["missing-preset".into()];
     assert!(manager.prepare_start("agent", false).await.is_err());
-    assert_eq!(manager.config_authority.grant_count().await, 1);
-    assert!(
-        manager
-            .config_authority
-            .resolve_cap(Some(&manual))
-            .await
-            .is_some()
-    );
+    assert_eq!(manager.config_authority.grant_count().await, 0);
 }
 
 #[tokio::test]
@@ -704,18 +689,17 @@ async fn ordinary_preparation_injects_self_credentials_and_redacts_diagnostics()
     );
     assert!(!format!("{:?}", plan.session).contains(token));
     assert!(!plan.launch.as_ref().unwrap().render_line().contains(token));
-    manager.cleanup_failed_start("agent", false, None).await;
+    manager.cleanup_failed_start("agent", None).await;
     assert!(!cap.is_valid());
 }
 
 #[tokio::test]
-async fn ordinary_command_failure_redacts_errors_and_stop_revokes_only_launch_grants() {
+async fn command_failure_redacts_errors_and_revokes_the_credential_as_stop_does() {
     let socket = crate::test_support::TmuxSocket::new();
     let mut cfg = Config::default();
     let session = SessionCfg::named("agent");
     cfg.sessions.push(session.clone());
     let manager = crate::session::test_manager_with_socket(cfg, socket.path.clone());
-    let manual = manager.mint_grant("agent".into()).await.unwrap();
     for fail in [true, false] {
         let token = manager
             .config_authority
@@ -753,13 +737,6 @@ async fn ordinary_command_failure_redacts_errors_and_stop_revokes_only_launch_gr
             manager.stop("agent").await.unwrap();
         }
         assert!(!cap.is_valid());
-        assert!(
-            manager
-                .config_authority
-                .resolve_cap(Some(&manual))
-                .await
-                .is_some()
-        );
         assert!(!manager.tmux.exists("agent").await);
     }
 }
@@ -800,10 +777,10 @@ async fn manual_resume_requires_history_and_overrides_only_the_launch_plan() {
     let plan = manager.prepare_start("agent", true).await.unwrap();
     assert!(plan.session.auto_resume);
     assert!(!manager.config().await.sessions[0].auto_resume);
-    manager.cleanup_failed_start("agent", false, None).await;
+    manager.cleanup_failed_start("agent", None).await;
     let normal = manager.prepare_start("agent", false).await.unwrap();
     assert!(!normal.session.auto_resume);
-    manager.cleanup_failed_start("agent", false, None).await;
+    manager.cleanup_failed_start("agent", None).await;
 
     std::fs::remove_dir_all(history).unwrap();
     assert!(manager.prepare_start("agent", true).await.is_err());
@@ -896,7 +873,7 @@ async fn failed_start_cleanup_kills_only_the_pane_it_created() {
             .spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
             .await?;
         // Without an identity, cleanup leaves a running session with the name alone.
-        manager.cleanup_failed_start("agent", false, None).await;
+        manager.cleanup_failed_start("agent", None).await;
         assert!(manager.tmux.exists("agent").await);
 
         // The name is reused by another session before a stale cleanup runs.
@@ -906,19 +883,13 @@ async fn failed_start_cleanup_kills_only_the_pane_it_created() {
             .spawn("agent", "/tmp", 80, 24, &["cat".into()], false)
             .await?;
         assert_ne!(created, reused);
-        manager
-            .cleanup_failed_start("agent", false, Some(&created))
-            .await;
+        manager.cleanup_failed_start("agent", Some(&created)).await;
         assert!(manager.tmux.exists("agent").await);
 
-        manager
-            .cleanup_failed_start("agent", false, Some(&reused))
-            .await;
+        manager.cleanup_failed_start("agent", Some(&reused)).await;
         assert!(!manager.tmux.exists("agent").await);
         // Repeating cleanup after the pane is gone is quiet and harmless.
-        manager
-            .cleanup_failed_start("agent", false, Some(&reused))
-            .await;
+        manager.cleanup_failed_start("agent", Some(&reused)).await;
         Ok(())
     }
     .await;

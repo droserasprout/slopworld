@@ -83,8 +83,6 @@ fn same_secret(presented: &str, root: &str) -> bool {
 
 #[derive(Debug, Clone)]
 struct Entry {
-    /// Test fixtures can model credentials without a running process.
-    launch: bool,
     grant: AgentCredential,
     /// Stable identity checked before startup restores a process credential.
     grantor_state_id: String,
@@ -175,7 +173,6 @@ impl CredentialStore {
                 bail!("invalid identity credential in {}", path.display());
             }
             let entry = Entry {
-                launch: true,
                 grant: AgentCredential {
                     grantor: stored.grantor,
                     revoked: Default::default(),
@@ -211,51 +208,9 @@ impl CredentialStore {
         }
     }
 
-    /// Create an in-memory grant for callers that do not own a persistent store.
-    #[cfg(test)]
-    pub fn mint(&mut self, grant: AgentCredential) -> String {
-        self.mint_with_identity(grant, String::new(), false)
-            .expect("in-memory grant cannot fail to persist")
-    }
-
-    /// Create and save a grant before returning its token.
-    /// The manager supplies stable session identities.
-    /// These let the daemon remove grants for deleted or replaced sessions at startup.
-    #[cfg(test)]
-    pub fn mint_persisted(
-        &mut self,
-        grant: AgentCredential,
-        grantor_state_id: String,
-    ) -> Result<String> {
-        self.mint_with_identity(grant, grantor_state_id, false)
-    }
-
-    /// Process credentials belong to one launch.
+    /// Create and save the credential of one launch before returning its token. The stable
+    /// identity lets startup drop credentials of deleted or replaced agents.
     pub(crate) fn mint_launch(&mut self, name: &str, state_id: &str) -> Result<String> {
-        self.mint_with_identity(
-            AgentCredential {
-                grantor: name.into(),
-                revoked: Default::default(),
-            },
-            state_id.into(),
-            true,
-        )
-    }
-
-    pub(crate) fn revoke_launch(&mut self, name: &str) -> Result<bool> {
-        self.revoke_matching(|entry| entry.launch && entry.grant.grantor == name)
-    }
-
-    pub(crate) fn prune_absent_launches(&mut self, panes: &HashSet<String>) -> Result<bool> {
-        self.revoke_matching(|entry| entry.launch && !panes.contains(&entry.grant.grantor))
-    }
-
-    fn mint_with_identity(
-        &mut self,
-        grant: AgentCredential,
-        grantor_state_id: String,
-        launch: bool,
-    ) -> Result<String> {
         let token = loop {
             let token = gen_token().context(CredentialPersistence)?;
             if !self.by_token.contains_key(&token) {
@@ -265,9 +220,11 @@ impl CredentialStore {
         self.by_token.insert(
             token.clone(),
             Entry {
-                launch,
-                grant,
-                grantor_state_id,
+                grant: AgentCredential {
+                    grantor: name.into(),
+                    revoked: Default::default(),
+                },
+                grantor_state_id: state_id.into(),
             },
         );
         if let Err(error) = self.persist() {
@@ -277,36 +234,22 @@ impl CredentialStore {
         Ok(token)
     }
 
-    #[cfg(test)]
-    pub fn try_revoke_grantor(&mut self, grantor: &str) -> Result<bool> {
-        self.revoke_matching(|entry| entry.grant.grantor == grantor)
-    }
-
-    /// Revoke the grants of a session that no longer exists, before its name is reused.
-    #[cfg(test)]
-    pub fn invalidate_session(&mut self, name: &str) -> bool {
-        self.try_invalidate_session(name).unwrap_or(false)
-    }
-
-    pub fn try_invalidate_session(&mut self, name: &str) -> Result<bool> {
+    /// Revoke every credential of a session: its process ended, or its name is about to be
+    /// reused.
+    pub(crate) fn revoke_session(&mut self, name: &str) -> Result<bool> {
         self.revoke_matching(|entry| entry.grant.grantor == name)
     }
 
-    /// Remove credentials that do not match the current session identities.
-    /// This also removes grants for sessions that disappeared while the daemon was not running.
-    pub fn prune_stale(
-        &mut self,
-        state_ids: &HashMap<String, String>,
-        host_sessions: &HashSet<String>,
-    ) -> Result<bool> {
+    pub(crate) fn prune_absent_launches(&mut self, panes: &HashSet<String>) -> Result<bool> {
+        self.revoke_matching(|entry| !panes.contains(&entry.grant.grantor))
+    }
+
+    /// Remove credentials that do not match the current agent identities. Host terminals hold
+    /// none, so `state_ids` leaves them out. This also removes credentials of agents that
+    /// disappeared while the daemon was not running.
+    pub fn prune_stale(&mut self, state_ids: &HashMap<String, String>) -> Result<bool> {
         self.revoke_matching(|entry| {
-            let grantor = if entry.grantor_state_id.is_empty() {
-                host_sessions.contains(&entry.grant.grantor)
-            } else {
-                !host_sessions.contains(&entry.grant.grantor)
-                    && state_ids.get(&entry.grant.grantor) == Some(&entry.grantor_state_id)
-            };
-            !grantor
+            state_ids.get(&entry.grant.grantor) != Some(&entry.grantor_state_id)
         })
     }
 

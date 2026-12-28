@@ -32,7 +32,6 @@ pub(crate) struct CleanupPlan {
     pub(crate) reader: ReaderDisposition,
     remove_ephemeral_state: bool,
     remove_temp_project: bool,
-    revoke_grants: bool,
     /// The row is gone, so its exit notice has nothing left to open.
     forget_live: bool,
 
@@ -146,9 +145,6 @@ impl SessionRuntime {
             reader,
             remove_ephemeral_state: forget_live && current.role.is_temporary_agent(),
             remove_temp_project: forget_live,
-            revoke_grants: forget_live
-                || current.cfg.worker
-                || matches!(&cause, DetachCause::ConfigRemoval),
             forget_live,
             worker_failure,
             announce_sessions: matches!(
@@ -176,10 +172,7 @@ impl SessionRuntime {
         // Abort owned readers before any cancellation point.
         finish_reader(plan.reader);
         crate::sandbox::discard_launch_args(&plan.session);
-        if plan.revoke_grants {
-            // The session boundary prevents name reuse until cleanup finishes.
-            self.invalidate_session(&plan.name).await;
-        }
+        // The session boundary prevents name reuse until cleanup finishes.
         if let Err(error) = self
             .config_authority
             .revoke_launch_credentials(&plan.name)

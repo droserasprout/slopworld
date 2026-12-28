@@ -46,14 +46,11 @@ fn persisted_credentials_bind_identity_and_revocation_reaches_resolved_copies() 
     assert!(!text.contains("level"));
     let mut store = CredentialStore::load_data(&root).unwrap();
     store
-        .prune_stale(&[("g".into(), "identity".into())].into(), &HashSet::new())
+        .prune_stale(&[("g".into(), "identity".into())].into())
         .unwrap();
     let cap = store.resolve(Some(&token), "root").unwrap();
     store
-        .prune_stale(
-            &[("g".into(), "replacement".into())].into(),
-            &HashSet::new(),
-        )
+        .prune_stale(&[("g".into(), "replacement".into())].into())
         .unwrap();
     assert!(!cap.is_valid());
     assert!(
@@ -73,7 +70,7 @@ fn absent_processes_lose_credentials() {
     let cap = store.resolve(Some(&token), "root").unwrap();
     store.prune_absent_launches(&HashSet::new()).unwrap();
     assert!(!cap.is_valid());
-    assert!(!store.revoke_launch("g").unwrap());
+    assert!(!store.revoke_session("g").unwrap());
 }
 
 #[test]
@@ -87,9 +84,7 @@ fn revocation_save_failure_invalidates_live_caps_and_reports_disk_cleanup() {
         let root = crate::test_support::fixture("grant-revoke-failure");
         let path = root.join("credentials.toml");
         let mut grants = CredentialStore::load_data(&root).unwrap();
-        let token = grants
-            .mint_persisted(grant(), "1111111111111111".into())
-            .unwrap();
+        let token = grants.mint_launch("g", "1111111111111111").unwrap();
         let cap = grants.resolve(Some(&token), "root").unwrap();
         if cleanup != "present" {
             fs::remove_file(&path).unwrap();
@@ -98,13 +93,13 @@ fn revocation_save_failure_invalidates_live_caps_and_reports_disk_cleanup() {
             fs::create_dir(&path).unwrap();
         }
         let fault = crate::paths::fail_writes(&path);
-        let error = grants.try_revoke_grantor("g").unwrap_err();
+        let error = grants.revoke_session("g").unwrap_err();
         let message = format!("{error:#}");
         assert!(message.contains("injected persistence failure"));
         assert!(!cap.is_valid());
         assert!(!cap.allows("a", false));
         assert!(grants.resolve(Some(&token), "root").is_none());
-        assert!(!grants.try_revoke_grantor("g").unwrap());
+        assert!(!grants.revoke_session("g").unwrap());
         drop(fault);
         if cleanup == "blocked" {
             assert!(message.contains("could not be cleared"));

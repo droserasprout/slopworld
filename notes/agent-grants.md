@@ -8,7 +8,7 @@ collaboration](../docs/src/agents/agent-collaboration.md) documents the permissi
 ## Who may act on what
 
 - The root credential has administrative authority. An agent credential grants access to the
-  agent itself, and its permissions decide the rest. No other flag or manual grant can
+  agent itself, and its permissions decide the rest. No other flag can
   authorize another target.
 - The SlopWorld control switch (`config/switches.rs` `CONTROL`) gives an agent's own
   credential administrative authority. `Config::controls` decides it from the current switch,

@@ -106,22 +106,17 @@ impl SessionRuntime {
             Err(error) => tracing::error!("could not inspect panes for launch grants: {error:#}"),
         }
         // Prune credentials against the reconciled session identities.
-        let (state_ids, host_sessions) = {
-            let live = self.live.read().await;
-            let mut state_ids = HashMap::new();
-            let mut host_sessions = std::collections::HashSet::new();
-            for (name, session) in live.iter() {
-                if session.role.is_host() {
-                    host_sessions.insert(name.clone());
-                } else {
-                    state_ids.insert(name.clone(), session.cfg.state_id.clone());
-                }
-            }
-            (state_ids, host_sessions)
-        };
+        let state_ids: HashMap<String, String> = self
+            .live
+            .read()
+            .await
+            .iter()
+            .filter(|(_, session)| !session.role.is_host())
+            .map(|(name, session)| (name.clone(), session.cfg.state_id.clone()))
+            .collect();
         if let Err(error) = self
             .config_authority
-            .prune_stale_credentials(&state_ids, &host_sessions)
+            .prune_stale_credentials(&state_ids)
             .await
         {
             tracing::error!("could not prune stale persisted grants: {error:#}");

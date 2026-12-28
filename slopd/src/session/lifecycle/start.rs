@@ -125,8 +125,8 @@ impl SessionRuntime {
             bail!("The working directory is not a directory: {dir}.");
         }
 
-        // A launch receives self-scoped authority. Persist it for surviving panes,
-        // and replace only earlier automatic grants, never manually issued authority.
+        // A launch receives self-scoped authority. Persist it for surviving panes;
+        // minting revokes every earlier credential of the name.
         session.daemon_token = if role.is_host() {
             None
         } else {
@@ -159,8 +159,7 @@ impl SessionRuntime {
         let (launch, argv) = match planned {
             Ok(planned) => planned,
             Err(error) => {
-                self.revoke_failed_start_grants(&session.name, session.worker)
-                    .await;
+                self.revoke_failed_start_credential(&session.name).await;
                 return Err(error);
             }
         };
@@ -325,8 +324,7 @@ impl SessionRuntime {
         if let Some(launch) = &plan.launch {
             // Save before tmux receives the command so a rejected launch remains inspectable.
             if let Err(error) = launch.save(&plan.session).await {
-                self.cleanup_failed_start(name, plan.is_worker(), None)
-                    .await;
+                self.cleanup_failed_start(name, None).await;
                 return Err(error.context("saving sandbox launch plan"));
             }
             // The full plan is in launch-plan.json and `slopctl sandbox inspect`; the journal
@@ -339,8 +337,7 @@ impl SessionRuntime {
         let pane = match self.launch_tmux(name, &plan).await {
             Ok(pane) => pane,
             Err(error) => {
-                self.cleanup_failed_start(name, plan.is_worker(), None)
-                    .await;
+                self.cleanup_failed_start(name, None).await;
                 return Err(error);
             }
         };
@@ -361,16 +358,14 @@ impl SessionRuntime {
             Ok(true) => {}
             Ok(false) => {
                 self.abandon_started_run(name, run_id).await;
-                self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
-                    .await;
+                self.cleanup_failed_start(name, Some(&pane)).await;
                 return Err(anyhow!(
                     "Control reader for {name} did not attach during startup."
                 ));
             }
             Err(error) => {
                 self.abandon_started_run(name, run_id).await;
-                self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
-                    .await;
+                self.cleanup_failed_start(name, Some(&pane)).await;
                 return Err(error.context(format!("starting session {name} reader")));
             }
         }
@@ -394,8 +389,7 @@ impl SessionRuntime {
             // Retire the attached reader first: it would report the killed placeholder as an
             // unrequested exit (exit notice, exit.json, worker failure) on top of this error.
             self.abandon_started_run(name, run_id).await;
-            self.cleanup_failed_start(name, plan.is_worker(), Some(&pane))
-                .await;
+            self.cleanup_failed_start(name, Some(&pane)).await;
             if !plan.role.is_host() {
                 return Err(anyhow!(
                     "could not start {} session {name}",
@@ -466,10 +460,8 @@ impl SessionRuntime {
         }
     }
 
-    async fn revoke_failed_start_grants(&self, name: &str, worker: bool) {
-        if worker {
-            self.invalidate_session(name).await;
-        } else if let Err(error) = self.config_authority.revoke_launch_credentials(name).await {
+    async fn revoke_failed_start_credential(&self, name: &str) {
+        if let Err(error) = self.config_authority.revoke_launch_credentials(name).await {
             tracing::error!("revoking failed launch credential for {name}: {error:#}");
         }
     }
@@ -484,7 +476,7 @@ impl SessionRuntime {
 
     /// Remove the pane this attempt created (`pane`), launch authority, and temporary
     /// sandbox state.
-    async fn cleanup_failed_start(&self, name: &str, worker: bool, pane: Option<&str>) {
+    async fn cleanup_failed_start(&self, name: &str, pane: Option<&str>) {
         let ephemeral = self
             .live
             .read()
@@ -495,7 +487,7 @@ impl SessionRuntime {
         if let Some(pane) = pane {
             self.remove_created_pane(name, pane).await;
         }
-        self.revoke_failed_start_grants(name, worker).await;
+        self.revoke_failed_start_credential(name).await;
         if let Some(session) = ephemeral
             && let Err(error) = crate::sandbox::remove_ephemeral_state(&session)
         {

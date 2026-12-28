@@ -245,10 +245,8 @@ async fn surviving_worker_cannot_replace_a_different_saved_identity() {
         .grants_for_test()
         .write()
         .await
-        .mint(crate::credentials::AgentCredential {
-            grantor: "worker".into(),
-            revoked: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        });
+        .mint_launch("worker", "1111111111111111")
+        .unwrap();
     assert!(
         manager
             .config_authority

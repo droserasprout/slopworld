@@ -188,17 +188,6 @@ impl ConfigAuthority {
         self.grants.read().await.resolve(presented, &root)
     }
 
-    /// Session adapter supplies identities validated under its operation guard.
-    /// Retain that guard through minting, revocation, or session invalidation.
-    #[cfg(test)]
-    pub(crate) async fn mint_grant(
-        &self,
-        grant: crate::credentials::AgentCredential,
-        grantor_state_id: String,
-    ) -> Result<String> {
-        self.mutate_grants(move |grants| grants.mint_persisted(grant, grantor_state_id))
-            .await
-    }
     /// Lifecycle supplies a non-host identity under the session operation guard.
     pub(crate) async fn mint_launch_credential(
         &self,
@@ -234,7 +223,7 @@ impl ConfigAuthority {
 
     pub(crate) async fn revoke_launch_credentials(&self, name: &str) -> Result<()> {
         let name = name.to_owned();
-        self.revoke_grants_where(move |grants| grants.revoke_launch(&name))
+        self.revoke_grants_where(move |grants| grants.revoke_session(&name))
             .await
             .map(|_| ())
     }
@@ -252,10 +241,9 @@ impl ConfigAuthority {
     pub(crate) async fn prune_stale_credentials(
         &self,
         state_ids: &std::collections::HashMap<String, String>,
-        host_sessions: &std::collections::HashSet<String>,
     ) -> Result<bool> {
-        let (state_ids, host_sessions) = (state_ids.clone(), host_sessions.clone());
-        self.mutate_grants(move |grants| grants.prune_stale(&state_ids, &host_sessions))
+        let state_ids = state_ids.clone();
+        self.mutate_grants(move |grants| grants.prune_stale(&state_ids))
             .await
     }
     #[cfg(test)]
@@ -266,20 +254,8 @@ impl ConfigAuthority {
     pub(crate) fn grants_for_test(&self) -> &RwLock<crate::credentials::CredentialStore> {
         &self.grants
     }
-    #[cfg(test)]
-    pub(crate) async fn revoke_grants(&self, grantor: &str) -> Result<()> {
-        let grantor = grantor.to_owned();
-        self.revoke_grants_where(move |grants| grants.try_revoke_grantor(&grantor))
-            .await
-            .map(|_| ())
-    }
-
     pub(crate) async fn invalidate_session_credentials(&self, name: &str) {
-        let owned = name.to_owned();
-        if let Err(error) = self
-            .revoke_grants_where(move |grants| grants.try_invalidate_session(&owned))
-            .await
-        {
+        if let Err(error) = self.revoke_launch_credentials(name).await {
             tracing::error!("persisting credentials invalidated with session {name}: {error:#}");
         }
     }

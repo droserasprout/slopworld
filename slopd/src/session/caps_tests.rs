@@ -79,25 +79,19 @@ async fn config_replacement_invalidates_grants_without_a_live_row() {
     }
 }
 #[tokio::test]
-async fn durable_stop_preserves_grants_but_ephemeral_removal_invalidates_them() {
-    for subject in ["grantor", "target"] {
+async fn stopping_an_agent_revokes_its_credential() {
+    for lifetime in [AgentLifetime::Durable, AgentLifetime::Temporary] {
         let manager = test_manager(config());
         manager.sync_from_config().await;
-        let token = manager.mint_grant(subject.into()).await.unwrap();
+        let token = manager.mint_grant("target".into()).await.unwrap();
         let cap = manager
             .config_authority
             .resolve_cap(Some(&token))
             .await
             .unwrap();
-        manager.stop(subject).await.unwrap();
-        assert!(manager.cap_ok(&cap, subject).await);
-        assert!(manager.start(subject).await.is_err()); // No command in this fixture.
-        assert!(manager.cap_ok(&cap, subject).await);
-        manager.live.write().await.get_mut(subject).unwrap().role =
-            SessionRole::Agent(AgentLifetime::Temporary);
-        manager.stop(subject).await.unwrap();
-        manager.sync_from_config().await;
-        assert!(!manager.cap_ok(&cap, subject).await);
+        manager.live.write().await.get_mut("target").unwrap().role = SessionRole::Agent(lifetime);
+        manager.stop("target").await.unwrap();
+        assert!(!cap.is_valid());
     }
 }
 
@@ -134,7 +128,7 @@ async fn only_root_rotation_advances_the_root_credential_generation() {
 }
 
 #[tokio::test]
-async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_independent() {
+async fn relationship_roles_follow_the_parents_stable_identity() {
     use crate::config::WorkerAccess;
     let mut cfg = config();
     cfg.sessions[0].state_id = "1111111111111111".into();
@@ -176,7 +170,7 @@ async fn relationship_roles_follow_stable_identity_and_keep_manual_grants_indepe
     );
     manager.config_authority.write().await.sessions[0].state_id = "2222222222222222".into();
     assert_eq!(manager.worker_access(&renamed, "target").await, None);
-    // A manual grant gives no access to another session without relationship authority.
+    // A credential gives no access to another session without relationship authority.
     assert!(!manager.terminal_cap_ok(&renamed, "target").await);
     manager.config_authority.write().await.sessions[1]
         .parent_id

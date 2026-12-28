@@ -469,7 +469,9 @@ async fn a_scoped_grant_with_no_matches_gets_an_empty_list() {
 /// one non-session category a scoped socket is allowed to see.
 #[tokio::test]
 async fn screens_require_a_live_grant_for_the_named_session() {
-    let cap = Cap::scoped("a");
+    let mut grants = crate::credentials::CredentialStore::default();
+    let token = grants.mint_launch("a", "identity").unwrap();
+    let cap = grants.resolve(Some(&token), "root").unwrap();
     let screen = ScreenView {
         name: "a".to_string(),
         seq: 1,
@@ -484,12 +486,7 @@ async fn screens_require_a_live_grant_for_the_named_session() {
             .await
             .is_none()
     );
-    let Cap::Scoped(grant) = cap.clone() else {
-        panic!("test capability must be scoped")
-    };
-    let mut grants = crate::credentials::CredentialStore::default();
-    grants.mint(grant);
-    grants.invalidate_session("a");
+    grants.revoke_session("a").unwrap();
     assert!(scope_event(&cap, event).await.is_none());
 }
 
