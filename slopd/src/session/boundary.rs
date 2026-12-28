@@ -173,16 +173,10 @@ impl SessionRuntime {
         &'a self,
         operation: F,
     ) -> F::Output {
-        let owner = self as *const Self as usize;
-        if OWNER
-            .try_with(|current| current.0 == owner)
-            .unwrap_or(false)
-            || READ_OWNER
-                .try_with(|current| current.0 == owner)
-                .unwrap_or(false)
-        {
+        if self.session_write_operation_active() || self.session_read_operation_active() {
             return operation.await;
         }
+        let owner = self as *const Self as usize;
         let guard = Arc::new(lock_wait(self.session_boundary.clone().read_owned()).await);
         let held = std::time::Instant::now();
         let output = READ_OWNER.scope((owner, guard), operation).await;
@@ -247,9 +241,7 @@ impl SessionRuntime {
             Some(guard) => guard,
             None => {
                 assert!(
-                    !READ_OWNER
-                        .try_with(|current| current.0 == owner)
-                        .unwrap_or(false),
+                    !self.session_read_operation_active(),
                     "exclusive session operation inside a shared boundary"
                 );
                 Arc::new(lock_wait(self.session_boundary.clone().write_owned()).await)
@@ -277,12 +269,7 @@ impl SessionRuntime {
         F: Future + Send + 'static,
         F::Output: Send + 'static,
     {
-        let owner = Arc::as_ptr(self) as usize;
-        if self.session_write_operation_active()
-            || READ_OWNER
-                .try_with(|current| current.0 == owner)
-                .unwrap_or(false)
-        {
+        if self.session_write_operation_active() || self.session_read_operation_active() {
             return self.owned_session_read_operation(operation).await;
         }
         tokio::spawn(operation)
@@ -300,19 +287,14 @@ impl SessionRuntime {
         let operation = Box::pin(operation);
         let caller = std::panic::Location::caller();
         async move {
-            let owner = self as *const Self as usize;
-            if OWNER
-                .try_with(|current| current.0 == owner)
-                .unwrap_or(false)
-            {
+            if self.session_write_operation_active() {
                 return operation.await;
             }
             assert!(
-                !READ_OWNER
-                    .try_with(|current| current.0 == owner)
-                    .unwrap_or(false),
+                !self.session_read_operation_active(),
                 "exclusive session operation inside a shared boundary"
             );
+            let owner = self as *const Self as usize;
             let guard = Arc::new(lock_wait(self.session_boundary.clone().write_owned()).await);
             let held = std::time::Instant::now();
             let output = OWNER.scope((owner, guard), operation).await;
