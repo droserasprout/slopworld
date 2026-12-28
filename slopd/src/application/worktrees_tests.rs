@@ -20,7 +20,7 @@ async fn allocation_record_failure_removes_only_newly_created_directories() {
     );
     let mut prepared = PreparedWorktree {
         root: PathBuf::from("/tmp"),
-        project: ProjectCfg::default(),
+        project: ProjectCfg::at("repo", "/tmp").with_id(PROJECT),
         branch: "new".into(),
         base: "base".into(),
         worktree: Worktree {
@@ -42,6 +42,56 @@ async fn allocation_record_failure_removes_only_newly_created_directories() {
         .unwrap_err();
     assert!(!parent.exists());
     assert!(manager.cfg_path().parent().unwrap().is_dir());
+}
+#[tokio::test]
+async fn a_project_moved_after_inspection_records_no_worktree_of_its_old_repository() {
+    let project = ProjectCfg::at("repo", "/tmp").with_id(PROJECT);
+    let inspected = |project: &ProjectCfg, parent: &std::path::Path| PreparedWorktree {
+        root: PathBuf::from("/tmp"),
+        project: project.clone(),
+        branch: "new".into(),
+        base: "base".into(),
+        worktree: Worktree {
+            id: TREE.into(),
+            project_id: PROJECT.into(),
+            repository: "/tmp/.git".into(),
+            phase: crate::worktrees::WorktreePhase::Allocating,
+            name: "new".into(),
+            path: parent.join("new").to_string_lossy().into_owned(),
+            managed: true,
+            ..Default::default()
+        },
+        actor: Actor::Host,
+    };
+    type Edit = fn(&mut ProjectCfg);
+    let edits: [(Edit, bool); 3] = [
+        (|p| p.dir = "/var/tmp".into(), false),
+        (|p| p.worktree_root = "/var/tmp".into(), false),
+        // Nothing the inspection read.
+        (|p| p.instructions = "Be brief.".into(), true),
+    ];
+    for (edit, recorded) in edits {
+        let mut current = project.clone();
+        edit(&mut current);
+        let manager = crate::session::test_manager(Config {
+            projects: vec![current],
+            ..Default::default()
+        });
+        let parent = manager.cfg_path().parent().unwrap().join("checkouts");
+        let worktrees = Worktrees::new(&crate::application::Application::from_runtime(&manager));
+        let result = worktrees
+            .record_allocation(&mut inspected(&project, &parent))
+            .await;
+        assert_eq!(result.is_ok(), recorded, "{result:?}");
+        assert_eq!(parent.exists(), recorded);
+        assert_eq!(
+            manager.worktree_records().worktrees.len(),
+            usize::from(recorded)
+        );
+        if let Err(error) = result {
+            assert!(error.to_string().contains("Try again"), "{error}");
+        }
+    }
 }
 #[tokio::test]
 async fn failed_removal_commit_retains_intent_for_recovery_and_retry() {

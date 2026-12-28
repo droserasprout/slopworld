@@ -382,8 +382,22 @@ impl Worktrees {
     async fn record_allocation(&self, prepared: &mut PreparedWorktree) -> Result<()> {
         let worktree = &mut prepared.worktree;
         let cfg = self.config().await;
-        if cfg.projects.iter().all(|p| p.id != worktree.project_id) {
-            bail!("project {} changed", prepared.project.name);
+        // Git ran in the project's directory as inspected. An edit since then, allowed until
+        // the project has a record, would file this checkout under another repository.
+        let inspected = &prepared.project;
+        let same_place = |p: &ProjectCfg| {
+            expand(&p.dir) == expand(&inspected.dir)
+                && crate::worktrees::project_root(p) == crate::worktrees::project_root(inspected)
+        };
+        if !cfg
+            .projects
+            .iter()
+            .any(|p| p.id == worktree.project_id && same_place(p))
+        {
+            bail!(
+                "Project {} changed while its worktree was being created. Try again.",
+                inspected.name
+            );
         }
         let mut directories = CreatedDirectories::default();
         let mut store = self.worktree_records();
