@@ -95,6 +95,13 @@ export interface ClipboardRequest {
 /** Closed terminals whose last screen is kept for reopening. */
 const LAST_FRAMES = 32;
 
+/** Input for the session it was typed into, which may have another name once it is sent. */
+interface HeldInput {
+  readonly payload: ClientPayload;
+  /** The session's ID; absent when it was in no list yet. */
+  readonly session?: string;
+}
+
 interface Live {
   readonly generation: number;
   readonly socket: DaemonSocket;
@@ -103,7 +110,7 @@ interface Live {
    * Terminal input sent before this socket's first session list. A restarted daemon
    * numbers runs afresh and drops input naming the old run, so it waits for the new one.
    */
-  held: ClientPayload[] | null;
+  held: HeldInput[] | null;
   /** Daemon messages handled on this socket, which an `ack` reports (`frameAcks`). */
   handled: number;
   /** When the last message arrived (`Liveness.now`). */
@@ -664,8 +671,9 @@ export class Hub {
     const live = this.#live;
     if (!live) return false;
     if (live.held && (payload?.case === "keys" || payload?.case === "paste")) {
-      live.held.push(payload);
-      this.#noteInput(payload);
+      const typedInto = this.sessions.get().find(({ name }) => name === payload.value.name);
+      // Noted once it is sent, for the session it then goes to.
+      live.held.push({ payload, session: typedInto?.id });
       return true;
     }
     live.socket.send(encodeClient(payload));
@@ -689,36 +697,43 @@ export class Hub {
     );
   }
 
-  #runOf(name: string | undefined): bigint | undefined {
-    return this.#feeds.get(name ?? "")?.runId;
-  }
-
-  /**
-   * Drop input still held for a socket that closed before its first session list. The
-   * feeds reported it as sent, so their panes count it as lost keystrokes instead.
-   */
+  /** Drop input still held for a socket that closed before its first session list. */
   #discardHeld(live: Live): void {
     const held = live.held;
     live.held = null;
-    for (const payload of held ?? []) {
-      if (payload?.case !== "keys") continue;
-      const { name, keys, literal } = payload.value;
-      this.#feeds.get(name ?? "")?.inputLost(keys ?? [], !!literal);
-    }
+    for (const { payload } of held ?? []) this.#inputLost(payload);
   }
 
-  /** Typed input follows the session's current run; an image upload only the run it was pasted into. */
+  /** The feed reported held input as sent, so its pane counts it as lost keystrokes instead. */
+  #inputLost(payload: ClientPayload): void {
+    if (payload?.case !== "keys") return;
+    const { name, keys, literal } = payload.value;
+    this.#feeds.get(name ?? "")?.inputLost(keys ?? [], !!literal);
+  }
+
+  /**
+   * Input goes to the session it was typed into, under the name the new list gives it: another
+   * session may have taken the old name meanwhile. Typed input follows the session's current
+   * run; an image upload only the run it was pasted into.
+   */
   #releaseInput(live: Live): void {
     const held = live.held;
     live.held = null;
-    for (const payload of held ?? []) {
-      if (payload?.case === "keys") payload.value.runId = this.#runOf(payload.value.name);
-      else if (payload?.case === "paste") {
-        const run = this.#runOf(payload.value.name);
-        if (payload.value.imageData?.length && payload.value.runId !== run) continue;
-        payload.value.runId = run;
+    for (const { payload, session } of held ?? []) {
+      if (payload?.case !== "keys" && payload?.case !== "paste") continue;
+      const target = this.sessions
+        .get()
+        .find(({ id, name }) => (session ? id === session : name === payload.value.name));
+      if (session && !target) {
+        this.#inputLost(payload);
+        continue;
       }
+      const run = target?.runtime?.runId;
+      if (payload.case === "paste" && payload.value.imageData?.length && payload.value.runId !== run) continue;
+      if (target) payload.value.name = target.name;
+      payload.value.runId = run;
       live.socket.send(encodeClient(payload));
+      this.#noteInput(payload);
     }
   }
 }

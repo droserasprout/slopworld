@@ -797,6 +797,78 @@ describe("Hub held input", () => {
   });
 });
 
+describe("Hub held input across a rename", () => {
+  const list = (...sessions: { id: string; name: string; run: bigint }[]) =>
+    toBinary(
+      EventSchema,
+      create(EventSchema, {
+        payload: {
+          case: "sessions",
+          value: { sessions: sessions.map(({ id, name, run }) => ({ id, name, runtime: { runId: run } })) },
+        },
+      }),
+    );
+  /** Types into `agent` (ID `a`) while the client reconnects, then receives `after`. */
+  async function typedWhile(after: Uint8Array) {
+    const { transport, clock, hub } = await started();
+    transport.sockets[0]!.handlers.message(list({ id: "a", name: "agent", run: 3n }));
+    const { feed } = hub.openTerminal("agent");
+    transport.sockets[0]!.handlers.closed("gone");
+    clock.fire();
+    await tick();
+    feed.keys(["y"], true);
+    feed.paste("text");
+    transport.sockets[1]!.handlers.message(after);
+    const input = transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter(
+      (p) => p.case === "keys" || p.case === "paste",
+    );
+    return { hub, socket: transport.sockets[1]!, feed, input: input.map((p) => [p.case, p.value.name, p.value.runId]) };
+  }
+
+  it("follows the session, not another one that took its name", async () => {
+    const { feed, input } = await typedWhile(
+      list({ id: "b", name: "agent", run: 9n }, { id: "a", name: "renamed", run: 4n }),
+    );
+    expect(input).toEqual([
+      ["keys", "renamed", 4n],
+      ["paste", "renamed", 4n],
+    ]);
+    expect(feed.lostKeystrokes.get()).toBe(0);
+  });
+
+  it("lets only the session it went to write the clipboard unasked", async () => {
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    try {
+      const { hub, socket } = await typedWhile(
+        list({ id: "b", name: "agent", run: 9n }, { id: "a", name: "renamed", run: 4n }),
+      );
+      hub.openTerminal("renamed");
+      socket.handlers.message(list({ id: "b", name: "agent", run: 9n }, { id: "a", name: "renamed", run: 4n }));
+      const clip = (name: string, runId: bigint) =>
+        socket.handlers.message(
+          toBinary(
+            EventSchema,
+            create(EventSchema, { payload: { case: "clipboard", value: { name, runId, text: name } } }),
+          ),
+        );
+      clip("agent", 9n);
+      expect(writeText).not.toHaveBeenCalled();
+      expect(hub.clipboardRequest.get()).toMatchObject({ name: "agent" });
+      clip("renamed", 4n);
+      expect(writeText.mock.calls).toEqual([["renamed"]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("is lost when its session is gone and the name belongs to another", async () => {
+    const { feed, input } = await typedWhile(list({ id: "b", name: "agent", run: 9n }));
+    expect(input).toEqual([]);
+    expect(feed.lostKeystrokes.get()).toBe(1);
+  });
+});
+
 describe("Hub history budget", () => {
   const scrolls = (sent: Uint8Array[]) =>
     sent.flatMap((b) => {
