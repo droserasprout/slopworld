@@ -354,11 +354,13 @@ describe("clipboard", () => {
 });
 
 describe("renderer and latency", () => {
-  function mockRenderer() {
-    const ctx = {
+  /** A 2D context without `textRendering` or `fontKerning`, whose mere presence the renderer reads. */
+  function mockContext<T extends object>(overrides: T) {
+    return {
+      font: "",
+      fillStyle: "",
       fillRect: vi.fn(),
       fillText: vi.fn(),
-      measureText: vi.fn(() => ({ width: 8 })),
       drawImage: vi.fn(),
       setTransform: vi.fn(),
       save: vi.fn(),
@@ -366,10 +368,20 @@ describe("renderer and latency", () => {
       beginPath: vi.fn(),
       rect: vi.fn(),
       clip: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      ...overrides,
     };
+  }
+
+  const canvasOf = (ctx: object) => () =>
+    ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+
+  function mockRenderer() {
+    const ctx = mockContext({ measureText: vi.fn(() => ({ width: 8 })) });
     const surfaces: HTMLCanvasElement[] = [];
     const canvas = () => {
-      const surface = { getContext: () => ctx, style: {}, width: 0, height: 0 } as unknown as HTMLCanvasElement;
+      const surface = canvasOf(ctx)();
       surfaces.push(surface);
       return surface;
     };
@@ -438,26 +450,14 @@ describe("renderer and latency", () => {
 
   it("draws a plain ASCII run in one call only when the font keeps it on the grid", () => {
     const grid = (advance: number) => {
-      const ctx = {
-        fillRect: vi.fn(),
-        fillText: vi.fn(),
-        drawImage: vi.fn(),
+      const ctx = mockContext({
         textRendering: "auto",
-        font: "",
         // CJK advances two cells: it never joins a one-cell batch.
         measureText: vi.fn((text: string) => ({
           width: [...text].reduce((sum, ch) => sum + (ch > "\u3000" ? 2 : 1), 0) * advance,
         })),
-        setTransform: vi.fn(),
-        save: vi.fn(),
-        restore: vi.fn(),
-        beginPath: vi.fn(),
-        rect: vi.fn(),
-        clip: vi.fn(),
-        translate: vi.fn(),
-        scale: vi.fn(),
-      };
-      const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+      });
+      const canvas = canvasOf(ctx);
       new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(
         frame(["ab->cd", "日本"]),
         false,
@@ -469,23 +469,11 @@ describe("renderer and latency", () => {
   });
 
   it("draws one-cell symbols beside ASCII in one call and fits wider ones alone", () => {
-    const ctx = {
-      fillRect: vi.fn(),
-      fillText: vi.fn(),
-      drawImage: vi.fn(),
+    const ctx = mockContext({
       textRendering: "auto",
-      font: "",
       measureText: vi.fn((text: string) => ({ width: [...text].reduce((sum, ch) => sum + (ch === "⏺" ? 12 : 8), 0) })),
-      setTransform: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      beginPath: vi.fn(),
-      rect: vi.fn(),
-      clip: vi.fn(),
-      translate: vi.fn(),
-      scale: vi.fn(),
-    };
-    const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+    });
+    const canvas = canvasOf(ctx);
     new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas).paint(
       frame(["│ ab │⏺ ok"]),
       false,
@@ -496,11 +484,7 @@ describe("renderer and latency", () => {
   it("without textRendering, draws a run in one call only when the font joins no glyphs", () => {
     const calls = (joins: boolean) => {
       let whole = true;
-      const ctx = {
-        fillRect: vi.fn(),
-        drawImage: vi.fn(),
-        font: "",
-        fillStyle: "",
+      const ctx = mockContext({
         measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
         fillText: vi.fn((text: string) => {
           whole = text.length > 1;
@@ -508,14 +492,8 @@ describe("renderer and latency", () => {
         getImageData: vi.fn((_x: number, _y: number, width: number, height: number) => ({
           data: new Uint8ClampedArray(width * height * 4).fill(joins && whole ? 255 : 0),
         })),
-        setTransform: vi.fn(),
-        save: vi.fn(),
-        restore: vi.fn(),
-        beginPath: vi.fn(),
-        rect: vi.fn(),
-        clip: vi.fn(),
-      };
-      const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+      });
+      const canvas = canvasOf(ctx);
       const renderer = new TerminalRenderer(canvas(), defaultTheme, { family: "monospace", size: 14 }, canvas);
       ctx.fillText.mockClear();
       renderer.paint(frame(["ab->cd"]), false);
@@ -529,27 +507,16 @@ describe("renderer and latency", () => {
 
   it("with ligatures on, draws a joining font's run in one call and asks the context for them", () => {
     const paint = (textRendering: boolean) => {
-      const ctx: Record<string, unknown> = {
-        fillRect: vi.fn(),
-        drawImage: vi.fn(),
-        font: "",
-        fillStyle: "",
+      const ctx = mockContext({
         measureText: vi.fn((text: string) => ({ width: text.length * 8 })),
-        fillText: vi.fn(),
         // Every probe differs: the font joins glyphs.
         getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([Math.random() * 255]) })),
-        setTransform: vi.fn(),
-        save: vi.fn(),
-        restore: vi.fn(),
-        beginPath: vi.fn(),
-        rect: vi.fn(),
-        clip: vi.fn(),
-      };
-      if (textRendering) ctx.textRendering = "auto";
-      const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+        ...(textRendering ? { textRendering: "auto" } : {}),
+      });
+      const canvas = canvasOf(ctx);
       const font = { family: "monospace", size: 14, ligatures: true };
       new TerminalRenderer(canvas(), defaultTheme, font, canvas).paint(frame(["ab->cd"]), false);
-      return { drawn: (ctx.fillText as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]), ctx };
+      return { drawn: ctx.fillText.mock.calls.map((call) => call[0]), ctx };
     };
     const withSetting = paint(true);
     expect(withSetting.drawn).toContain("ab->cd");
@@ -558,23 +525,13 @@ describe("renderer and latency", () => {
   });
 
   it("draws emoji presentation with the color faces first and keeps a joined sequence whole", () => {
-    const ctx = {
-      fillRect: vi.fn(),
-      drawImage: vi.fn(),
+    const ctx = mockContext({
       textRendering: "auto",
-      font: "",
       measureText: vi.fn(() => ({ width: 8 })),
-      setTransform: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      beginPath: vi.fn(),
-      rect: vi.fn(),
-      clip: vi.fn(),
-      fillText: vi.fn(),
-    };
+    });
     const drawn: [string, string][] = [];
     ctx.fillText.mockImplementation((text: string) => drawn.push([text, ctx.font]));
-    const canvas = () => ({ getContext: () => ctx, style: {}, width: 0, height: 0 }) as unknown as HTMLCanvasElement;
+    const canvas = canvasOf(ctx);
     const font = { family: '"Mono", monospace', emoji: '"Noto Color Emoji", "Mono", monospace', size: 14 };
     // A wide default-emoji base, a ZWJ cluster from the daemon, then a text-default arrow.
     new TerminalRenderer(canvas(), defaultTheme, font, canvas).paint(
