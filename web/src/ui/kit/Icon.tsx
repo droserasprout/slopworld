@@ -1,6 +1,6 @@
 //! An action icon from the shared manifest (`assets/icons/manifest.toml`):
 //! a Codicon drawn as an inline SVG path in the
-//! current text color, or an emoji. Size follows the font size unless set.
+//! current text color, or an emoji. Size follows the font size.
 
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
@@ -8,7 +8,7 @@ import { CODICONS, EMOJI_ICONS, GLYPH_VIEWBOX, type IconSlot } from "../icons/gl
 
 export type { IconSlot };
 
-export function Icon(props: { slot: IconSlot; class?: string; size?: string }): JSX.Element {
+export function Icon(props: { slot: IconSlot; class?: string }): JSX.Element {
   // Read the slot inside JSX so an icon follows a slot that changes (fold, play/pause).
   const path = () => (CODICONS as Record<string, string>)[props.slot];
   return (
@@ -21,12 +21,7 @@ export function Icon(props: { slot: IconSlot; class?: string; size?: string }): 
       }
     >
       {(d) => (
-        <svg
-          class={["icon", props.class]}
-          viewBox={GLYPH_VIEWBOX}
-          aria-hidden="true"
-          style={props.size ? { width: props.size, height: props.size } : undefined}
-        >
+        <svg class={["icon", props.class]} viewBox={GLYPH_VIEWBOX} aria-hidden="true">
           <path d={d()} fill="currentColor" />
         </svg>
       )}

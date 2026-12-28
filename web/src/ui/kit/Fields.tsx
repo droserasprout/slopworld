@@ -49,7 +49,6 @@ export function TextInput(props: {
   monospace?: boolean;
   type?: "text" | "password" | "number" | "search";
   onInput: (value: string) => void;
-  onEnter?: () => void;
   autofocus?: boolean;
   disabled?: boolean;
 }) {
@@ -67,12 +66,6 @@ export function TextInput(props: {
         if (props.autofocus) queueMicrotask(() => el.focus());
       }}
       onInput={(e) => props.onInput(e.currentTarget.value)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" && props.onEnter) {
-          e.preventDefault();
-          props.onEnter();
-        }
-      }}
     />
   );
 }
@@ -116,19 +109,17 @@ export function TextArea(props: {
   );
 }
 
-/** A single-value choice; drawn as the kit's menu selector. */
 /** A labelled form row with the control right-aligned. */
 export function FormRow(props: {
   class?: string;
   label: string;
   hint?: string;
-  disabled?: boolean;
   /** Shown after the label text, e.g. a help button. */
   labelExtra?: JSX.Element;
   children: JSX.Element;
 }) {
   return (
-    <div class={["form-row", props.class, { disabled: props.disabled }]}>
+    <div class={["form-row", props.class]}>
       <span class="form-row-label" title={props.hint}>
         {props.label}
         {props.labelExtra}

@@ -6,11 +6,11 @@ import { Show } from "solid-js";
 import { FACE_GRID, faceFor, type Hat } from "./face";
 import "./faces.css";
 
-export function AgentFace(props: { seed: string; hat?: Hat; class?: string }): JSX.Element {
+export function AgentFace(props: { seed: string; hat?: Hat }): JSX.Element {
   const face = () => faceFor(props.seed, props.hat !== undefined);
   return (
     <svg
-      class={["agent-face", props.class]}
+      class="agent-face"
       viewBox={`0 0 ${FACE_GRID} ${FACE_GRID}`}
       shape-rendering="crispEdges"
       aria-hidden="true"

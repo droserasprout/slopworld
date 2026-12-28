@@ -22,7 +22,6 @@ export function ChoiceList(props: {
   choices: readonly Choice[];
   empty: string;
   onChange: (key: string, on: boolean) => void;
-  maxHeight?: string;
 }) {
   const grouped = () => {
     const rows: ({ heading: string } | Choice)[] = [];
@@ -35,7 +34,7 @@ export function ChoiceList(props: {
     return rows;
   };
   return (
-    <div class="choice-list" style={{ "max-height": props.maxHeight ?? "16rem" }}>
+    <div class="choice-list" style={{ "max-height": "16rem" }}>
       <Show when={props.choices.length > 0} fallback={<div class="choice-empty">{props.empty}</div>}>
         {/* Rows are rebuilt on every change; keying them keeps their DOM. */}
         <For each={grouped()} keyed={(row) => ("heading" in row ? `heading:${row.heading}` : `choice:${row.key}`)}>
