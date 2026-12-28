@@ -1,20 +1,21 @@
 use super::super::*;
 use super::*;
 
-fn agent(state: State, state_since: u64, last_change: u64) -> Live {
+fn agent(state: State, worked_ms: u64) -> Live {
     let mut live = Live::new(SessionCfg {
         name: "agent".into(),
         ..SessionCfg::default()
     });
     live.state = state;
-    live.state_since = state_since;
-    live.last_change = last_change;
+    let now = tokio::time::Instant::now();
+    live.working_since = (state == State::Working).then_some(now);
+    live.activity_at = Some(now + Duration::from_millis(worked_ms));
     live
 }
 
 #[test]
 fn a_turn_ends_when_a_working_agent_goes_idle() {
-    let live = agent(State::Working, 1_000, 61_000);
+    let live = agent(State::Working, 60_000);
     match SessionNotice::turn_end("agent", &live, State::Idle) {
         Some(SessionNotice::TurnEnded {
             name,
@@ -28,13 +29,47 @@ fn a_turn_ends_when_a_working_agent_goes_idle() {
     }
     assert!(SessionNotice::turn_end("agent", &live, State::Working).is_none());
     assert!(SessionNotice::turn_end("agent", &live, State::Down).is_none());
-    let idle = agent(State::Idle, 0, 0);
+    let idle = agent(State::Idle, 0);
     assert!(SessionNotice::turn_end("agent", &idle, State::Idle).is_none());
+}
+
+/// The wall clock runs on while the host is suspended, and can be set; neither is work.
+#[test]
+fn a_turn_does_not_count_wall_time_the_daemon_did_not_run() {
+    let mut live = agent(State::Working, 5_000);
+    live.state_since = 1_000;
+    live.last_change = 1_000 + 8 * 3_600_000;
+    assert_eq!(live.worked(), Duration::from_secs(5));
+}
+
+#[tokio::test]
+async fn a_turn_restored_after_a_daemon_restart_keeps_the_time_it_already_took() {
+    let mut live = agent(State::Down, 0);
+    let two_minutes_ago = crate::clock::unix_ms() - 120_000;
+    live.restore_state(State::Working, two_minutes_ago, Duration::ZERO);
+    assert!(
+        live.worked() >= Duration::from_secs(120),
+        "{:?}",
+        live.worked()
+    );
+    live.restore_state(State::Idle, 1, Duration::ZERO);
+    assert_eq!(live.worked(), Duration::ZERO);
+
+    // The host slept for most of it.
+    live.restore_state(State::Working, two_minutes_ago, Duration::from_secs(115));
+    assert!(
+        live.worked() < Duration::from_secs(30),
+        "{:?}",
+        live.worked()
+    );
+    // Earlier sleep, longer than the turn.
+    live.restore_state(State::Working, two_minutes_ago, Duration::from_secs(9_000));
+    assert_eq!(live.worked(), Duration::ZERO);
 }
 
 #[test]
 fn only_workers_the_user_spawned_report_turn_ends() {
-    let mut worker = agent(State::Working, 0, 60_000);
+    let mut worker = agent(State::Working, 60_000);
     worker.role = SessionRole::Agent(AgentLifetime::Temporary);
     worker.cfg.worker = true;
 
@@ -49,7 +84,7 @@ fn only_workers_the_user_spawned_report_turn_ends() {
 
 #[test]
 fn host_terminals_raise_no_session_notices() {
-    let mut live = agent(State::Working, 0, 60_000);
+    let mut live = agent(State::Working, 60_000);
     live.role = SessionRole::HostShell;
     assert!(SessionNotice::turn_end("shell", &live, State::Idle).is_none());
     assert!(SessionNotice::bell("shell", &live, 1).is_none());
@@ -57,7 +92,7 @@ fn host_terminals_raise_no_session_notices() {
 
 #[test]
 fn notices_use_the_label_when_one_is_set() {
-    let mut live = agent(State::Working, 0, 0);
+    let mut live = agent(State::Working, 0);
     live.cfg.label = Some("  Reviewer ".into());
     assert!(matches!(
         SessionNotice::bell("agent", &live, 1),

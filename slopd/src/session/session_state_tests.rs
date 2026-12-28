@@ -35,7 +35,7 @@ async fn future_epoch_timestamp_cannot_delay_monotonic_idle_deadline() {
         crate::application::catalogs::Catalog::Presets,
         crate::application::catalogs::Catalog::Jukebox,
     ] {
-        manager.application.catalogs.claim(catalog, unix_ms());
+        manager.application.catalogs.claim(catalog, Instant::now());
     }
     assert_eq!(
         manager.application.maintenance_delay(&manager).await,
@@ -64,25 +64,8 @@ async fn quiet_session() -> (Arc<SessionRuntime>, crate::emu::SessionEmu) {
         live.state_since = 0;
     }
     // Prevent unrelated polling from suspending retick before it reaches classification.
-    manager
-        .application
-        .catalogs
-        .config_checked
-        .store(u64::MAX, Ordering::Relaxed);
-    manager
-        .application
-        .catalogs
-        .presets_checked
-        .store(u64::MAX, Ordering::Relaxed);
-    manager
-        .application
-        .catalogs
-        .jukebox_checked
-        .store(u64::MAX, Ordering::Relaxed);
-    manager
-        .host_metadata
-        .checked
-        .store(u64::MAX, Ordering::Relaxed);
+    let later = Instant::now() + Duration::from_secs(3600);
+    assert!(manager.host_metadata.timer.claim(later));
     (manager, emu)
 }
 
@@ -288,16 +271,16 @@ async fn retick_does_not_classify_a_replacement_identity_with_matching_counters(
 async fn decay_notifies_a_finished_turn_only_after_the_minimum_work_time() {
     let (manager, _) = quiet_session().await;
     let mut events = manager.application.subscribe();
-    let decay = |since: u64, last: u64| {
+    let decay = |worked: Duration| {
         let manager = manager.clone();
         async move {
             {
                 let mut live = manager.live.write().await;
                 let row = live.get_mut("agent").unwrap();
                 row.state = State::Working;
-                row.state_since = since;
-                row.last_change = last;
-                row.activity_at = Some(Instant::now() - Duration::from_millis(IDLE_MS));
+                let last = Instant::now() - Duration::from_millis(IDLE_MS);
+                row.activity_at = Some(last);
+                row.working_since = Some(last - worked);
                 row.retick_seq = row.seq;
             }
             manager.retick().await;
@@ -313,9 +296,9 @@ async fn decay_notifies_a_finished_turn_only_after_the_minimum_work_time() {
     };
 
     // The default minimum is thirty seconds.
-    decay(1_000, 20_000).await;
+    decay(Duration::from_secs(19)).await;
     assert_eq!(turn_ends(&mut events), 0);
-    decay(1_000, 41_000).await;
+    decay(Duration::from_secs(40)).await;
     assert_eq!(turn_ends(&mut events), 1);
 }
 

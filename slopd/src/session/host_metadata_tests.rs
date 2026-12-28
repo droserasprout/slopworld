@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::transactions::ConfigMutation;
 use crate::session::{AgentLifetime, SessionRole};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 async fn finish_poll(manager: &SessionRuntime) {
     let task = manager.host_metadata.task.lock().await;

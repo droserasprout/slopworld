@@ -3,6 +3,7 @@ use super::catalogs::Catalog;
 use super::{Configuration, Event, Services};
 use crate::{clock::unix_ms, session::SessionRuntime};
 use std::{sync::Arc, time::Duration};
+use tokio::time::Instant;
 
 impl Services {
     pub(crate) fn spawn_maintenance(
@@ -29,7 +30,7 @@ impl Services {
     }
 
     async fn reload_if_due(&self, sessions: &Arc<SessionRuntime>, configuration: &Configuration) {
-        let now = unix_ms();
+        let now = Instant::now();
         if self.catalogs.claim(Catalog::Config, now) {
             // An unconditional reload would queue for the exclusive boundary, and the fair
             // lock would hold every later reader behind whichever one is slow.
@@ -85,10 +86,10 @@ impl Services {
     }
 
     pub(crate) async fn maintenance_delay(&self, sessions: &SessionRuntime) -> Duration {
-        let now = unix_ms();
-        Duration::from_millis(self.catalogs.deadline(now).saturating_sub(now))
+        self.catalogs
+            .due_in(Instant::now())
             .min(sessions.maintenance_delay().await)
-            .min(Duration::from_millis(1000 - now % 1000))
+            .min(Duration::from_millis(1000 - unix_ms() % 1000))
     }
     async fn maintain(
         &self,

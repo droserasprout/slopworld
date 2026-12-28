@@ -2,6 +2,7 @@
 //! Application HostRecords owns saved records; lifecycle owns launch/adoption.
 
 use super::*;
+use crate::clock::PollTimer;
 use std::collections::HashMap;
 use std::future::Future;
 
@@ -14,20 +15,31 @@ fn update_host_process(l: &mut Live, command: &str) -> bool {
     true
 }
 
+const HOST_METADATA_POLL: Duration = Duration::from_secs(2);
+
 /// Minimum time between two polled path saves of one host shell. The saved path is only a
 /// restore hint: live state and tmux follow every `cd` at once, while the durable record
 /// (a full configuration commit under the session boundary) trails by at most this long.
 pub(super) const HOST_PATH_SAVE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// Poll timing and the outstanding tmux metadata job.
-#[derive(Default)]
 pub(crate) struct HostMetadataPoll {
-    // Epoch milliseconds; limits polling across maintenance callers.
-    pub(super) checked: AtomicU64,
+    // Limits polling across maintenance callers.
+    pub(super) timer: PollTimer,
     // A slow listing must not overlap another or block activity classification.
     task: tokio::sync::Mutex<Option<JoinHandle<()>>>,
     // When each host shell's path was last saved. Never held across an await.
     pub(super) saved: std::sync::Mutex<HashMap<String, std::time::Instant>>,
+}
+
+impl Default for HostMetadataPoll {
+    fn default() -> Self {
+        Self {
+            timer: PollTimer::new(HOST_METADATA_POLL),
+            task: tokio::sync::Mutex::default(),
+            saved: std::sync::Mutex::default(),
+        }
+    }
 }
 
 impl HostMetadataPoll {

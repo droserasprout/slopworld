@@ -4,7 +4,6 @@
 use crate::clock::unix_ms;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -76,8 +75,8 @@ pub use view::{
 use crate::emu::strip_sgr;
 use input::merge_input;
 pub(crate) use input::{Input, QueuedInput};
-pub(crate) use validation::check_name;
 pub(crate) use validation::name_slug;
+pub(crate) use validation::{check_name, check_target};
 use validation::{free_name, free_project_name, slug};
 
 #[cfg(test)]
@@ -121,6 +120,9 @@ struct Live {
     activity_at: Option<tokio::time::Instant>,
     // State time is independent of pane redraws, which can continue several times a second.
     state_since: u64,
+    // When a Working state began, on the clock of activity_at: a host suspended mid-turn did
+    // no work, and a wall-clock step is not work either.
+    working_since: Option<tokio::time::Instant>,
     // Preserve the bell notification until a client subscribes. Its original frame is temporary.
     bell: bool,
     // The agent went idle since its last output, so its next output answers what it was
@@ -178,6 +180,7 @@ impl Live {
             last_change: 0,
             activity_at: None,
             state_since: 0,
+            working_since: None,
             bell: false,
             went_idle: false,
             prompts: capture::LivePrompts::default(),
@@ -200,7 +203,38 @@ impl Live {
         }
         self.state = s;
         self.state_since = unix_ms();
+        self.working_since = (s == State::Working).then(tokio::time::Instant::now);
         true
+    }
+
+    /// Take over the state an earlier daemon saved. Its displayed age carries over, and so
+    /// does the turn an agent is still working on; the idle decay restarts. The saved time is
+    /// wall time: `suspended`, all the host's sleep since it booted, comes off the turn, which
+    /// is then never too long.
+    fn restore_state(&mut self, state: State, state_since: u64, suspended: Duration) {
+        let now = unix_ms();
+        let instant = tokio::time::Instant::now();
+        self.state = state;
+        self.state_since = state_since;
+        if state == State::Working {
+            let age = Duration::from_millis(now.saturating_sub(state_since));
+            let worked = age.saturating_sub(suspended);
+            self.last_change = now;
+            self.activity_at = Some(instant);
+            self.working_since = Some(instant.checked_sub(worked).unwrap_or(instant));
+        } else {
+            self.last_change = 0;
+            self.activity_at = None;
+            self.working_since = None;
+        }
+    }
+
+    /// How long the current Working state has shown activity.
+    fn worked(&self) -> Duration {
+        match (self.working_since, self.activity_at) {
+            (Some(since), Some(last)) => last.saturating_duration_since(since),
+            _ => Duration::ZERO,
+        }
     }
 }
 

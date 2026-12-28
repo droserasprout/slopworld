@@ -6,7 +6,7 @@ async fn catalogs_still_wake_maintenance_without_live_sessions() {
     let services = &sessions.application;
     assert!(sessions.maintenance_delay().await > Duration::from_secs(60));
     assert_eq!(services.maintenance_delay(&sessions).await, Duration::ZERO);
-    let now = unix_ms();
+    let now = Instant::now();
     for catalog in [Catalog::Config, Catalog::Presets, Catalog::Jukebox] {
         assert!(services.catalogs.claim(catalog, now));
     }

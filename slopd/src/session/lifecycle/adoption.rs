@@ -1,6 +1,5 @@
 //! Recover surviving tmux panes: probe metadata, resolve fallbacks, then attach readers.
 
-use crate::clock::unix_ms;
 use crate::config::HostTerminalCfg;
 use crate::session::*;
 use futures::StreamExt;
@@ -382,26 +381,20 @@ impl SessionRuntime {
 
     /// Initialize a recovered row, preserving durable activity age.
     fn new_adopted_live(cfg: &Config, decision: &AdoptionDecision) -> Live {
-        let now = unix_ms();
         let mut l = Live::new(Self::adopted_session_cfg(cfg, decision));
         l.role = decision.identity.role();
         l.host_path.clone_from(&decision.host_path);
-        l.state = State::Working;
-        l.last_change = now;
-        l.activity_at = Some(tokio::time::Instant::now());
-        l.state_since = now;
-        if l.role.is_durable_agent()
-            && let Some(activity) = decision.activity
-        {
-            l.state = activity.state;
-            l.state_since = activity.state_since;
-            // Preserve displayed age; restart Working decay without a prior frame.
-            l.last_change = if activity.state == State::Working {
-                now
-            } else {
-                0
-            };
-            l.activity_at = (activity.state == State::Working).then(tokio::time::Instant::now);
+        match decision.activity.filter(|_| l.role.is_durable_agent()) {
+            Some(activity) => l.restore_state(
+                activity.state,
+                activity.state_since,
+                crate::clock::suspended(),
+            ),
+            None => {
+                l.set_state(State::Working);
+                l.last_change = l.state_since;
+                l.activity_at = l.working_since;
+            }
         }
         l
     }
@@ -458,15 +451,11 @@ impl SessionRuntime {
             return;
         }
         let Some(activity) = activity else { return };
-        l.state = activity.state;
-        l.state_since = activity.state_since;
-        // Restart Working decay from now while preserving the displayed state age.
-        l.last_change = if activity.state == State::Working {
-            unix_ms()
-        } else {
-            0
-        };
-        l.activity_at = (activity.state == State::Working).then(tokio::time::Instant::now);
+        l.restore_state(
+            activity.state,
+            activity.state_since,
+            crate::clock::suspended(),
+        );
     }
 
     /// Sample tmux dimensions; apply only if a reader has not appeared while awaiting.

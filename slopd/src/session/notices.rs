@@ -43,15 +43,15 @@ fn label(name: &str, l: &Live) -> String {
 }
 
 impl SessionNotice {
-    /// An agent going from Working to Idle. Call before `set_state` replaces `state_since`.
+    /// An agent going from Working to Idle. Call before `set_state` ends the Working state.
     pub(super) fn turn_end(name: &str, l: &Live, next: State) -> Option<Self> {
         let turn_ended = l.state == State::Working && next == State::Idle;
         (is_agent(l) && !agent_spawned(l) && turn_ended).then(|| {
             Self::TurnEnded {
                 name: name.to_owned(),
                 label: label(name, l),
-                // Idle is declared after a quiet interval; the last change ends the turn.
-                worked_ms: l.last_change.saturating_sub(l.state_since),
+                // Idle is declared after a quiet interval; the last activity ends the turn.
+                worked_ms: crate::clock::duration_ms(l.worked()),
             }
         })
     }
@@ -155,6 +155,8 @@ impl SessionRuntime {
                     body: format!("Worked for {}", duration(worked_ms)),
                     task_id: String::new(),
                     decision: None,
+                    about: Vec::new(),
+                    project: String::new(),
                 }
             }
             SessionNotice::NeedsInput {
@@ -170,6 +172,8 @@ impl SessionRuntime {
                     body: detail,
                     task_id: String::new(),
                     decision: None,
+                    about: Vec::new(),
+                    project: String::new(),
                 };
                 return self.raise_prompt(&prompt, draft).await;
             }
@@ -197,6 +201,8 @@ impl SessionRuntime {
             body: died_body(reason, screen),
             task_id: String::new(),
             decision: None,
+            about: Vec::new(),
+            project: String::new(),
         })
         .await;
     }
@@ -234,6 +240,8 @@ impl SessionRuntime {
             },
             task_id: task.id.clone(),
             decision: None,
+            about: Vec::new(),
+            project: String::new(),
         })
         .await;
     }

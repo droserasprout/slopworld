@@ -3,7 +3,6 @@
 
 use super::notices::SessionNotice;
 use super::*;
-use crate::clock::unix_ms;
 use tokio::time::Instant;
 
 pub(super) const IDLE_MS: u64 = 10_000;
@@ -11,7 +10,6 @@ pub(super) const IDLE_MS: u64 = 10_000;
 /// repainting mid-turn, so a quiet screen reads as Idle only after this long. Bounded, so a
 /// hung CLI still decays. Activity reports from the agent (SW-517, SW-560) replace this.
 pub(super) const WORKING_LINE_IDLE_MS: u64 = 600_000;
-pub(super) const HOST_METADATA_POLL_MS: u64 = 2_000;
 
 /// Down and uncaptured sessions need no timer. New frames need one bookkeeping pass.
 pub(super) fn classification_deadline(live: &Live, now: Instant) -> Option<Instant> {
@@ -148,23 +146,13 @@ impl SessionRuntime {
         self.retry_worker_failures().await;
         self.retry_capture_if_due().await;
 
-        let now = unix_ms();
         let has_hosts = self
             .live
             .read()
             .await
             .values()
             .any(|l| l.role.is_host() && l.state != State::Down);
-        let host_poll_due = has_hosts
-            && now.saturating_sub(
-                self.host_metadata
-                    .checked
-                    .load(std::sync::atomic::Ordering::Acquire),
-            ) >= HOST_METADATA_POLL_MS;
-        if host_poll_due {
-            self.host_metadata
-                .checked
-                .store(now, std::sync::atomic::Ordering::Release);
+        if has_hosts && self.host_metadata.timer.claim(Instant::now()) {
             self.start_host_metadata_poll().await;
         }
 
@@ -200,7 +188,6 @@ impl SessionRuntime {
                 lane = "retick",
                 elapsed_us = crate::clock::duration_us(started.elapsed()),
                 classified,
-                host_poll = host_poll_due,
                 "daemon retick"
             );
         }

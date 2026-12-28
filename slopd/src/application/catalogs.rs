@@ -1,16 +1,17 @@
 //! Reload scheduling for independent configuration, preset, and jukebox catalogs.
 
+use crate::clock::PollTimer;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
+use tokio::time::Instant;
 
-/// Catalogs retain separate timestamps because their reload deadlines differ.
+/// Each catalog has its own timer because their reload deadlines differ.
 pub(crate) struct CatalogState {
     presets_mtime: Mutex<Stamps>,
     jukebox_mtime: Mutex<Stamps>,
-    pub(crate) config_checked: AtomicU64,
-    pub(crate) presets_checked: AtomicU64,
-    pub(crate) jukebox_checked: AtomicU64,
+    config_poll: PollTimer,
+    presets_poll: PollTimer,
+    jukebox_poll: PollTimer,
 }
 
 impl CatalogState {
@@ -21,9 +22,9 @@ impl CatalogState {
         Self {
             presets_mtime: Mutex::new(Stamps::loaded(presets_mtime)),
             jukebox_mtime: Mutex::new(Stamps::loaded(jukebox_mtime)),
-            config_checked: AtomicU64::new(0),
-            presets_checked: AtomicU64::new(0),
-            jukebox_checked: AtomicU64::new(0),
+            config_poll: PollTimer::new(CFG_CHECK),
+            presets_poll: PollTimer::new(PRESETS_CHECK),
+            jukebox_poll: PollTimer::new(JUKEBOX_CHECK),
         }
     }
 }
@@ -66,31 +67,11 @@ impl Stamps {
 }
 
 // Check external configuration edits on the maintenance clock.
-const CFG_CHECK_MS: u64 = 2_000;
+const CFG_CHECK: Duration = Duration::from_secs(2);
 // Check preset files independently of configuration changes.
-const PRESETS_CHECK_MS: u64 = 2_000;
+const PRESETS_CHECK: Duration = Duration::from_secs(2);
 // Check station catalog edits without restarting playback.
-const JUKEBOX_CHECK_MS: u64 = 2_000;
-
-/// Claim one polling interval, even when maintenance callers overlap.
-fn claim_due(clock: &std::sync::atomic::AtomicU64, now: u64, period: u64) -> bool {
-    let last = clock.load(Ordering::Acquire);
-    if now.saturating_sub(last) < period {
-        return false;
-    }
-    clock
-        .compare_exchange(last, now, Ordering::AcqRel, Ordering::Acquire)
-        .is_ok()
-}
-
-/// Return an epoch-millisecond deadline, or zero when the polling interval has elapsed.
-pub(crate) fn next_periodic_deadline(last: u64, period: u64, now: u64) -> u64 {
-    if now.saturating_sub(last) >= period {
-        0
-    } else {
-        last.saturating_add(period)
-    }
-}
+const JUKEBOX_CHECK: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy)]
 pub(crate) enum Catalog {
@@ -120,24 +101,21 @@ impl CatalogState {
         }
         state
     }
-    pub(crate) fn claim(&self, catalog: Catalog, now: u64) -> bool {
-        let (clock, period) = match catalog {
-            Catalog::Config => (&self.config_checked, CFG_CHECK_MS),
-            Catalog::Presets => (&self.presets_checked, PRESETS_CHECK_MS),
-            Catalog::Jukebox => (&self.jukebox_checked, JUKEBOX_CHECK_MS),
-        };
-        claim_due(clock, now, period)
+    /// Claim a catalog's poll when it is due, once among overlapping callers.
+    pub(crate) fn claim(&self, catalog: Catalog, now: Instant) -> bool {
+        match catalog {
+            Catalog::Config => &self.config_poll,
+            Catalog::Presets => &self.presets_poll,
+            Catalog::Jukebox => &self.jukebox_poll,
+        }
+        .claim(now)
     }
-    pub(crate) fn deadline(&self, now: u64) -> u64 {
-        [
-            (&self.config_checked, CFG_CHECK_MS),
-            (&self.presets_checked, PRESETS_CHECK_MS),
-            (&self.jukebox_checked, JUKEBOX_CHECK_MS),
-        ]
-        .into_iter()
-        .map(|(clock, period)| next_periodic_deadline(clock.load(Ordering::Acquire), period, now))
-        .min()
-        .unwrap_or(0)
+    /// Time until the first catalog poll is due.
+    pub(crate) fn due_in(&self, now: Instant) -> Duration {
+        self.config_poll
+            .due_in(now)
+            .min(self.presets_poll.due_in(now))
+            .min(self.jukebox_poll.due_in(now))
     }
     /// Blocking: scans disk under the stamp mutex.
     pub(crate) fn reload_presets_if_changed(&self) -> bool {
