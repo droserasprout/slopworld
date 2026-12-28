@@ -1,6 +1,6 @@
-//! Run routes' callers, permissions and wire projection (SW-690 M2). The engine
-//! (`flows::engine`) owns runs; this module decides who may read, start and act on them and
-//! shapes `RunSummary`, `RunDetail` and call transcripts.
+//! Run routes' permissions and wire projection (SW-690 M2). The engine
+//! (`flows::engine`) owns runs; `flows::access` resolves what a caller may read, the engine's
+//! `Starter` what it may start and act on; this module scopes lists by them and shapes `RunSummary`, `RunDetail` and call transcripts.
 //!
 //! Permissions: the user (root, as `host`) may do everything. An agent's `flows` permission
 //! decides: `deny` nothing; `project` reads the runs of its project, and starts and acts on
@@ -8,6 +8,7 @@
 use super::{App, err};
 use crate::api::protobuf::ApiError;
 use crate::config::ProjectScope;
+use crate::flows::access::Caller;
 use crate::flows::engine::actions::ActError;
 use crate::flows::engine::daemon::DaemonEngine;
 use crate::flows::engine::runs::JournalEntry;
@@ -19,62 +20,18 @@ use axum::http::StatusCode;
 use serde_json::Value as Json;
 use std::sync::Arc;
 
-/// Who calls a flow or run route.
-pub(super) enum FlowCaller {
-    Host,
-    Agent {
-        name: String,
-        identity: String,
-        /// ID of the session's project, when it has one.
-        project: Option<String>,
-        access: ProjectScope,
-    },
-}
-
-impl FlowCaller {
-    /// Whether the caller may read runs of `project`.
-    pub(super) fn reads(&self, project: &str) -> bool {
-        match self {
-            FlowCaller::Host => true,
-            FlowCaller::Agent {
-                project: own,
-                access,
-                ..
-            } => access.reaches(own.as_deref() == Some(project)),
-        }
-    }
-
-    /// Whether the caller may act on runs of `project`; the refusal says why.
-    pub(super) fn may_change(&self, project: &str) -> Result<(), ApiError> {
-        let FlowCaller::Agent {
-            project: own,
-            access,
-            ..
-        } = self
-        else {
-            return Ok(());
-        };
-        let forbidden = |message: &str| Err(err(StatusCode::FORBIDDEN, message.to_owned()));
-        if !access.allowed() {
-            return forbidden("Running flows needs the flows permission.");
-        }
-        if !access.reaches(own.as_deref() == Some(project)) {
-            return forbidden("This agent acts only on flows of its own project.");
-        }
-        Ok(())
-    }
-
+impl Caller {
     /// The project filter for a run list asked for `asked`: as asked for the host and an agent
     /// whose `flows` reaches every project; another agent's is always its own project. `None`: nothing to list (another project, or no `flows`).
     pub(super) fn run_scope(&self, asked: Option<String>) -> Option<Option<String>> {
         match self {
-            FlowCaller::Host
-            | FlowCaller::Agent {
-                access: ProjectScope::All,
-                ..
-            } => Some(asked),
-            FlowCaller::Agent { project, .. } => {
-                let own = project.clone().filter(|own| self.reads(own))?;
+            Caller::Host => Some(asked),
+            Caller::Agent(agent) if agent.access == ProjectScope::All => Some(asked),
+            Caller::Agent(agent) => {
+                let own = agent
+                    .project
+                    .clone()
+                    .filter(|own| self.may_read(own).is_ok())?;
                 asked.is_none_or(|asked| asked == own).then_some(Some(own))
             }
         }
@@ -84,16 +41,11 @@ impl FlowCaller {
     /// project and its `flows` permission.
     pub(super) fn fingerprint(&self) -> Json {
         match self {
-            FlowCaller::Host => Json::from("host"),
-            FlowCaller::Agent {
-                identity,
-                project,
-                access,
-                ..
-            } => serde_json::json!({
-                "identity": identity,
-                "project": project,
-                "access": format!("{access:?}"),
+            Caller::Host => Json::from("host"),
+            Caller::Agent(agent) => serde_json::json!({
+                "identity": agent.identity,
+                "project": agent.project,
+                "access": format!("{:?}", agent.access),
             }),
         }
     }
@@ -102,12 +54,10 @@ impl FlowCaller {
     /// against a flow read here first: the flow can change in between).
     pub(super) fn starter(&self) -> Starter {
         match self {
-            FlowCaller::Host => Starter::Host,
-            FlowCaller::Agent {
-                project, access, ..
-            } => Starter::Agent {
-                project: project.clone(),
-                access: *access,
+            Caller::Host => Starter::Host,
+            Caller::Agent(agent) => Starter::Agent {
+                project: agent.project.clone(),
+                access: agent.access,
             },
         }
     }
@@ -115,32 +65,10 @@ impl FlowCaller {
     /// The calling agent's name, for `param.agent(default="attached")`.
     pub(super) fn agent_name(&self) -> Option<String> {
         match self {
-            FlowCaller::Host => None,
-            FlowCaller::Agent { name, .. } => Some(name.clone()),
+            Caller::Host => None,
+            Caller::Agent(agent) => Some(agent.name.clone()),
         }
     }
-}
-
-/// The caller `task_principal` resolved (handlers resolve it themselves), with its project
-/// and `flows` permission.
-pub(super) async fn flow_caller(m: &App, name: &str) -> Result<FlowCaller, ApiError> {
-    if name == crate::tasks::HOST {
-        return Ok(FlowCaller::Host);
-    }
-    let session = m
-        .sessions
-        .session_cfg(name)
-        .await
-        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "task session no longer exists"))?;
-    let config = m.config_authority.snapshot().await;
-    Ok(FlowCaller::Agent {
-        name: name.to_owned(),
-        access: config.acting_permissions(&session).flows,
-        project: config
-            .project(&session.project)
-            .map(|project| project.id.clone()),
-        identity: session.state_id,
-    })
 }
 
 /// The running engine.

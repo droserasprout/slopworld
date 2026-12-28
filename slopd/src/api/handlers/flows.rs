@@ -2,7 +2,7 @@
 //! `shared/slopworld.proto`; these handlers own caller resolution and projection only. Flows
 //! go through the flow store (`application::flows`), which owns their policy; checking
 //! (`check_flow`) runs the engine's check pipeline; starts, dry runs and runs go through the
-//! engine (`flows::engine`, callers and projection in `flow_runs`). Decisions and the Inbox
+//! engine (`flows::engine`, permissions and projection in `flow_runs`). Decisions and the Inbox
 //! (M4) go through `application::inbox`. Callers resolve their task identity first, so
 //! `caller: true` routes keep the same admission.
 use super::flow_runs;
@@ -426,7 +426,7 @@ pub(crate) async fn dry_run_flow(
     Path((project, name)): Path<(String, String)>,
     Proto(q): Proto<wire::FlowDryRun>,
 ) -> ApiResult<wire::FlowDryRunReply> {
-    let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
     let project_id = known_project(&m, &project, &name).await?;
     let event = match q.outbox.trim() {
@@ -496,7 +496,7 @@ pub(crate) async fn start_flow(
     Proto(q): Proto<wire::FlowStart>,
 ) -> ApiResult<wire::RunSummary> {
     let caller_name = task_principal(&cap, &headers)?;
-    let caller = flow_runs::flow_caller(&m, &caller_name).await?;
+    let caller = flow_caller(&m, &caller_name).await?;
     let engine = flow_runs::engine(&m)?;
     let project_id = known_project(&m, &project, &name).await?;
     let by = crate::application::flow_events::admitted(&m.sessions, &cap, &caller_name).await;
@@ -548,7 +548,7 @@ pub(crate) async fn list_runs(
     headers: HeaderMap,
     Query(q): Query<RunsQuery>,
 ) -> ApiResult<wire::RunsReply> {
-    let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
     // Read before the query: a run that changes meanwhile moves it again.
     let engine_revision = engine.revision();
@@ -606,7 +606,7 @@ pub(crate) async fn list_runs(
     Ok(Proto(wire::RunsReply {
         runs: runs
             .iter()
-            .filter(|view| caller.reads(&view.row.project))
+            .filter(|view| caller.may_read(&view.row.project).is_ok())
             .map(flow_runs::summary)
             .collect(),
         revision,
@@ -621,13 +621,13 @@ pub(crate) async fn one_run(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> ApiResult<wire::RunDetail> {
-    let caller = flow_runs::flow_caller(&m, &task_principal(&cap, &headers)?).await?;
+    let caller = flow_caller(&m, &task_principal(&cap, &headers)?).await?;
     let engine = flow_runs::engine(&m)?;
     let detail = engine
         .run_detail(&id)
         .await
         .map_err(flow_runs::internal)?
-        .filter(|detail| caller.reads(&detail.view.row.project))
+        .filter(|detail| caller.may_read(&detail.view.row.project).is_ok())
         .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
     Ok(Proto(flow_runs::detail(&detail)))
 }
@@ -641,15 +641,18 @@ pub(crate) async fn act_on_run(
     Proto(q): Proto<wire::RunAction>,
 ) -> ApiResult<wire::RunSummary> {
     let caller_name = task_principal(&cap, &headers)?;
-    let caller = flow_runs::flow_caller(&m, &caller_name).await?;
+    let caller = flow_caller(&m, &caller_name).await?;
     let engine = flow_runs::engine(&m)?;
     let row = engine
         .run_row(&id)
         .await
         .map_err(flow_runs::internal)?
-        .filter(|row| caller.reads(&row.project))
+        .filter(|row| caller.may_read(&row.project).is_ok())
         .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
-    caller.may_change(&row.project)?;
+    caller
+        .starter()
+        .may_run(&row.project)
+        .map_err(flow_runs::start_error)?;
     let action = match q.action.trim() {
         "cancel" => RunAction::Cancel,
         "retry" => RunAction::Retry,

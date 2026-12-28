@@ -2,6 +2,7 @@ use super::*;
 use crate::api::protobuf::Proto;
 use crate::config::{Config, ProjectCfg};
 use crate::credentials::Cap;
+use crate::flows::access::AgentCaller;
 use crate::flows::api::call::Call;
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::HeaderMap;
@@ -9,33 +10,40 @@ use serde_json::json;
 
 const OWN: &str = "0123456789abcdef";
 
-fn agent(access: ProjectScope) -> FlowCaller {
-    FlowCaller::Agent {
+fn agent(access: ProjectScope) -> Caller {
+    Caller::Agent(AgentCaller {
         name: "alice".into(),
         identity: "aaaaaaaaaaaaaaaa".into(),
         project: Some(OWN.into()),
         access,
-    }
+    })
+}
+
+fn may_run(caller: &Caller, project: &str) -> Result<(), ApiError> {
+    caller.starter().may_run(project).map_err(start_error)
 }
 
 #[test]
 fn the_host_reads_and_changes_every_run() {
-    assert!(FlowCaller::Host.reads("any"));
-    FlowCaller::Host.may_change("any").unwrap();
-    assert_eq!(FlowCaller::Host.agent_name(), None);
+    Caller::Host.may_read("any").unwrap();
+    may_run(&Caller::Host, "any").unwrap();
+    assert_eq!(Caller::Host.agent_name(), None);
 }
 
 #[test]
 fn an_agents_flows_permission_decides_what_it_reads_and_changes() {
     let denied = agent(ProjectScope::Deny);
-    assert!(!denied.reads(OWN));
-    assert_eq!(denied.may_change(OWN).unwrap_err().0, StatusCode::FORBIDDEN);
+    assert!(!denied.may_read(OWN).is_ok());
+    assert_eq!(may_run(&denied, OWN).unwrap_err().0, StatusCode::FORBIDDEN);
 
     let allowed = agent(ProjectScope::Project);
-    assert!(allowed.reads(OWN));
-    assert!(!allowed.reads("elsewhere"), "only its own project's runs");
-    allowed.may_change(OWN).unwrap();
-    let (_, Proto(message)) = allowed.may_change("elsewhere").unwrap_err();
+    allowed.may_read(OWN).unwrap();
+    assert!(
+        !allowed.may_read("elsewhere").is_ok(),
+        "only its own project's runs"
+    );
+    may_run(&allowed, OWN).unwrap();
+    let (_, Proto(message)) = may_run(&allowed, "elsewhere").unwrap_err();
     assert_eq!(
         message.error,
         "This agent acts only on flows of its own project."
@@ -43,15 +51,15 @@ fn an_agents_flows_permission_decides_what_it_reads_and_changes() {
     assert_eq!(allowed.agent_name().as_deref(), Some("alice"));
 
     let everywhere = agent(ProjectScope::All);
-    assert!(everywhere.reads("elsewhere"));
-    everywhere.may_change("elsewhere").unwrap();
+    everywhere.may_read("elsewhere").unwrap();
+    may_run(&everywhere, "elsewhere").unwrap();
 }
 
 #[test]
 fn an_agent_lists_runs_of_its_own_project_unless_it_reaches_all() {
-    assert_eq!(FlowCaller::Host.run_scope(None), Some(None));
+    assert_eq!(Caller::Host.run_scope(None), Some(None));
     assert_eq!(
-        FlowCaller::Host.run_scope(Some("x".into())),
+        Caller::Host.run_scope(Some("x".into())),
         Some(Some("x".into()))
     );
     let own = agent(ProjectScope::Project);

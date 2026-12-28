@@ -94,10 +94,14 @@ impl Starter {
         }
     }
 
-    /// Whether this starter may start (or dry-run) `flow`: the user, triggers and runs any
-    /// flow; an agent those its `flows` permission reaches.
-    fn authorize(&self, flow: &FlowEntry) -> Result<(), StartError> {
-        let Starter::Agent { project, access } = self else {
+    /// Whether this starter may start, dry-run or act on runs of the flows of `project` (an
+    /// ID): the user, triggers and runs any; an agent those its `flows` permission reaches.
+    pub(crate) fn may_run(&self, project: &str) -> Result<(), StartError> {
+        let Starter::Agent {
+            project: own,
+            access,
+        } = self
+        else {
             return Ok(());
         };
         if !access.allowed() {
@@ -105,7 +109,7 @@ impl Starter {
                 "Running flows needs the flows permission.".to_owned(),
             ));
         }
-        if !access.reaches(project.as_deref() == Some(flow.project.as_str())) {
+        if !access.reaches(own.as_deref() == Some(project)) {
             return Err(StartError::Forbidden(
                 "This agent acts only on flows of its own project.".to_owned(),
             ));
@@ -397,7 +401,7 @@ impl<X: Executor + 'static> Engine<X> {
             .flow(project, name)
             .await?
             .ok_or_else(|| StartError::NotFound(format!("no flow {name} in this project")))?;
-        starter.authorize(&flow)?;
+        starter.may_run(&flow.project)?;
         let declaration = flow.declaration.clone().ok_or_else(|| {
             StartError::Refused(format!("flow {name} does not declare itself with flow()"))
         })?;
