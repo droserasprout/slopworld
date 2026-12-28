@@ -63,10 +63,11 @@ const OST_PLAYLIST: &str = "https://slopworld.space/ost/ost.m3u";
 /// learn only whether it is a playlist, which they play one entry at a time.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Stream {
+    #[serde(default)]
     pub rate: u32,
     #[serde(default)]
     pub key: String,
-    #[serde(skip_serializing)]
+    #[serde(default)]
     pub url: String,
 }
 
@@ -106,25 +107,21 @@ pub struct Catalog {
     pub stations: Vec<Station>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+/// A station file as it is saved: the serialized [`Station`] is the public catalog entry,
+/// which hides stream URLs.
+#[derive(Serialize)]
 struct FileStation {
-    #[serde(default)]
     id: String,
-    #[serde(default)]
     default_rate: u32,
-    #[serde(default)]
     metadata: Metadata,
-    #[serde(rename = "stream", default)]
+    #[serde(rename = "stream")]
     streams: Vec<FileStream>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize)]
 struct FileStream {
-    #[serde(default)]
     rate: u32,
-    #[serde(default)]
     key: String,
-    #[serde(default)]
     url: String,
 }
 
@@ -341,28 +338,8 @@ fn valid_id(id: &str) -> Result<()> {
 }
 
 fn parse(text: &str, path: &Path) -> Result<Station> {
-    let raw: FileStation = crate::shared::secret_toml::from_str(text)
+    let station = crate::shared::secret_toml::from_str(text)
         .with_context(|| format!("parsing {}", path.display()))?;
-
-    let station = Station {
-        id: raw.id,
-        default_rate: raw.default_rate,
-        metadata: raw.metadata,
-        streams: raw
-            .streams
-            .into_iter()
-            .map(|stream| Stream {
-                rate: stream.rate,
-                key: if stream.key.is_empty() {
-                    stream.rate.to_string()
-                } else {
-                    stream.key
-                },
-                url: stream.url,
-            })
-            .collect(),
-    };
-
     normalize(station, Some(path))
 }
 
