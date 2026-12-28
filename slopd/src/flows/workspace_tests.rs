@@ -19,6 +19,7 @@ fn column(name: &str, role: Option<&str>) -> ColumnRef {
         id: name.to_lowercase(),
         name: name.into(),
         role: role.map(str::to_owned),
+        shadowed: None,
     }
 }
 

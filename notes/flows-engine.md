@@ -119,7 +119,8 @@ wins:
 
 What one outcome changes commits in one transaction. An end that leaves work behind writes
 the final status together with a `cleanups` row. The run's lane then settles worker
-reservations, withdraws questions and, for a cancel, cancels the tasks the run sent. It
+reservations, withdraws questions and, for a cancel, cancels the tasks the run sent and the
+checks it started. A `checks.run` that times out cancels its checks too. The cleanup
 retries until all of that is done (`engine/actions.rs`).
 
 A cancel takes the run's lock. A step holds the same lock from its final checks until the

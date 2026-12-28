@@ -595,6 +595,8 @@ pub(crate) struct FakeExecutor {
     /// Events `check` saw.
     pub(crate) checked: Mutex<Vec<(String, Option<i64>)>>,
     pub(crate) cancelled: Mutex<Vec<String>>,
+    /// The waits the engine timed out.
+    pub(crate) timed_out: Mutex<Vec<WaitSpec>>,
     /// How many next `cancel` cleanups fail.
     pub(crate) cancel_failures: AtomicU32,
     /// Calls that block until released (a long call during which the run is cancelled).
@@ -732,6 +734,10 @@ impl Executor for Arc<FakeExecutor> {
 
     fn repeatable(&self, call: &Call) -> bool {
         call.name.ends_with(".get")
+    }
+
+    async fn timed_out(&self, spec: &WaitSpec) {
+        lock(&self.timed_out).push(spec.clone());
     }
 
     async fn cancel(&self, ctx: &RunContext) -> anyhow::Result<()> {

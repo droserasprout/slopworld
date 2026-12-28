@@ -41,11 +41,18 @@ pub(crate) enum Launch {
 pub(crate) struct CheckState {
     store: Mutex<Store>,
     slots: Arc<Semaphore>,
-    /// A sender per unfinished run; `true` cancels it.
-    cancels: Mutex<HashMap<String, watch::Sender<bool>>>,
+    cancels: Mutex<HashMap<String, Unfinished>>,
     /// Counts ended runs, so a waiter wakes when any run ends.
     ended: watch::Sender<u64>,
     launch: Launch,
+}
+
+/// An unfinished run, as [`Checks`] cancels it.
+struct Unfinished {
+    /// `true` cancels the run.
+    cancel: watch::Sender<bool>,
+    /// Who started it, or queued it again after a restart.
+    actor: Actor,
 }
 
 impl CheckState {
@@ -269,7 +276,16 @@ impl Checks {
             .lock()
             .await
             .get(id)
-            .is_some_and(|sender| sender.send(true).is_ok())
+            .is_some_and(|run| run.cancel.send(true).is_ok())
+    }
+
+    /// Cancels every unfinished run `actor` started.
+    pub(crate) async fn cancel_started_by(&self, actor: &Actor) {
+        for run in self.state().cancels.lock().await.values() {
+            if run.actor == *actor {
+                run.cancel.send_replace(true);
+            }
+        }
     }
 
     async fn select(&self, project: &str, selector: &str) -> Result<Target> {
@@ -407,12 +423,16 @@ impl Checks {
     /// Starts a queued run's task, which owns the run from here. The caller holds the store,
     /// so nothing sees the run queued before it can be cancelled.
     async fn spawn_run(&self, id: &str, target: Target, check: CheckCfg, actor: Actor) {
-        let (sender, receiver) = watch::channel(false);
+        let (cancel, receiver) = watch::channel(false);
+        let unfinished = Unfinished {
+            cancel,
+            actor: actor.clone(),
+        };
         self.state()
             .cancels
             .lock()
             .await
-            .insert(id.to_owned(), sender);
+            .insert(id.to_owned(), unfinished);
         let task = RunTask {
             app: self.app.clone(),
             id: id.to_owned(),

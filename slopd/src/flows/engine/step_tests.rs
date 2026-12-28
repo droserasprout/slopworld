@@ -98,6 +98,7 @@ async fn a_wait_past_its_deadline_times_out_and_fails_the_run_at_the_call() {
         journal[1].outcome,
         Some(Outcome::Error("timeout after 1h".to_owned()))
     );
+    assert_eq!(*h.exec().timed_out.lock().unwrap(), [task_wait()]);
 }
 
 #[tokio::test]

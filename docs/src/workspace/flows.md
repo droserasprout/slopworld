@@ -78,8 +78,8 @@ flow(
 | `checks.finished(passed=)` | A check run ends. |
 
 Filters are optional. Columns match by role (`backlog`, `ready`, `in_progress`, `review`,
-`blocked`, `done`) or by name. A flow does not trigger on its own changes unless it sets
-`self_trigger=True`.
+`blocked`, `done`) or by name. A role wins over a column that is only named like it. A flow
+does not trigger on its own changes unless it sets `self_trigger=True`.
 
 ### Inputs
 
@@ -256,8 +256,8 @@ The run page shows:
 - its inputs and its log (`print` output).
 
 The **⋯** menu acts on the run. **Cancel run** withdraws a live run's decisions and cancels
-open tasks it sent. Agents, worktrees and tasks it created stay. **Send fixes to** picks the
-agent that gets its fix tasks from now on. An ended run has [**Remove run**](#removing-runs)
+open tasks it sent and checks it started. Agents, worktrees and tasks it created stay.
+**Send fixes to** picks the agent that gets its fix tasks from now on. An ended run has [**Remove run**](#removing-runs)
 instead. Right-click a run in a list, or hold it on a touch screen, for the same actions and
 to open the run or, in Flows, its flow.
 

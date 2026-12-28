@@ -229,3 +229,65 @@ async fn a_card_named_twice_is_edited_once() {
         .count();
     assert_eq!(comments, 1);
 }
+
+/// The done role sits on "Released", right of a column that is only named "Done".
+#[tokio::test]
+async fn a_role_means_its_holder_and_not_a_column_named_like_it() {
+    let fixture = Fixture::new(&[]).await;
+    let project = super::super::tests::PROJECT;
+    let edit = async |edit: crate::shared::wire::BoardEdit| {
+        fixture
+            .app
+            .services
+            .boards
+            .run(
+                vec![(project.into(), "repo".into())],
+                Some((edit, "host".into())),
+            )
+            .await
+            .unwrap()
+            .boards
+            .remove(0)
+    };
+    let board = edit(crate::shared::wire::BoardEdit {
+        action: "add-column".into(),
+        board: project.into(),
+        text: "Released".into(),
+        ..Default::default()
+    })
+    .await;
+    let id = |name: &str| {
+        let column = board.columns.iter().find(|column| column.name == name);
+        column.unwrap().id.clone()
+    };
+    for (column, role) in [("Done", ""), ("Released", "done")] {
+        edit(crate::shared::wire::BoardEdit {
+            action: "set-column-role".into(),
+            board: project.into(),
+            column: id(column),
+            text: role.into(),
+            ..Default::default()
+        })
+        .await;
+    }
+
+    let created = fixture.card("Created", "done").await;
+    assert_eq!(created.column_name, "Released");
+    let mut ctx = fixture.ctx();
+    let moved = async |ctx: &crate::flows::exec::RunContext, column: &str| {
+        let args = json!({"cards": created.key, "column": column});
+        fixture.value(ctx, "card.update", args).await[0]["column_name"].clone()
+    };
+    // Written as the column's name and not as the role, it is the column's name.
+    ctx.index = 2;
+    assert_eq!(moved(&ctx, "Done").await, "Done");
+    let args = json!({"cards": created.key, "column": "done"});
+    let waiting = fixture
+        .execute(&ctx, "card.wait_column", args.clone())
+        .await;
+    assert!(matches!(waiting, Executed::Wait { .. }), "{waiting:?}");
+    ctx.index = 3;
+    assert_eq!(moved(&ctx, "done").await, "Released");
+    let there = fixture.value(&ctx, "card.wait_column", args).await;
+    assert_eq!(there["column_name"], "Released");
+}

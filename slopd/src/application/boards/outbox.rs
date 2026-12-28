@@ -148,16 +148,20 @@ fn card_ref(tx: &Transaction<'_>, card: &str) -> Result<CardRef> {
 fn column_ref(tx: &Transaction<'_>, column: &str) -> Result<ColumnRef> {
     let found = tx
         .prepare_cached(
-            "SELECT columns.name,column_roles.role FROM columns
+            "SELECT columns.name,column_roles.role,
+                 (SELECT other.role FROM column_roles other WHERE other.board=columns.board
+                  AND other.col!=columns.id AND other.role=lower(columns.name))
+             FROM columns
              LEFT JOIN column_roles ON column_roles.col=columns.id WHERE columns.id=?",
         )?
-        .query_row([column], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row([column], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?;
-    let (name, role) = found.unwrap_or_default();
+    let (name, role, shadowed) = found.unwrap_or_default();
     Ok(ColumnRef {
         id: column.to_owned(),
         name,
         role,
+        shadowed,
     })
 }
 

@@ -89,6 +89,34 @@ fn adding_a_card_names_it_and_its_column_with_role() {
 }
 
 #[test]
+fn a_column_named_like_a_role_another_holds_says_so_in_its_events() {
+    let mut db = Connection::open_in_memory().unwrap();
+    let (tx, columns) = board(&mut db);
+    let done = columns.last().unwrap();
+    let role = |column: &str, role: &str| {
+        let set = BoardEdit {
+            column: column.into(),
+            ..edit("set-column-role", "", role)
+        };
+        edits::apply(&tx, &set, "host").unwrap();
+    };
+    let shadowed = |title: &str| {
+        add(&tx, done, title);
+        match events(&tx).pop().unwrap().kind {
+            EventKind::CardCreated { column, .. } => (column.name, column.role, column.shadowed),
+            other => panic!("{other:?}"),
+        }
+    };
+    let role_of = |name: &str| Some(name.to_owned());
+    assert_eq!(shadowed("a"), ("Done".into(), role_of("done"), None));
+    role(done, "");
+    assert_eq!(shadowed("b"), ("Done".into(), None, None));
+    role(&columns[0], "");
+    role(&columns[0], "done");
+    assert_eq!(shadowed("c"), ("Done".into(), None, role_of("done")));
+}
+
+#[test]
 fn field_edits_write_updated_assigned_and_labeled_and_repeats_write_none() {
     let mut db = Connection::open_in_memory().unwrap();
     let (tx, _, one) = with_card(&mut db);

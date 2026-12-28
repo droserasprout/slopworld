@@ -55,9 +55,11 @@ impl Column {
         }
     }
 
-    /// A column filter: a role, or a name without regard to case (`ColumnRef::matches`).
-    fn matches(&self, wanted: &str) -> bool {
-        (!self.role.is_empty() && self.role == wanted) || self.name.eq_ignore_ascii_case(wanted)
+    /// A column filter among its board's `columns`: a role, or a name without regard to case
+    /// unless another column holds the role it spells (`ColumnRef::matches`).
+    fn matches(&self, wanted: &str, columns: &[Column]) -> bool {
+        let holds = |column: &Column| !column.role.is_empty() && column.role == wanted;
+        holds(self) || (self.name.eq_ignore_ascii_case(wanted) && !columns.iter().any(holds))
     }
 }
 
@@ -108,7 +110,7 @@ impl Placed {
     fn column_id(&self, wanted: &str) -> Result<String> {
         self.columns
             .iter()
-            .find(|column| column.matches(wanted))
+            .find(|column| column.matches(wanted, &self.columns))
             .map(|column| column.id.clone())
             .ok_or_else(|| {
                 anyhow!(
@@ -412,7 +414,7 @@ async fn create(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
     let columns = boards.project_board(app, ctx).await?;
     let column = columns
         .iter()
-        .find(|column| column.matches(&args.column))
+        .find(|column| column.matches(&args.column, &columns))
         .ok_or_else(|| {
             anyhow!(
                 "the project's board has no column {} (its columns: {})",
@@ -591,7 +593,7 @@ async fn wait_column(app: &Application, ctx: &RunContext, call: &Call) -> Result
 fn in_column(places: &[Placed], column: &str) -> Option<values::Card> {
     places
         .iter()
-        .all(|place| place.column.matches(column))
+        .all(|place| place.column.matches(column, &place.columns))
         .then(|| places.first().map(Placed::value))
         .flatten()
 }

@@ -40,6 +40,7 @@ use super::events::WorkspaceEvent;
 use super::exec::{Checked, ChildRuns, Executed, Executor, RunContext};
 use super::store::{FlowMode, Outcome, WaitSpec};
 use crate::application::Application;
+use crate::application::checks::Checks;
 use crate::config::ProjectCfg;
 
 /// The executor the engine drives. `runs` is the engine's side of child runs.
@@ -128,10 +129,21 @@ impl<R: ChildRuns> Executor for DaemonExecutor<R> {
         )
     }
 
+    /// A check has one slot on the host, so one nobody waits for would hold up every other.
+    /// Tasks and child runs go on: they are work of their own.
+    async fn timed_out(&self, spec: &WaitSpec) {
+        if let WaitSpec::Check { runs } = spec {
+            crate::application::finish_gate::cancel_runs(&self.app, runs).await;
+        }
+    }
+
     async fn cancel(&self, ctx: &RunContext) -> Result<()> {
-        // Both halves run even when one fails, so a cancelled run leaves as little open as
+        // Every part runs even when one fails, so a cancelled run leaves as little open as
         // it can; the first error is reported.
         self.scans.forget_run(&ctx.run);
+        // By who started them, not by the parked wait: the cancel may come while `checks.run`
+        // is still queueing them.
+        Checks::new(&self.app).cancel_started_by(&ctx.actor).await;
         let decisions = inbox::withdraw_for_run(&self.app, ctx).await;
         let tasks = tasks::cancel_sent(&self.app, ctx).await;
         decisions.and(tasks)

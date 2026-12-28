@@ -92,7 +92,12 @@ pub(crate) trait Executor: Send + Sync {
     /// idempotent board edits). Others make the run `uncertain`.
     fn repeatable(&self, call: &Call) -> bool;
 
-    /// Withdraws what a cancelled run left open: its decisions and the unfinished tasks it sent.
+    /// The engine recorded a timeout for a wait on `spec`: ends the work that only this wait
+    /// was for.
+    fn timed_out(&self, spec: &WaitSpec) -> impl Future<Output = ()> + Send;
+
+    /// Withdraws what a cancelled run left open: its decisions, its unfinished checks and the
+    /// unfinished tasks it sent.
     fn cancel(&self, ctx: &RunContext) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 

@@ -14,11 +14,13 @@ fn kinds_serialize_with_their_dotted_name() {
             id: "1".into(),
             name: "Backlog".into(),
             role: Some("backlog".into()),
+            shadowed: None,
         },
         to: ColumnRef {
             id: "2".into(),
             name: "Review".into(),
             role: Some("review".into()),
+            shadowed: None,
         },
     };
     let encoded = serde_json::to_value(&kind).expect("encodes");
@@ -36,10 +38,23 @@ fn columns_match_role_or_name() {
         id: "1".into(),
         name: "In progress".into(),
         role: Some("in_progress".into()),
+        shadowed: None,
     };
     assert!(column.matches("in_progress"));
     assert!(column.matches("in progress"));
     assert!(!column.matches("review"));
+}
+
+#[test]
+fn a_column_named_like_a_role_another_holds_matches_by_its_name_only() {
+    let column = ColumnRef {
+        id: "1".into(),
+        name: "Done".into(),
+        role: None,
+        shadowed: Some("done".into()),
+    };
+    assert!(!column.matches("done"));
+    assert!(column.matches("Done"));
 }
 
 #[test]

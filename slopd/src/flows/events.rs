@@ -304,11 +304,16 @@ pub(crate) struct ColumnRef {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) role: Option<String>,
+    /// The role this column's name spells while another column of the board holds it: a
+    /// filter on that role means the other column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) shadowed: Option<String>,
 }
 
 impl ColumnRef {
     pub(crate) fn matches(&self, filter: &str) -> bool {
-        self.role.as_deref() == Some(filter) || self.name.eq_ignore_ascii_case(filter)
+        self.role.as_deref() == Some(filter)
+            || (self.name.eq_ignore_ascii_case(filter) && self.shadowed.as_deref() != Some(filter))
     }
 }
 

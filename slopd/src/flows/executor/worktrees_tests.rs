@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 
 use crate::flows::events::{Actor, EventKind, EventSource};
-use crate::flows::exec::{Checked, Executed};
+use crate::flows::exec::{Checked, Executed, Executor};
 use crate::flows::executor::tests::{Fixture, TREE, ready};
 use crate::flows::store::{Outcome, WaitSpec};
 use crate::test_support::run_git;
@@ -462,4 +462,68 @@ async fn an_interrupted_check_stays_interrupted_at_the_wait_deadline() {
         Checked::Pending
     );
     assert_interrupted(&fixture).await;
+}
+
+/// Starts the project's checks as the run and returns their wait.
+async fn started(fixture: &Fixture) -> (WaitSpec, Vec<String>) {
+    let executed = fixture
+        .execute(&fixture.ctx(), "checks.run", json!({"worktree": TREE}))
+        .await;
+    let Executed::Wait { spec, .. } = executed else {
+        panic!("expected a wait");
+    };
+    let WaitSpec::Check { runs } = &spec else {
+        panic!("expected a check wait, got {spec:?}");
+    };
+    let runs = runs.clone();
+    (spec, runs)
+}
+
+async fn assert_canceled(fixture: &Fixture, runs: &[String]) {
+    let checks = crate::application::checks::Checks::new(&fixture.app);
+    for id in runs {
+        let mut run = checks.get(id).await.unwrap();
+        for _ in 0..1_200 {
+            if run.status.is_terminal() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            run = checks.get(id).await.unwrap();
+        }
+        assert_eq!(run.status, crate::checks::RunStatus::Canceled, "{run:?}");
+    }
+}
+
+#[tokio::test]
+async fn cancelling_a_run_cancels_only_the_checks_it_started() {
+    let fixture = Fixture::new(&["sleep 30"]).await;
+    let (_, runs) = started(&fixture).await;
+    let checks = crate::application::checks::Checks::new(&fixture.app);
+    let theirs = checks
+        .start(crate::application::checks::StartRequest {
+            project: "repo".into(),
+            worktree: TREE.into(),
+            check: String::new(),
+            trigger: crate::checks::Trigger::Manual,
+            only_worktree: None,
+            actor: crate::flows::events::Actor::Host,
+        })
+        .await
+        .unwrap()
+        .runs;
+    fixture.executor.cancel(&fixture.ctx()).await.unwrap();
+    assert_canceled(&fixture, &runs).await;
+    // A repeated cleanup finds nothing left to cancel.
+    fixture.executor.cancel(&fixture.ctx()).await.unwrap();
+    let kept = checks.get(&theirs[0].id).await.unwrap();
+    assert!(!kept.status.is_terminal(), "{kept:?}");
+    assert!(checks.cancel(&theirs[0].id).await);
+}
+
+#[tokio::test]
+async fn a_check_wait_that_times_out_cancels_its_checks() {
+    let fixture = Fixture::new(&["sleep 30"]).await;
+    let (spec, runs) = started(&fixture).await;
+    fixture.executor.timed_out(&spec).await;
+    assert_canceled(&fixture, &runs).await;
 }

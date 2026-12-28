@@ -380,6 +380,7 @@ async fn an_event_shows_only_what_the_run_may_read() {
         id: name.into(),
         name: name.into(),
         role: None,
+        shadowed: None,
     };
     let moved = handed(
         2,

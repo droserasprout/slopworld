@@ -20,6 +20,7 @@ fn moved(to: &str) -> EventKind {
         id: name.to_owned(),
         name: name.to_owned(),
         role: Some(name.to_owned()),
+        shadowed: None,
     };
     EventKind::CardMoved {
         card: CardRef {

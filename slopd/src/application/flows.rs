@@ -1287,6 +1287,8 @@ impl Flows {
                         id: column.id.clone(),
                         name: column.name.clone(),
                         role: (!column.role.is_empty()).then(|| column.role.clone()),
+                        // Asked only whether any column matches, which the role's holder does.
+                        shadowed: None,
                     })
                     .collect()
             })

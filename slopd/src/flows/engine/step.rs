@@ -266,6 +266,7 @@ impl<X: Executor + 'static> Engine<X> {
         wait: &Wait,
         event: Option<&WorkspaceEvent>,
     ) -> Result<Resumed> {
+        let mut timed_out = false;
         let outcome = match wait.deadline_ms {
             Some(deadline) if ctx.now_ms >= deadline => match &wait.spec {
                 WaitSpec::Sleep => Outcome::Value(Json::Null),
@@ -301,7 +302,10 @@ impl<X: Executor + 'static> Engine<X> {
                     match checked {
                         Checked::Ready(outcome) => outcome,
                         Checked::Unavailable => return Ok(Resumed::Stopped),
-                        Checked::Pending => Outcome::Error(timeout_message(&entry.call, wait)),
+                        Checked::Pending => {
+                            timed_out = true;
+                            Outcome::Error(timeout_message(&entry.call, wait))
+                        }
                     }
                 }
             },
@@ -320,6 +324,11 @@ impl<X: Executor + 'static> Engine<X> {
             .await;
         if self.stopped_by_cancel(row, recorded).await? {
             return Ok(Resumed::Stopped);
+        }
+        // Only once the timeout is recorded: a re-check must not read what this ends as the
+        // call's outcome.
+        if timed_out {
+            self.executor.timed_out(&wait.spec).await;
         }
         self.changed(vec![row.id.clone()]);
         Ok(Resumed::Ready)
