@@ -267,56 +267,42 @@ impl<X: Executor + 'static> Engine<X> {
         event: Option<&WorkspaceEvent>,
     ) -> Result<Resumed> {
         let mut timed_out = false;
-        let outcome = match wait.deadline_ms {
-            Some(deadline) if ctx.now_ms >= deadline => match &wait.spec {
-                WaitSpec::Sleep => Outcome::Value(Json::Null),
-                WaitSpec::Decision { decision } => {
-                    match self
-                        .time_out_decision(ctx, entry, wait, decision, deadline, event)
-                        .await?
-                    {
-                        Some(outcome) => outcome,
-                        // Answered, but the answer could not be read: read it again later.
-                        None => {
-                            self.retry_later(&row.id);
-                            return Ok(Resumed::Stopped);
-                        }
+        let expired = wait.deadline_ms.filter(|deadline| *deadline <= ctx.now_ms);
+        let outcome = match (expired, &wait.spec) {
+            (Some(_), WaitSpec::Sleep) => Outcome::Value(Json::Null),
+            (Some(deadline), WaitSpec::Decision { decision }) => {
+                match self
+                    .time_out_decision(ctx, entry, wait, decision, deadline, event)
+                    .await?
+                {
+                    Some(outcome) => outcome,
+                    // Answered, but the answer could not be read: read it again later.
+                    None => {
+                        self.retry_later(&row.id);
+                        return Ok(Resumed::Stopped);
                     }
                 }
-                _ => {
-                    let mut checked = self
-                        .executor
-                        .check(ctx, &entry.call, &wait.spec, event)
-                        .await;
-                    // Keep a matching wake even if retention already pruned it. A wake
-                    // from another project cannot rule out a match in the outboxes.
-                    if checked == Checked::Pending
-                        && event.is_some()
-                        && matches!(wait.spec, WaitSpec::Event { .. })
-                    {
-                        checked = self
-                            .executor
-                            .check(ctx, &entry.call, &wait.spec, None)
-                            .await;
-                    }
-                    match checked {
-                        Checked::Ready(outcome) => outcome,
-                        Checked::Unavailable => return Ok(Resumed::Stopped),
-                        Checked::Pending => {
-                            timed_out = true;
-                            Outcome::Error(timeout_message(&entry.call, wait))
-                        }
-                    }
+            }
+            (expired, spec) => {
+                let mut checked = self.executor.check(ctx, &entry.call, spec, event).await;
+                // Before a timeout, keep a matching wake even if retention already pruned it.
+                // A wake from another project cannot rule out a match in the outboxes.
+                if expired.is_some()
+                    && checked == Checked::Pending
+                    && event.is_some()
+                    && matches!(spec, WaitSpec::Event { .. })
+                {
+                    checked = self.executor.check(ctx, &entry.call, spec, None).await;
                 }
-            },
-            _ => match self
-                .executor
-                .check(ctx, &entry.call, &wait.spec, event)
-                .await
-            {
-                Checked::Pending | Checked::Unavailable => return Ok(Resumed::Stopped),
-                Checked::Ready(outcome) => outcome,
-            },
+                match checked {
+                    Checked::Ready(outcome) => outcome,
+                    Checked::Pending if expired.is_some() => {
+                        timed_out = true;
+                        Outcome::Error(timeout_message(&entry.call, wait))
+                    }
+                    Checked::Pending | Checked::Unavailable => return Ok(Resumed::Stopped),
+                }
+            }
         };
         let (id, idx, now) = (row.id.clone(), entry.idx, ctx.now_ms);
         let recorded = self
