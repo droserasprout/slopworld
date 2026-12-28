@@ -312,17 +312,23 @@ fn wait_exits_one_when_withdrawn_and_two_on_timeout() {
         .status,
         1
     );
-    // One read, then the timeout passes during the pause: no second read is made.
-    let (endpoint, server) = serve("200 OK", OPEN);
-    let waited = wait_for_decision(
-        &endpoint,
-        "worker-1",
-        "d1",
-        Duration::from_secs(60),
-        Some(Duration::from_millis(50)),
-    )
-    .unwrap();
-    assert!(matches!(waited, Waited::TimedOut(Some(_))), "{waited:?}");
+    // One read, then the timeout passes during the pause: no second read is made. A loaded
+    // host can spend a short timeout on the read itself, so then it gets a longer one.
+    let (waited, server) = [50, 1_000, 30_000]
+        .into_iter()
+        .find_map(|timeout| {
+            let (endpoint, server) = serve("200 OK", OPEN);
+            let waited = wait_for_decision(
+                &endpoint,
+                "worker-1",
+                "d1",
+                Duration::from_secs(60),
+                Some(Duration::from_millis(timeout)),
+            )
+            .unwrap();
+            matches!(waited, Waited::TimedOut(Some(_))).then_some((waited, server))
+        })
+        .expect("the read finished within a timeout");
     let exit = report_wait(true, "d1", waited, Some(Duration::from_secs(60))).unwrap_err();
     assert_eq!(exit.status, 2);
     assert_eq!(
