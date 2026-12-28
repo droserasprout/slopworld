@@ -270,12 +270,12 @@ describe("Git changes", () => {
     } as unknown as ProjectsService;
     const service = new GitService(hub, projects);
     await service.fetch(scope);
-    expect(service.branch(scope)).toBe("1");
+    expect(service.known(scope.key)?.branch).toBe("1");
     await expect(service.mutate(scope, { case: "discard", value: { path: "same", status: "??" } })).rejects.toThrow(
       "working changes moved",
     );
     await tick();
-    expect(service.branch(scope)).toBe("2");
+    expect(service.known(scope.key)?.branch).toBe("2");
     expect(service.busy.get()).toBe(false);
     hub.stop();
   });
@@ -406,10 +406,10 @@ describe("Git changes", () => {
     await tick();
     old.resolve(toBinary(GitResultSchema, create(GitResultSchema, { repo: true, root: "/demo", branch: "stale" })));
     await read;
-    expect(service.branch(scope)).not.toBe("stale");
+    expect(service.known(scope.key)?.branch).not.toBe("stale");
     expect(service.get(scope).loading).toBe(false);
     service.refreshIfDue([scope]);
-    await vi.waitFor(() => expect(service.branch(scope)).toBe("fresh"));
+    await vi.waitFor(() => expect(service.known(scope.key)?.branch).toBe("fresh"));
     expect(reads).toBe(2);
     hub.stop();
   });

@@ -15,7 +15,7 @@ import { InputTimingSchema, ScreenViewSchema } from "../src/protocol/gen/slopwor
 import type { ClientPayload } from "../src/protocol/wire";
 import { toFrame } from "../src/terminal/frames";
 import { TerminalLatency } from "../src/terminal/latency";
-import { linkAt, urlAt } from "../src/terminal/links";
+import { pathLinkAt, urlAt } from "../src/terminal/links";
 import { PendingScroll, TerminalWheel } from "../src/terminal/mouse";
 import { TerminalRenderer, wantsEmoji } from "../src/terminal/renderer";
 import { Selection } from "../src/terminal/selection";
@@ -67,22 +67,22 @@ describe("selection and links", () => {
 
   it("recognizes explicit links, strips plain URL punctuation and rejects unsafe schemes", () => {
     const osc = frame(["\x1b]8;;https://example.org/guide\x07界\x1b[3G\x1b]8;;\x07 !"]);
-    expect(linkAt(osc, { col: 1, row: 0 })).toMatchObject({ href: "https://example.org/guide" });
+    expect(urlAt(osc, { col: 1, row: 0 })).toMatchObject({ href: "https://example.org/guide" });
     const plain = frame(["(https://example.org/a)."], { cols: 30 });
-    expect(linkAt(plain, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a" });
-    expect(linkAt(plain, { col: 22, row: 0 })).toBeUndefined();
+    expect(urlAt(plain, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a" });
+    expect(urlAt(plain, { col: 22, row: 0 })).toBeUndefined();
     const sentence = frame(["(see https://example.org/a.)."], { cols: 30 });
-    expect(linkAt(sentence, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a" });
+    expect(urlAt(sentence, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a" });
     const balanced = frame(["https://example.org/a_(b)"], { cols: 30 });
-    expect(linkAt(balanced, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a_(b)" });
-    expect(linkAt(frame(["\x1b]8;;javascript:alert(1)\x07link"]), { col: 0, row: 0 })).toBeUndefined();
+    expect(urlAt(balanced, { col: 12, row: 0 })).toMatchObject({ href: "https://example.org/a_(b)" });
+    expect(urlAt(frame(["\x1b]8;;javascript:alert(1)\x07link"]), { col: 0, row: 0 })).toBeUndefined();
   });
 
   it("joins both sides of a plain URL crossing a full-width row boundary", () => {
     const wrapped = frame(["https://exam", "ple.org/path", ""], { cols: 12 });
     const href = { href: "https://example.org/path" };
-    expect(linkAt(wrapped, { col: 5, row: 0 })).toMatchObject(href);
-    expect(linkAt(wrapped, { col: 7, row: 1 })).toMatchObject({
+    expect(urlAt(wrapped, { col: 5, row: 0 })).toMatchObject(href);
+    expect(urlAt(wrapped, { col: 7, row: 1 })).toMatchObject({
       ...href,
       spans: [
         { row: 0, start: 0, end: 12 },
@@ -91,14 +91,18 @@ describe("selection and links", () => {
     });
   });
 
-  it("recognizes a path with its line number and prefers a URL on the same cell", () => {
-    expect(linkAt(frame(["src/main.ts:17:4"]), { col: 4, row: 0 })).toEqual({
-      file: { session: "agent", path: "src/main.ts", line: 17 },
+  it("recognizes a path with its line number, and the cells of a URL", () => {
+    expect(pathLinkAt(frame(["src/main.ts:17:4"]), { col: 4, row: 0 })).toEqual({
+      session: "agent",
+      path: "src/main.ts",
+      line: 17,
     });
-    expect(linkAt(frame(["see README.md."]), { col: 6, row: 0 })).toEqual({
-      file: { session: "agent", path: "README.md", line: undefined },
+    expect(pathLinkAt(frame(["see README.md."]), { col: 6, row: 0 })).toEqual({
+      session: "agent",
+      path: "README.md",
+      line: undefined,
     });
-    expect(linkAt(frame(["plain words"]), { col: 2, row: 0 })).toBeUndefined();
+    expect(pathLinkAt(frame(["plain words"]), { col: 2, row: 0 })).toBeUndefined();
     expect(urlAt(frame(["go https://example.org/x now"], { cols: 40 }), { col: 5, row: 0 })?.spans).toEqual([
       { row: 0, start: 3, end: 24 },
     ]);

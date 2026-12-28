@@ -98,7 +98,7 @@ describe("command registry", () => {
     const replacement = command("a");
     const offReplacement = registry.register(replacement);
     off();
-    expect(registry.get("a")).toBe(replacement);
+    expect(registry.list()[0]).toBe(replacement);
     expect(changed).toHaveBeenCalledTimes(2);
     offReplacement();
     expect(registry.list()).toEqual([]);

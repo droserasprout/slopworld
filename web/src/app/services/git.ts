@@ -418,10 +418,6 @@ export class GitService {
     return repo?.isRepo && !repo.error && repo.root ? repo : undefined;
   }
 
-  branch(scope: BrowseScope): string | undefined {
-    return this.known(scope.key)?.branch || undefined;
-  }
-
   /** The cached status of a checkout file, without fetching. */
   changedFile(target: FileTarget): { repo: GitRepo; rel: string; file: GitFile } | undefined {
     const repo = this.known(target.scope.key);

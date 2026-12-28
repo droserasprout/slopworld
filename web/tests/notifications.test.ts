@@ -143,7 +143,7 @@ describe("notifications service", () => {
       "attention",
       create(AttentionSchema, { pending: [delivery({ id: 3n, session: "a" }), delivery({ id: 4n, session: "b" })] }),
     );
-    expect(service.forSession("b").map((n) => n.id)).toEqual([4n]);
+    expect(service.pending.get().map((n) => n.id)).toEqual([3n, 4n]);
     emit("attention", create(AttentionSchema, { pending: [] }));
     expect(service.pending.get()).toEqual([]);
     emit("notification", delivery({ id: 9n }));
@@ -232,7 +232,7 @@ describe("notification presentation", () => {
     workspace.open("terminal", { session: "a" });
     setFocused(true);
     expect(dismissals(sent)).toEqual([]);
-    expect(notifications.forSession("a").map((n) => n.id)).toEqual([7n]);
+    expect(notifications.pending.get().map((n) => n.id)).toEqual([7n]);
   });
 
   it("leaves a latched bell alone while the session has a pending notification", () => {

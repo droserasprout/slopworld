@@ -39,10 +39,6 @@ export class NotificationsService {
     return () => this.#listeners.delete(listener);
   }
 
-  forSession(name: string): readonly Notification[] {
-    return this.pending.get().filter((notification) => notification.session === name);
-  }
-
   dismiss(ids: readonly bigint[]): void {
     if (!ids.length) return;
     this.hub.send({ case: "dismiss", value: { ids: [...ids] } });

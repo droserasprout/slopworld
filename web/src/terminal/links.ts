@@ -22,9 +22,6 @@ export interface LinkSpan {
   readonly end: number;
 }
 
-export type TerminalLink =
-  { readonly href: string; readonly spans?: readonly LinkSpan[] } | { readonly file: TerminalPathRequest };
-
 const URL = /(?<![a-z])https?:\/\/[^\s<>"'`]+/giu;
 
 function urlLink(href: string): string | undefined {
@@ -163,14 +160,6 @@ export function cardKeyAt(frame: Frame, cell: Cell): { key: string; spans: LinkS
     if (row.hit < index || row.hit >= end) continue;
     return CARD_KEY.test(key) ? { key, spans: spansOf(row.cells.slice(index, end)) } : undefined;
   }
-}
-
-/** Ctrl+click target: a URL wins over a path. */
-export function linkAt(frame: Frame, cell: Cell): TerminalLink | undefined {
-  const url = urlAt(frame, cell);
-  if (url) return url;
-  const file = pathLinkAt(frame, cell);
-  return file && { file };
 }
 
 export async function openUrl(host: ClipboardHost, href: string): Promise<void> {

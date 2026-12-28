@@ -153,10 +153,6 @@ export class CommandRegistry {
     };
   }
 
-  get(id: string): Command | undefined {
-    return this.#commands.get(id);
-  }
-
   list(): Command[] {
     return [...this.#commands.values()];
   }

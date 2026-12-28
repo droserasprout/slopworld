@@ -137,11 +137,6 @@ glyph = "cod-git_compare"
 code = "eafd"
 note = "FileIcons has its own unrelated diff.png for .diff/.patch files, off the Material Icon Theme bake - the two do not share"
 
-[type]
-glyph = "cod-text_size"
-code = "eb69"
-note = "the appearance row's Aa"
-
 [add]
 glyph = "cod-add"
 code = "ea60"
