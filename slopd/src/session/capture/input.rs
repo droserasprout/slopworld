@@ -366,11 +366,11 @@ impl SessionRuntime {
             }
         }
         // Resize first and ask tmux about the session only when it refuses, so a drag step
-        // costs one tmux round trip. A refusal for a session tmux still lists must leave the
-        // old dimensions so the request can be retried; one without a tmux session (an
-        // exited run) still sizes the mirror.
+        // costs one tmux round trip. Only a session tmux confirms it does not run (an exited
+        // run) still sizes the mirror. Otherwise, a failed listing included, the old
+        // dimensions stay so a retry reaches tmux.
         if let Err(error) = self.tmux.resize(name, cols, rows).await
-            && self.tmux.exists(name).await
+            && !matches!(self.tmux.running_checked(name).await, Ok(false))
         {
             return Err(error);
         }

@@ -256,7 +256,9 @@ async fn resize_asks_tmux_about_the_session_only_when_tmux_refuses() {
         r#"#!/bin/sh
 printf '%s\n' "$*" >> "$TMUX_TEST_LOG"
 case "$*" in
-*list-sessions*) printf 'refusing\n';;
+*list-sessions*)
+    if [ -e "$TMUX_TEST_LOG.unlistable" ]; then echo "server not responding" >&2; exit 1; fi
+    printf 'refusing\n';;
 *resize-window*refusing*) printf "can't resize" >&2; exit 1;;
 *resize-window*gone*) printf "can't find window: gone" >&2; exit 1;;
 esac
@@ -298,6 +300,16 @@ esac
     assert!(manager.resize("refusing", 100, 30).await.is_err());
     assert_eq!(commands(), ["resize-window", "list-sessions"]);
     assert_eq!(dimensions("refusing").await, before);
+
+    // A failed listing does not confirm that the session is gone: a retry reaches tmux.
+    let unlistable = root.join("commands.unlistable");
+    std::fs::write(&unlistable, "").unwrap();
+    for _ in 0..2 {
+        assert!(manager.resize("refusing", 100, 30).await.is_err());
+        assert_eq!(commands()[0], "resize-window");
+        assert_eq!(dimensions("refusing").await, before);
+    }
+    std::fs::remove_file(&unlistable).unwrap();
 
     // A session tmux no longer runs still sizes its mirror.
     manager.resize("gone", 100, 30).await.unwrap();
