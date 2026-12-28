@@ -18,8 +18,8 @@ impl Drop for Fixture {
     }
 }
 
-fn request(path: &Path, name: &str, kind: &str) -> Proto<wire::FileReq> {
-    Proto(wire::FileReq {
+fn request(path: &Path, name: &str, kind: &str) -> Readmitted<wire::FileReq> {
+    Readmitted(wire::FileReq {
         path: Some(path.to_str().unwrap().to_owned()),
         name: Some(name.to_owned()),
         kind: Some(kind.to_owned()),

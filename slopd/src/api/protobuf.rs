@@ -46,6 +46,25 @@ impl<S: Send + Sync, T: Message + Default> FromRequest<S> for Proto<T> {
             .map_err(|e| super::err(StatusCode::BAD_REQUEST, e))
     }
 }
+/// [`Proto`] for changes that take no session boundary: nothing checks the credential again after
+/// a slow upload, so a token rotated or a browser revoked meanwhile would still act.
+#[derive(Debug)]
+pub(crate) struct Readmitted<T>(pub T);
+#[async_trait]
+impl<T: Message + Default> FromRequest<super::App> for Readmitted<T> {
+    type Rejection = ApiError;
+    async fn from_request(req: Request, m: &super::App) -> Result<Self, Self::Rejection> {
+        let revoked = || super::err(StatusCode::UNAUTHORIZED, "capability revoked");
+        let cap = req.extensions().get::<crate::credentials::Cap>().cloned();
+        let cap = cap.ok_or_else(revoked)?;
+        let generation = req.extensions().get::<super::RootGeneration>().map(|g| g.0);
+        let Proto(value) = Proto::from_request(req, m).await?;
+        if !m.config_authority.still_admits(&cap, generation) {
+            return Err(revoked());
+        }
+        Ok(Self(value))
+    }
+}
 /// Only an empty body is absent; `Option<Proto<T>>` would silently default a malformed one.
 #[derive(Debug)]
 pub(crate) struct OptionalProto<T>(pub Option<T>);

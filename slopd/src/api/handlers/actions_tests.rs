@@ -32,7 +32,7 @@ async fn invalid_explicit_runs_and_file_actions_return_bad_request() {
     assert_eq!(
         file_action(
             State(manager),
-            proto(json!({"project":"missing","path":"file","command":"cat"}))
+            Readmitted(proto(json!({"project":"missing","path":"file","command":"cat"})).0)
         )
         .await
         .unwrap_err()

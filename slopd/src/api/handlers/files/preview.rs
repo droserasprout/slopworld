@@ -1,7 +1,7 @@
 //! File preview HTTP decoding and projection.
 use super::super::{ApiResult, App, err};
 use crate::api::{
-    protobuf::{Proto, path_text},
+    protobuf::{Proto, Readmitted, path_text},
     types::ReadReq,
 };
 use crate::files::preview::{self as service, reader_stat};
@@ -72,7 +72,7 @@ pub(crate) async fn read_image(
     }))
 }
 
-pub(crate) async fn save_text(Proto(q): Proto<wire::SaveTextReq>) -> ApiResult {
+pub(crate) async fn save_text(Readmitted(q): Readmitted<wire::SaveTextReq>) -> ApiResult {
     let result = tokio::task::spawn_blocking(move || {
         crate::files::edit::save(q.root.as_ref(), q.path.as_ref(), &q.original, &q.text)
     })

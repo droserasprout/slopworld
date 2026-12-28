@@ -1,6 +1,6 @@
 //! Explicit terminal launches and file or desktop action HTTP boundaries.
 
-use crate::api::protobuf::{Proto, domain, reply};
+use crate::api::protobuf::{Proto, Readmitted, domain, reply};
 use crate::application::file_actions::FileActions;
 use crate::application::launch::Launches;
 use crate::shared::wire;
@@ -30,7 +30,7 @@ pub(crate) async fn run(
 /// Interactive actions use `/api/run` because their terminals need tmux sessions and persistent screens.
 pub(crate) async fn file_action(
     State(m): State<App>,
-    Proto(q): Proto<wire::FileActionReq>,
+    Readmitted(q): Readmitted<wire::FileActionReq>,
 ) -> ApiResult<wire::OutputResult> {
     let q: FileActionReq = domain(q)?;
     let output = FileActions::new(&m)

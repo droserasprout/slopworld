@@ -1,7 +1,7 @@
 //! Git status HTTP projection; repository inspection and counts belong to crate::git.
 use super::super::{ApiResult, App, err};
-use crate::api::protobuf::Proto;
 use crate::api::protobuf::path_text;
+use crate::api::protobuf::{Proto, Readmitted};
 use crate::api::types::GitReq;
 use crate::shared::wire;
 use axum::{
@@ -84,7 +84,7 @@ fn wire_file(c: crate::git::Change) -> wire::GitFile {
 /// Apply a Git mutation to the resolved project checkout.
 pub(crate) async fn git_mutation(
     State(m): State<App>,
-    Proto(q): Proto<wire::GitMutationReq>,
+    Readmitted(q): Readmitted<wire::GitMutationReq>,
 ) -> ApiResult {
     let result = crate::application::file_actions::FileActions::new(&m)
         .git_mutation(q)

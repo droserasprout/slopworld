@@ -466,6 +466,10 @@ async fn settings_patch_persists_bind_and_rotates_token_atomically() {
         ("192.168.1.10:7717", "new-root-token", StatusCode::OK),
         ("invalid address", "another-token", StatusCode::BAD_REQUEST),
         ("192.168.1.10:7717", "", StatusCode::BAD_REQUEST),
+        // No request header can carry these back.
+        ("192.168.1.10:7717", "töken", StatusCode::BAD_REQUEST),
+        ("192.168.1.10:7717", "to\nken", StatusCode::BAD_REQUEST),
+        ("192.168.1.10:7717", " token", StatusCode::BAD_REQUEST),
     ] {
         let body = wire::ConfigPatch {
             paths: vec!["daemon.bind".into(), "daemon.token".into()],
@@ -688,4 +692,156 @@ fn project_checks_and_land_policy_survive_the_wire_both_ways() {
     .unwrap();
     assert!(bare.checks.is_empty());
     assert_eq!(bare.land, crate::config::LandPolicy::default());
+}
+
+/// Send `body` as a request whose upload stalls after its credential was admitted, end the
+/// credential with `revoke`, then let the upload finish.
+async fn revoked_during_upload(
+    app: axum::Router,
+    method: &str,
+    path: &str,
+    body: Vec<u8>,
+    revoke: impl AsyncFnOnce(),
+) -> StatusCode {
+    let (entered, observed) = tokio::sync::oneshot::channel();
+    let (release, resume) = tokio::sync::oneshot::channel::<()>();
+    let stream = futures::stream::once(async move {
+        entered.send(()).unwrap();
+        resume.await.unwrap();
+        Ok::<_, std::io::Error>(body)
+    });
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::CONTENT_TYPE, CONTENT_TYPE)
+        .body(Body::from_stream(stream))
+        .unwrap();
+    let limit = std::time::Duration::from_secs(20);
+    let response = tokio::spawn(app.oneshot(request));
+    tokio::time::timeout(limit, observed)
+        .await
+        .unwrap()
+        .unwrap();
+    revoke().await;
+    release.send(()).unwrap();
+    let response = tokio::time::timeout(limit, response).await.unwrap();
+    response.unwrap().unwrap().status()
+}
+
+#[tokio::test]
+#[expect(clippy::too_many_lines, reason = "one request per route")]
+async fn a_file_or_git_change_whose_credential_ends_during_its_upload_changes_nothing() {
+    use crate::application::browser_sessions::ProofCheck;
+    use wire::git_mutation_req::Operation;
+    let dir = crate::test_support::fixture("revoked-upload");
+    crate::test_support::run_git(&dir, &["init", "-q"]);
+    std::fs::write(dir.join("kept"), "text").unwrap();
+    let root = dir.display().to_string();
+    let kept = dir.join("kept").display().to_string();
+    let manager = crate::application::test_application(crate::config::Config {
+        projects: vec![crate::config::ProjectCfg::at("repo", root.clone())],
+        ..Default::default()
+    });
+    let file = |path: &str, name: &str| {
+        wire::FileReq {
+            path: Some(path.into()),
+            name: Some(name.into()),
+            kind: Some("file".into()),
+        }
+        .encode_to_vec()
+    };
+    let requests = [
+        ("POST", "/api/files", file(&root, "created")),
+        ("PUT", "/api/files", file(&kept, "renamed")),
+        ("DELETE", "/api/files", file(&kept, "")),
+        (
+            "PUT",
+            crate::shared::protocol::routes::SAVE_TEXT,
+            wire::SaveTextReq {
+                root: root.clone(),
+                path: kept.clone(),
+                original: "text".into(),
+                text: "changed".into(),
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "POST",
+            "/api/git",
+            wire::GitMutationReq {
+                project: "repo".into(),
+                worktree: "main".into(),
+                expected_root: root.clone(),
+                operation: Some(Operation::StageAll(wire::Empty {})),
+            }
+            .encode_to_vec(),
+        ),
+        (
+            "POST",
+            crate::shared::protocol::routes::FILE_ACTION,
+            wire::FileActionReq {
+                project: Some("repo".into()),
+                path: Some(kept.clone()),
+                command: Some(format!("touch {root}/acted")),
+                host: Some(true),
+                ..Default::default()
+            }
+            .encode_to_vec(),
+        ),
+    ];
+    let unchanged = |what: &str| {
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, [".git", "kept"], "{what}");
+        assert_eq!(std::fs::read(&kept).unwrap(), b"text", "{what}");
+        assert!(!dir.join(".git/index").exists(), "{what}");
+    };
+
+    // A revoked browser.
+    let browsers = &manager.services.browser_sessions;
+    let generation = manager.config_authority.root_generation();
+    let admitted = |cap| {
+        crate::api::router(manager.clone())
+            .layer(Extension(cap))
+            .layer(Extension(crate::api::RootGeneration(generation)))
+    };
+    for (method, path, body) in requests.clone() {
+        let code = browsers.mint(generation).unwrap();
+        let paired = browsers
+            .exchange(generation, "root", &code, "phone")
+            .unwrap();
+        let lease = browsers
+            .admit(
+                generation,
+                [paired.cookie.as_str()],
+                ProofCheck::Exempt,
+                false,
+            )
+            .unwrap()
+            .lease;
+        let app = admitted(crate::credentials::Cap::Browser(lease));
+        let status = revoked_during_upload(app, method, path, body, async || {
+            let id = browsers.list(generation).unwrap()[0].id.clone();
+            browsers.revoke(generation, &id);
+        })
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+        unchanged(path);
+    }
+
+    // A rotated root token.
+    let (method, path, body) = requests[0].clone();
+    let app = admitted(crate::credentials::Cap::Root);
+    let status = revoked_during_upload(app, method, path, body, async || {
+        crate::application::Configuration::new(&manager)
+            .patch_config(json!({"daemon": {"token": "rotated-root"}}))
+            .await
+            .unwrap();
+    })
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    unchanged("rotation");
 }
