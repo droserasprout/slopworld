@@ -13,7 +13,7 @@ Unset, `slopctl` acts as `host` (the user at the keyboard), which needs the root
 `--endpoint NAME` picks a saved peer for one command (`slopctl --endpoint tank status`;
 default `local`). `slopctl endpoint add NAME [URL]` saves one, `endpoint list` lists
 them; see
-[Remote connection](../installation/linux.md#remote-connection) and
+[Remote connection](../installation/remote.md) and
 [Environment variables](environment.md).
 
 `--sidecar` uses the paths, descriptor and logs under `<CONFIG>/sidecar/`;

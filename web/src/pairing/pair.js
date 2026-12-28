@@ -30,7 +30,7 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
-const BROWSER_ACCESS_DOCS = "https://slopworld.space/docs/installation/linux.html#browser-access";
+const BROWSER_ACCESS_DOCS = "https://slopworld.space/docs/installation/remote#browser-access";
 
 /**
  * Explains a refused exchange; the daemon's statuses are in slopd/src/api/browser_auth.rs.

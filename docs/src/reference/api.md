@@ -50,7 +50,7 @@ All other routes, `/api/health` included, need a token or a browser session.
 Codes are six digits, live five minutes, at most 64 outstanding, and come only from
 `slopctl web pair` (root token). Five wrong codes in a row withdraw all outstanding
 codes; a correct or new code resets the count. No time-based rate limit. These routes
-answer on every bound address: see [Remote connection](../installation/linux.md#remote-connection)
+answer on every bound address: see [Remote connection](../installation/remote.md)
 before binding to a LAN or overlay address.
 
 ### Browser sessions {#browser-sessions}

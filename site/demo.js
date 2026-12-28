@@ -7,13 +7,17 @@ let loaded = false;
 let showing = "hero";
 /** Scenes the visitor has taken over: they stay as left until Replay. */
 const taken = new Set();
+let ready = false;
+function showStatus() {
+  statusText.textContent = !ready ? "Demo loading" : taken.has(showing) ? "Demo paused" : "Demo playing";
+}
 function play(scene, replay = false) {
   showing = scene;
   if (replay) taken.clear();
   for (const button of scenes) {
     button.setAttribute("aria-pressed", button.dataset.scene === scene);
   }
-  statusText.textContent = taken.has(scene) ? "Your turn" : "Demo playing";
+  showStatus();
   const sidebar = !(frame.clientWidth < 820 && scene === "hero");
   // Once the client is up, a tab brings its scene forward as it was left, and Replay
   // starts it over: neither loads the client again.
@@ -33,9 +37,14 @@ function play(scene, replay = false) {
 // The client says when its first scene is on screen; the cover over it goes then, or a
 // few seconds after it loads if that message never comes.
 const demo = document.querySelector(".demo");
+function reveal() {
+  ready = true;
+  demo.classList.add("ready");
+  showStatus();
+}
 addEventListener("message", (event) => {
   if (event.origin === location.origin && event.source === frame.contentWindow && event.data?.type === "slop-demo-ready")
-    demo.classList.add("ready");
+    reveal();
 });
 
 // The hero's jukebox (pins.js) plays the OST in the demo or pauses it; a click before the
@@ -54,14 +63,14 @@ frame.addEventListener("load", () => {
   // Cloudflare Pages serves demo.html as /app/demo.
   loaded = /\/demo(\.html)?$/.test(frame.contentWindow.location.pathname);
   if (loaded && ost) sendOst();
-  if (loaded) setTimeout(() => demo.classList.add("ready"), 3000);
+  if (loaded) setTimeout(reveal, 3000);
   frame.contentWindow.addEventListener("keydown", (event) => {
     if (event.key === "Escape") expand.focus();
   });
   function takeOver(event) {
     if (!event.isTrusted) return;
     taken.add(showing);
-    statusText.textContent = "Your turn";
+    showStatus();
   }
   for (const type of ["pointerdown", "keydown"]) {
     frame.contentWindow.addEventListener(type, takeOver, { capture: true });

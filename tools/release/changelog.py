@@ -11,8 +11,8 @@ from markdown_it import MarkdownIt
 INSTALL_FOOTER = (
     '---\n\n'
     'Install with `curl -fsSL https://slopworld.space/install.py | python3 -` or follow the '
-    '[Linux installation guide](https://slopworld.space/docs/installation/linux.html). '
-    '[Verify a download](https://slopworld.space/docs/development/releases.html#verify-a-download) '
+    '[Linux installation guide](https://slopworld.space/docs/installation/linux). '
+    '[Verify a download](https://slopworld.space/docs/development/releases#verify-a-download) '
     'with `SHA256SUMS` and `gh attestation verify`.\n'
 )
 

@@ -43,7 +43,7 @@ to `main` that touches the site.
    docker pull ghcr.io/droserasprout/slopworld:{{#constant release_version}}
    ```
 
-3. Check that <https://slopworld.space/docs/development/releases.html> shows
+3. Check that <https://slopworld.space/docs/development/releases> shows
    `{{#constant release_version}}` and the installer matches. If **site** failed,
    re-run it or run **Documentation** on `main`.
 

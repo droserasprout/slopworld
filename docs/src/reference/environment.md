@@ -21,7 +21,7 @@ Build recipe variables are in [Build from source](../development/build.md).
 | `SLOPD_LOG` | `slopd=info` | Tracing filter, such as `slopd=debug`. |
 | `SLOPD_TMUX_SOCKET` | `slopworld` | Private tmux socket name. |
 | `SLOPD_WEB_DIR` | Embedded bundle | Directory of the browser client to serve. |
-| `SLOPD_WEB_URL` | None | HTTPS URL of the client behind a reverse proxy, on a host name of its own, such as `https://slopworld.example.org/`. Browsers from its origin may pair; `slopctl web pair` links under it. See [Browser access](../installation/linux.md#browser-access). |
+| `SLOPD_WEB_URL` | None | HTTPS URL of the client behind a reverse proxy, on a host name of its own, such as `https://slopworld.example.org/`. Browsers from its origin may pair; `slopctl web pair` links under it. See [Browser access](../installation/remote.md#browser-access). |
 | `SLOPD_USAGE_URL` | `https://api.anthropic.com/api/oauth/usage` | Anthropic usage endpoint. |
 | `SLOPD_OPENAI_USAGE_URL` | `https://chatgpt.com/backend-api/wham/usage` | OpenAI usage endpoint. |
 | `SLOPD_RUNTIME` | Unset | The sidecar image sets `sidecar`; do not set it. Any other value stops the daemon. |

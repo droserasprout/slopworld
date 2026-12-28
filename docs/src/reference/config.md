@@ -12,7 +12,7 @@ by hand: it reads it only at startup.
 
 | Key | Default | Settings page | Description |
 | --- | --- | --- | --- |
-| `bind` | `127.0.0.1:7717` | General > Configuration | HTTP listener; see [Linux installation](../installation/linux.md) before changing it. |
+| `bind` | `127.0.0.1:7717` | General > Configuration | HTTP listener; see [Remote connection](../installation/remote.md) before changing it. |
 | `token` | generated with the file | General > Configuration | Root API token, nonblank, read back redacted. Rotate it with `slopctl config set daemon.token -`. |
 | `usage_poll_secs` | `120` | Integrations > Usage | Usage poll interval in seconds, at least each provider's minimum. |
 | `usage_items.<key>.poll` | `false` | Integrations > Usage | Poll and show this window, such as `claude_session`, `claude_week` or `openai_session`. |

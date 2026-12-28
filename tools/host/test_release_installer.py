@@ -502,7 +502,7 @@ def test_non_linux_hosts_learn_the_remote_route() -> None:
         pytest.raises(ValueError, match='Darwin') as error,
     ):
         installer.detect_host()
-    assert 'installation/linux.html#remote-connection' in str(error.value)
+    assert 'installation/remote' in str(error.value)
 
 
 @contextlib.contextmanager

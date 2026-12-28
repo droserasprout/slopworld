@@ -8,6 +8,7 @@ docs-build: client-demo
     uv run --locked python -m tools.docs.previews
     rm -rf docs/site
     cp -R site docs/site
+    uv run --locked python -m tools.docs.landing
     cp -R docs/book docs/site/docs
     mv docs/site/docs/ost docs/site/ost
     cp docs/book/404.html docs/site/404.html

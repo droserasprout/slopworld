@@ -587,7 +587,7 @@ export class World {
         links: [
           { kind: "worktree", target: PRESET },
           { kind: "card", target: "c-SW-40" },
-          { kind: "url", target: "https://slopworld.space/sandbox/sandbox-presets.html" },
+          { kind: "url", target: "https://slopworld.space/docs/sandbox/sandbox-presets" },
         ],
         attachments: [
           {

@@ -2,7 +2,7 @@
 
 > [!WARNING]
 > Sidecar mode is barely tested and limited. Prefer a
-> [remote connection](linux.md#remote-connection).
+> [remote connection](remote.md).
 
 The sidecar is the daemon in a Docker container, with tmux and the agent sandboxes inside
 it. Use it when you cannot or do not want to install the packages on the host.

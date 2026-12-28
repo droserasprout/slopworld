@@ -6,6 +6,7 @@
   - [FAQ](getting-started/faq.md)
 - [Installation]()
   - [Linux](installation/linux.md)
+  - [Remote connection](installation/remote.md)
   - [Sidecar mode](installation/sidecar.md)
 - [Workspace]()
   - [Interface](workspace/interface.md)

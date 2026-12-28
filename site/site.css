@@ -300,6 +300,7 @@ h1 {
 }
 .intro p {
   max-width: 30em;
+  text-wrap: pretty;
   margin-top: 14px;
   font-size: clamp(15px, 1.08vw, 17px);
   color: var(--fg);
@@ -308,8 +309,48 @@ h1 {
 .cta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 12px;
   margin-top: 22px;
+}
+/* The install command, on a line of its own under the buttons. Left out where it would run
+   into the pins, and on phones. */
+.command {
+  display: flex;
+  align-items: center;
+  margin-right: 100%;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #11150fe0;
+  font: clamp(12px, 0.97vw, 15px) Jet;
+  white-space: nowrap;
+}
+.command code {
+  padding: 10px 14px;
+  font: inherit;
+}
+.command code::before {
+  content: "$ ";
+  color: var(--accent-lit);
+}
+.command button {
+  /* As wide as "Copied", so the box keeps its size. */
+  min-width: 5.6em;
+  align-self: stretch;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0 4px 4px 0;
+  background: none;
+  color: var(--accent-lit);
+  cursor: pointer;
+}
+.command button:hover {
+  background: var(--surface-3);
+}
+@media (max-width: 1360px) {
+  .command {
+    display: none;
+  }
 }
 main {
   position: relative;

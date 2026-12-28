@@ -68,7 +68,7 @@ def detect_host() -> Host:
             f'The SlopWorld daemon runs only on Linux, and this installer installs Linux packages; this is {system}.\n'
             'Run the daemon on a Linux machine you can reach, such as a server, a VM or a tailnet host,\n'
             'and use the web client in your browser here:\n'
-            f'  {DOCS}/installation/linux.html#remote-connection'
+            f'  {DOCS}/installation/remote'
         )
     release = platform.freedesktop_os_release()
     identifier = release.get('ID', '')
@@ -265,7 +265,7 @@ def tmux_problem(host: Host) -> str | None:
             'Debian 13 has it in trixie-backports; Ubuntu 26.10, Debian testing and unstable have it in their'
             ' normal repositories. Older releases have no tmux 3.7 package.'
         )
-    lines.append(f'See {DOCS}/installation/linux.html#debian--ubuntu (skip this check with --no-tmux-check).')
+    lines.append(f'See {DOCS}/installation/linux#debian--ubuntu (skip this check with --no-tmux-check).')
     return '\n'.join(lines)
 
 
@@ -814,7 +814,7 @@ def print_next_steps(running: bool = False, paired: bool = False, failed: bool =
             print('  Start slopd: systemctl --user enable --now slopd.service')
         if not (running and paired):
             print('  Pair a browser: slopctl web pair, then open the printed link')
-    print(f'  Quickstart: {DOCS}/getting-started/quickstart.html')
+    print(f'  Quickstart: {DOCS}/getting-started/quickstart')
     print('  Daemon logs: slopctl logs')
 
 
@@ -913,7 +913,7 @@ def main() -> None:
             print('Packages are installed, but daemon setup did not finish.', file=sys.stderr)
             sys.exit(1)
     else:
-        print(f'{DOCS}/installation/linux.html')
+        print(f'{DOCS}/installation/linux')
 
 
 def connect_piped_terminal() -> None:

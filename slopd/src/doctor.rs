@@ -276,7 +276,7 @@ pub(crate) fn bwrap_check(probe: &Probe, sysctls: &UsernsSysctls) -> Check {
             Level::Fail,
             format!("bwrap cannot start a sandbox: {}", or_unknown(line)),
             userns_fix(sysctls).unwrap_or_else(|| {
-                format!("See {DOCS}/sandbox/sandboxing.html and the daemon log (slopctl logs)")
+                format!("See {DOCS}/sandbox/sandboxing and the daemon log (slopctl logs)")
             }),
         ),
     }
@@ -507,7 +507,7 @@ pub(crate) fn bind_check(sidecar: bool, bind: &str) -> Check {
             Level::Warn,
             format!("listening on {addr} over plain HTTP: tokens cross the network unencrypted"),
             format!(
-                "Bind 127.0.0.1 and reach the daemon through an SSH tunnel or an HTTPS proxy: {DOCS}/installation/linux.html#remote-connection"
+                "Bind 127.0.0.1 and reach the daemon through an SSH tunnel or an HTTPS proxy: {DOCS}/installation/remote"
             ),
         ),
         Err(_) => Check::new(
@@ -523,7 +523,7 @@ pub(crate) fn bind_check(sidecar: bool, bind: &str) -> Check {
 /// rejected. A rejected value is never echoed: it may carry credentials.
 pub(crate) fn web_url_check(raw: Option<&str>, accepted: Option<String>, loopback: bool) -> Check {
     const ID: &str = "transport.web_url";
-    let docs = format!("{DOCS}/installation/linux.html#browser-access");
+    let docs = format!("{DOCS}/installation/remote#browser-access");
     match (
         raw.map(str::trim).filter(|value| !value.is_empty()),
         accepted,
@@ -611,7 +611,7 @@ pub(crate) fn executable_check(
             Level::Fail,
             format!("{template} has no command: its command preset is missing"),
             format!(
-                "Choose an installed command in the template editor: {DOCS}/agents/configuring-agents.html"
+                "Choose an installed command in the template editor: {DOCS}/agents/configuring-agents"
             ),
         ),
         Err(program) => Check::new(
@@ -619,7 +619,7 @@ pub(crate) fn executable_check(
             Level::Fail,
             format!("{template} runs {program}, which is not on the daemon PATH"),
             format!(
-                "Install {program} system-wide, or add its directory to the user manager's PATH and restart slopd: {DOCS}/installation/linux.html#start-the-daemon"
+                "Install {program} system-wide, or add its directory to the user manager's PATH and restart slopd: {DOCS}/installation/linux#start-the-daemon"
             ),
         ),
     }

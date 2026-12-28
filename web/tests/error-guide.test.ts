@@ -3,7 +3,7 @@ import { splitGuide } from "../src/protocol/wire";
 
 describe("splitGuide", () => {
   it("lifts a trailing docs link out of a daemon error", () => {
-    const url = "https://slopworld.space/docs/resources/troubleshooting.html#the-agent-command-is-not-found";
+    const url = "https://slopworld.space/docs/resources/troubleshooting#the-agent-command-is-not-found";
     expect(splitGuide(`The agent command claude was not found on the daemon's PATH: /usr/bin. See ${url}`)).toEqual({
       text: "The agent command claude was not found on the daemon's PATH: /usr/bin.",
       guide: url,

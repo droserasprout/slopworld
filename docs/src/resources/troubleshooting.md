@@ -41,7 +41,7 @@ If `slopctl` cannot find the daemon, restart it, which writes a new endpoint fil
 
 - The code works once, for five minutes. Get a new one with `slopctl web pair`.
 - The browser refuses plain HTTP to another machine. Use an SSH tunnel or an HTTPS proxy;
-  see [Browser access](../installation/linux.md#browser-access).
+  see [Browser access](../installation/remote.md#browser-access).
 - After 15 to 30 days without use, a browser has to pair again. Safari can forget the
   pairing after a week.
 

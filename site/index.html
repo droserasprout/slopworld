@@ -26,6 +26,7 @@
   <link rel="preload" href="fonts/jetbrains-mono-regular.woff2" as="font" type="font/woff2" crossorigin>
   <script defer src="demo.js"></script>
   <script defer src="pins.js"></script>
+  <script defer src="install.js"></script>
 </head>
 <body>
 <header class="hero">
@@ -40,12 +41,16 @@
     </a>
     <a class="docs" href="https://slopworld.space/docs/">Docs</a>
     <a href="https://github.com/droserasprout/slopworld">GitHub ↗</a>
-    <a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install</a>
+    <a class="install" href="https://slopworld.space/docs/installation/linux"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install</a>
   </nav>
   <div class="intro wrap">
     <h1>Run agents on your&nbsp;terms.<br>Stay in the loop.</h1>
-    <p>Self-hosted on Linux. Each agent gets a Bubblewrap sandbox, a tmux session and a git worktree of its own, and the work is a card on the board.</p>
-    <div class="cta"><a class="install" href="https://slopworld.space/docs/installation/linux.html"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install on Linux</a><a class="ghost" href="#demo">Try the demo ↓</a></div>
+    <p>An IDE and terminal multiplexer for agentic development. Run Claude Code, Codex, or any CLI on your Linux box, and keep an eye on them from a browser or your phone. Each agent gets a Bubblewrap sandbox, a tmux session and a git worktree.</p>
+    <div class="cta">
+      <a class="install" href="https://slopworld.space/docs/installation/linux"><svg class="i" aria-hidden="true" viewBox="0 0 20 20"><path d="M10 2v11m-5-5 5 5 5-5M3 13v4h14v-4"/></svg>Install on Linux</a>
+      <a class="ghost" href="#demo">Try the demo ↓</a>
+      <div class="command"><code>curl -fsSL https://slopworld.space/install.py | python3 -</code><button id="copy" aria-live="polite">Copy</button></div>
+    </div>
   </div>
   <ol class="pins">
     <li class="l" data-x="616" data-y="122"><button aria-label="Client" aria-describedby="pin-client" aria-expanded="false"><canvas></canvas></button><span class="bubble" id="pin-client" role="tooltip"><canvas></canvas><span><b>Client</b>Any browser, mobile included.</span></span></li>
@@ -64,14 +69,15 @@
         <button data-scene="git"><canvas class="n" aria-hidden="true"></canvas><span class="t">Review</span></button>
         <button data-scene="automate"><canvas class="n" aria-hidden="true"></canvas><span class="t">Automate</span></button>
       </div>
-      <span role="status">Demo playing</span>
+      <span role="status">Demo loading</span>
       <button id="replay"><svg class="i" viewBox="0 0 20 20"><path d="M3 3v5h5M3 8a7 7 0 1 1 1 6"/></svg>Replay</button>
       <button id="expand" aria-label="Expand demo" title="Expand demo"><svg class="i" viewBox="0 0 20 20"><path d="M3 8V3h5m4 0h5v5m0 4v5h-5m-4 0H3v-5"/></svg></button>
     </div>
     <iframe title="SlopWorld demo workspace" allowfullscreen></iframe>
     <div class="cover" aria-hidden="true">Starting the demo…</div>
   </section>
-  <footer>Open source · MIT · <a href="https://slopworld.space/docs/installation/linux.html">Installation guide ↗</a></footer>
+  <!-- docs-build puts the version in place of "Releases" (tools/docs/landing.py). -->
+  <footer><a href="https://github.com/droserasprout/slopworld/releases">Releases</a> · <a href="https://slopworld.space/docs/resources/changelog">Changelog</a> · <a href="https://slopworld.space/docs/">Docs</a> · <a href="https://github.com/droserasprout/slopworld">GitHub</a> · <a href="https://github.com/droserasprout/slopworld/blob/main/LICENSE">MIT license</a></footer>
 </main>
 </body>
 </html>

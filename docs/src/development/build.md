@@ -33,7 +33,9 @@ just client-install
 just BUILD=release install
 ```
 
-The service is now running: [open the client](../installation/linux.md#open-the-client).
+The service is now running: [open the client](../installation/linux.md#open-the-client). Before
+you switch to packages, run `just uninstall`, because files installed from source take
+precedence over them.
 
 | Command | Builds |
 | --- | --- |

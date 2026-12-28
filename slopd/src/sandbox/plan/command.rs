@@ -14,7 +14,7 @@ use super::LaunchPlan;
 
 /// Where the troubleshooting page explains a missing agent CLI.
 pub(crate) const MISSING_COMMAND_GUIDE: &str =
-    "https://slopworld.space/docs/resources/troubleshooting.html#the-agent-command-is-not-found";
+    "https://slopworld.space/docs/resources/troubleshooting#the-agent-command-is-not-found";
 
 /// glibc's execvp search path when PATH is unset.
 const DEFAULT_SEARCH_PATH: &str = "/bin:/usr/bin";
