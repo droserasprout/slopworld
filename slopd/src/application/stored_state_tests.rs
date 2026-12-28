@@ -1,5 +1,6 @@
 use super::*;
 use std::future::Future;
+use std::path::{Path, PathBuf};
 
 fn entries(count: u64) -> Vec<crate::sandbox::StoredState> {
     (0..count)
@@ -93,6 +94,30 @@ async fn a_slow_first_measurement_does_not_hold_back_later_ones() {
     );
 }
 
+/// The configured agent whose private state these tests archive, and where that state is.
+/// Call only after the isolation check.
+fn configured_agent() -> (Application, Config, crate::config::SessionCfg, PathBuf) {
+    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
+    let cfg = Config {
+        sessions: vec![session.clone()],
+        ..Default::default()
+    };
+    let application = crate::application::test_application(cfg.clone());
+    let private = crate::sandbox::state_dir(&session).unwrap();
+    (application, cfg, session, private)
+}
+
+/// Archives private state holding `memory`; the archive's path and key.
+fn archive(session: &crate::config::SessionCfg, private: &Path, memory: &str) -> (PathBuf, String) {
+    std::fs::create_dir_all(private).unwrap();
+    std::fs::write(private.join("memory"), memory).unwrap();
+    let archived = crate::sandbox::trash_state(session, "reset")
+        .unwrap()
+        .unwrap();
+    let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+    (archived, key)
+}
+
 #[tokio::test]
 async fn inventory_retains_expired_trash_for_both_size_modes() {
     let Some(_) = crate::test_support::isolated() else {
@@ -164,13 +189,7 @@ async fn administration_protects_configured_state_and_repeated_cleanup_preserves
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
-    let cfg = Config {
-        sessions: vec![session.clone()],
-        ..Default::default()
-    };
-    let application = crate::application::test_application(cfg.clone());
-    let private = crate::sandbox::state_dir(&session).unwrap();
+    let (application, _, session, private) = configured_agent();
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "retained").unwrap();
     assert!(
@@ -255,8 +274,9 @@ type CleanupPause = (
 );
 static CLEANUP_PAUSE: std::sync::Mutex<Option<CleanupPause>> = std::sync::Mutex::new(None);
 
-pub(super) fn pause_cleanup() {
-    let pause = CLEANUP_PAUSE.lock().unwrap().take();
+/// Blocks a worker that reaches `slot` while a test waits there, until the test releases it.
+fn pause_at(slot: &std::sync::Mutex<Option<CleanupPause>>) {
+    let pause = slot.lock().unwrap().take();
     if let Some((reached, release)) = pause {
         reached.notify_one();
         release
@@ -265,16 +285,14 @@ pub(super) fn pause_cleanup() {
     }
 }
 
+pub(super) fn pause_cleanup() {
+    pause_at(&CLEANUP_PAUSE);
+}
+
 static REMOVAL_PAUSE: std::sync::Mutex<Option<CleanupPause>> = std::sync::Mutex::new(None);
 
 pub(super) fn pause_removal() {
-    let pause = REMOVAL_PAUSE.lock().unwrap().take();
-    if let Some((reached, release)) = pause {
-        reached.notify_one();
-        release
-            .recv_timeout(std::time::Duration::from_secs(20))
-            .unwrap();
-    }
+    pause_at(&REMOVAL_PAUSE);
 }
 
 #[tokio::test]
@@ -282,20 +300,9 @@ async fn deletion_removes_detached_trees_without_holding_the_session_boundary() 
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
-    let cfg = Config {
-        sessions: vec![session.clone()],
-        ..Default::default()
-    };
-    let application = crate::application::test_application(cfg.clone());
-    let private = crate::sandbox::state_dir(&session).unwrap();
+    let (application, cfg, session, private) = configured_agent();
     for empty_all in [false, true] {
-        std::fs::create_dir_all(&private).unwrap();
-        std::fs::write(private.join("memory"), "large tree").unwrap();
-        let archived = crate::sandbox::trash_state(&session, "reset")
-            .unwrap()
-            .unwrap();
-        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let (archived, key) = archive(&session, &private, "large tree");
         let reached = std::sync::Arc::new(tokio::sync::Notify::new());
         let (release, receiver) = std::sync::mpsc::channel();
         *REMOVAL_PAUSE.lock().unwrap() = Some((reached.clone(), receiver));
@@ -340,13 +347,7 @@ async fn inventory_during_trash_metadata_publication_preserves_old_state() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
-    let cfg = Config {
-        sessions: vec![session.clone()],
-        ..Default::default()
-    };
-    let application = crate::application::test_application(cfg.clone());
-    let private = crate::sandbox::state_dir(&session).unwrap();
+    let (application, cfg, session, private) = configured_agent();
     std::fs::create_dir_all(&private).unwrap();
     std::fs::write(private.join("memory"), "recover me").unwrap();
     std::fs::File::open(&private)
@@ -413,19 +414,9 @@ async fn deletion_queued_behind_the_boundary_refuses_a_credential_revoked_meanwh
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
-    let application = crate::application::test_application(Config {
-        sessions: vec![session.clone()],
-        ..Default::default()
-    });
-    let private = crate::sandbox::state_dir(&session).unwrap();
+    let (application, _, session, private) = configured_agent();
     for (rotate, empty_all) in [(true, false), (true, true), (false, false), (false, true)] {
-        std::fs::create_dir_all(&private).unwrap();
-        std::fs::write(private.join("memory"), "keep me").unwrap();
-        let archived = crate::sandbox::trash_state(&session, "reset")
-            .unwrap()
-            .unwrap();
-        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let (archived, key) = archive(&session, &private, "keep me");
         let revoked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let requester = if rotate {
             root(&application)
@@ -485,19 +476,9 @@ async fn canceled_blocking_cleanup_excludes_restore_until_deletion_finishes() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
-    let application = crate::application::test_application(Config {
-        sessions: vec![session.clone()],
-        ..Default::default()
-    });
-    let private = crate::sandbox::state_dir(&session).unwrap();
+    let (application, _, session, private) = configured_agent();
     for empty_all in [false, true] {
-        std::fs::create_dir_all(&private).unwrap();
-        std::fs::write(private.join("memory"), "archive").unwrap();
-        let archived = crate::sandbox::trash_state(&session, "reset")
-            .unwrap()
-            .unwrap();
-        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let (archived, key) = archive(&session, &private, "archive");
         let reached = std::sync::Arc::new(tokio::sync::Notify::new());
         let (release, receiver) = std::sync::mpsc::channel();
         *CLEANUP_PAUSE.lock().unwrap() = Some((reached.clone(), receiver));
@@ -564,20 +545,9 @@ async fn cleanup_waits_for_restore_and_preserves_restored_contents() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let session = crate::config::SessionCfg::named("agent").with_state_id("0123456789abcdef");
-    let cfg = Config {
-        sessions: vec![session.clone()],
-        ..Default::default()
-    };
-    let application = crate::application::test_application(cfg.clone());
-    let private = crate::sandbox::state_dir(&session).unwrap();
+    let (application, cfg, session, private) = configured_agent();
     for empty_all in [false, true] {
-        std::fs::create_dir_all(&private).unwrap();
-        std::fs::write(private.join("memory"), "restored").unwrap();
-        let archived = crate::sandbox::trash_state(&session, "reset")
-            .unwrap()
-            .unwrap();
-        let key = archived.file_name().unwrap().to_str().unwrap().to_owned();
+        let (archived, key) = archive(&session, &private, "restored");
         let (request, expected_success) = application
             .sessions
             .session_operation(async {
