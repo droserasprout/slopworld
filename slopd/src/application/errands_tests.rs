@@ -5,7 +5,7 @@ fn template() -> AgentTemplate {
     serde_json::from_value(serde_json::json!({
         "name": "reviewer",
         "defaults": {
-            "cmd": "review-agent", "network": "none", "persistent_tmp": true,
+            "cmd": "review-agent", "args": "--model opus", "network": "none", "persistent_tmp": true,
             "limits": {"memory_mb": 256}, "autostart": true, "auto_resume": true,
             "sandbox": ["codex"]
         }
@@ -45,7 +45,7 @@ fn explicit_executable_overrides_template_without_losing_portable_settings() {
                     "destination".into(),
                 ))
             } else {
-                "review-agent".into()
+                "review-agent --model opus".into()
             };
         assert_eq!(cfg.command_of(&session), expected);
         assert_eq!(session.name, "allocated");

@@ -62,6 +62,8 @@ pub(crate) fn build_session(
             session.sandbox = cfg.sandbox_of(&session, &ProjectCfg::default());
             session.command = base.command;
             session.cmd = base.cmd;
+            // The template's arguments are its agent's, not this executable's.
+            session.args = None;
         }
         session
     } else {
