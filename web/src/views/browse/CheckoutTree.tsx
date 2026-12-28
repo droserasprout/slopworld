@@ -58,7 +58,7 @@ import { fileIcon } from "./fileIcons";
 
 /** Headings of the selected checkouts: what Fold all folds. */
 const allHeadings = (app: AppContext) =>
-  checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch, true);
+  checkoutHeadings(app.services.projects.selected.get(), (scope) => scope.branch);
 
 /**
  * The keys a heading folds. A project's only checkout shares the project's row, and keeps its
@@ -95,7 +95,7 @@ export function CheckoutTree() {
   const repos = useValue(git.repos);
   const folded = useFolds(git.headings);
   const emptyReason = useEmptyReason();
-  const headings = () => (repos(), checkoutHeadings(scopes(), (scope) => git.get(scope).branch || scope.branch, true));
+  const headings = () => (repos(), checkoutHeadings(scopes(), (scope) => git.get(scope).branch || scope.branch));
   // Folded checkouts too: their headings carry the change counts.
   const shown = () =>
     headings()

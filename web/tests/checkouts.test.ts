@@ -30,7 +30,9 @@ describe("fold state", () => {
 describe("checkout headings", () => {
   it("merges a project whose only checkout is main into one row", () => {
     const headings = checkoutHeadings([scope("app", "main", "trunk")], (entry) => entry.branch);
-    expect(headings.map(({ label, depth, scope }) => [label, depth, scope?.worktree])).toEqual([["app", 0, "main"]]);
+    expect(headings.map(({ label, depth, scope }) => [label, depth, scope?.worktree])).toEqual([
+      ["app  · trunk", 0, "main"],
+    ]);
   });
 
   it("nests worktrees under a project heading with their branches", () => {
@@ -40,16 +42,9 @@ describe("checkout headings", () => {
     );
     expect(headings.map(({ label, depth, parentKey }) => [label, depth, !!parentKey])).toEqual([
       ["app", 0, false],
-      ["trunk", 1, true],
+      ["· trunk", 1, true],
       ["topic  · feature", 1, true],
     ]);
-  });
-
-  it("shows the main branch in Git only", () => {
-    const git = checkoutHeadings([scope("app", "main", "trunk")], (entry) => entry.branch, true);
-    expect(git[0]!.label).toBe("app  · trunk");
-    const nested = checkoutHeadings([scope("app", "main", "trunk"), scope("app", "x")], (entry) => entry.branch, true);
-    expect(nested[1]!.label).toBe("· trunk");
   });
 
   it("labels a checkout without a branch by its name", () => {

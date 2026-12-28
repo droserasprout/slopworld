@@ -27,12 +27,11 @@ export function checkoutLabel(scope: BrowseScope, branch?: string): string {
 
 /**
  * One heading per project, then one per checkout. A project whose only checkout is
- * main shares a single row. `showRootBranch` puts the main checkout's branch in Git.
+ * main shares a single row.
  */
 export function checkoutHeadings(
   scopes: readonly BrowseScope[],
   branch: (scope: BrowseScope) => string | undefined,
-  showRootBranch = false,
 ): CheckoutHeading[] {
   const byProject = new Map<string, BrowseScope[]>();
   for (const scope of scopes) {
@@ -50,7 +49,7 @@ export function checkoutHeadings(
     for (const scope of project) {
       const own = checkoutLabel(scope, branch(scope));
       let label = merged ? scope.project : own;
-      if (showRootBranch && scope.worktree === "main" && own.length > 0) {
+      if (scope.worktree === "main" && own.length > 0) {
         label = merged ? `${scope.project}  · ${own}` : `· ${own}`;
       }
       headings.push({
