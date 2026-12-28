@@ -164,11 +164,6 @@ pub(crate) mod enums {
         pub(crate) const PCT: &str = "pct";
         pub(crate) const USD: &str = "usd";
     }
-    pub(crate) mod preset_warning_level {
-        pub(crate) const NONE: &str = "none";
-        pub(crate) const SENSITIVE: &str = "sensitive";
-        pub(crate) const HOST_CONTROL: &str = "host_control";
-    }
     pub(crate) mod notification_kind {
         pub(crate) const TURN_ENDED: &str = "turn_ended";
         pub(crate) const NEEDS_INPUT: &str = "needs_input";
@@ -182,34 +177,9 @@ pub(crate) mod enums {
         pub(crate) const WARN: &str = "warn";
         pub(crate) const FAIL: &str = "fail";
     }
-    pub(crate) mod run_status {
-        pub(crate) const RUNNING: &str = "running";
-        pub(crate) const WAITING: &str = "waiting";
-        pub(crate) const NEEDS_YOU: &str = "needs_you";
-        pub(crate) const UNCERTAIN: &str = "uncertain";
-        pub(crate) const DONE: &str = "done";
-        pub(crate) const FAILED: &str = "failed";
-        pub(crate) const CANCELLED: &str = "cancelled";
-    }
-    pub(crate) mod flow_mode {
-        pub(crate) const OFF: &str = "off";
-        pub(crate) const DRY_RUN: &str = "dry_run";
-        pub(crate) const ON: &str = "on";
-    }
-    pub(crate) mod decision_state {
-        pub(crate) const OPEN: &str = "open";
-        pub(crate) const ANSWERED: &str = "answered";
-        pub(crate) const WITHDRAWN: &str = "withdrawn";
-        pub(crate) const EXPIRED: &str = "expired";
-    }
-    pub(crate) mod flow_permission {
-        pub(crate) const DENY: &str = "deny";
-        pub(crate) const PROJECT: &str = "project";
-    }
 }
 
 pub(crate) const HOST_IDENTITY: &str = "host";
-pub(crate) const TEMPLATE_VERSION_QUERY: &str = "version";
 pub(crate) const TERMINAL_MIN_COLS: u16 = 20;
 pub(crate) const TERMINAL_MAX_COLS: u16 = 500;
 pub(crate) const TERMINAL_MIN_ROWS: u16 = 5;

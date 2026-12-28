@@ -30,7 +30,7 @@ def test_constants_fit_both_target_languages(name: str, value: int) -> None:
         wire_contract.validate(data)
 
 
-@pytest.mark.parametrize('names', [['foo_bar', 'foo-bar'], ['_1'], ['bad.name']])
+@pytest.mark.parametrize('names', [['foo_bar', 'foo-bar'], ['foo_bar', 'foo__bar'], ['_1'], ['bad.name']])
 def test_invalid_or_colliding_generated_identifiers_fail(names: list[str]) -> None:
     with pytest.raises(ValueError, match='identifier'):
         wire_contract.validate_names(names, 'example')

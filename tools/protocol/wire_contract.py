@@ -38,10 +38,6 @@ def rust_header(source: str) -> list[str]:
     ]
 
 
-def pascal(name: str) -> str:
-    return ''.join(part[:1].upper() + part[1:] for part in re.split(r'[_-]+', name))
-
-
 def upper(name: str) -> str:
     return name.upper().replace('-', '_')
 
@@ -169,15 +165,13 @@ def validate(data: dict[str, Any]) -> None:
 
 
 def validate_names(names: Iterable[object], section: str, *, allow_hyphens: bool = True) -> None:
-    """Keep normalized identifiers legal and unique in both generated languages."""
-    rust_names, cs_names = set(), set()
-    pattern = r'[A-Za-z_][A-Za-z0-9_-]*' if allow_hyphens else r'[A-Za-z_][A-Za-z0-9_]*'
+    """Keep normalized identifiers legal and unique in the generated bindings."""
+    rust_names, typescript_names = set(), set()
+    pattern = r'_*[A-Za-z][A-Za-z0-9_-]*' if allow_hyphens else r'_*[A-Za-z][A-Za-z0-9_]*'
     for name in names:
-        if not isinstance(name, str) or not re.fullmatch(pattern, name) or not pascal(name):
+        if not isinstance(name, str) or not re.fullmatch(pattern, name):
             raise ValueError(f'{section}: invalid identifier {name!r}')
-        rust_name, cs_name = upper(name), pascal(name)
-        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', cs_name):
-            raise ValueError(f'{section}: invalid generated identifier {name!r}')
+        rust_name, typescript_name = upper(name), camel(name)
         if not allow_hyphens and name in {
             'as',
             'async',
@@ -233,10 +227,10 @@ def validate_names(names: Iterable[object], section: str, *, allow_hyphens: bool
             'yield',
         }:
             raise ValueError(f'{section}: reserved Rust identifier {name!r}')
-        if rust_name in rust_names or cs_name in cs_names:
+        if rust_name in rust_names or typescript_name in typescript_names:
             raise ValueError(f'{section}: duplicate generated identifier {name!r}')
         rust_names.add(rust_name)
-        cs_names.add(cs_name)
+        typescript_names.add(typescript_name)
 
 
 def rust_string(value: str) -> str:
