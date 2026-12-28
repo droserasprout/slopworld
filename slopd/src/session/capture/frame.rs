@@ -173,12 +173,14 @@ impl SessionRuntime {
             || meta.alt_screen != previous.meta.alt_screen
             || meta.title != previous.meta.title;
         // History can grow or clear without changing the viewport. Publish its
-        // extent and advance the sequence so scroll caches cannot reuse old rows.
+        // extent and advance the sequence so scroll caches cannot reuse old rows. A full
+        // history keeps its extent while rows move through it; only the count tells.
         let screen_changed = previous.dimensions_changed
             || content_changed
             || cursor_changed
             || metadata_changed
-            || frame.history != previous.history;
+            || frame.history != previous.history
+            || frame.scrolled != previous.scrolled;
         crate::perf::count(
             if content_changed {
                 "frame-content-changed"

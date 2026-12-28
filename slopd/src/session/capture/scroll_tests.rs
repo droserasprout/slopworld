@@ -287,3 +287,27 @@ async fn scroll_between_size_publication_and_mirror_resize_pairs_no_rows() {
     assert!(m.scroll_capture("agent", 1, 1).await.is_none());
     assert!(m.scroll_cache.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn rows_moving_through_a_full_history_publish_a_frame_and_retire_cached_scrolls() {
+    let manager = fixture(b"one\r\ntwo\r\nsame\r\nsame\r\nsame").await;
+    let before = manager.screen("agent").await.unwrap();
+    let cached = manager.scroll_capture("agent", 1, 1).await.unwrap();
+    assert_eq!(cached.seq, before.seq);
+    // At the scrollback limit one more identical row changes neither the viewport, the
+    // cursor nor the extent.
+    let emu = manager.live.read().await["agent"].capture.emu.clone();
+    let mut frame = emu.unwrap().lock().unwrap().render();
+    frame.scrolled += 1;
+    manager.apply_frame("agent", frame).await;
+
+    let live = manager.screen("agent").await.unwrap();
+    assert_eq!((live.history, &live.lines), (before.history, &before.lines));
+    assert_eq!(live.scrolled, before.scrolled + 1);
+    assert_eq!(live.seq, before.seq + 1);
+    let reply = manager.scroll_capture("agent", 1, 2).await.unwrap();
+    assert_eq!(
+        reply.seq, live.seq,
+        "the old sequence's rows are not reused"
+    );
+}
