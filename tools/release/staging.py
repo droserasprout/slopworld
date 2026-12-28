@@ -11,7 +11,6 @@ from tools.licenses import notices
 from tools.utils import run
 
 NATIVE_PRODUCTS = ('slopd', 'slopctl')
-BINARIES = NATIVE_PRODUCTS
 # Release slopd builds embed this bundle (SLOPWORLD_DIST). web/dist is not used:
 # live deployments rebuild it in place and keep old hashed assets.
 WEB_BUNDLE = 'dist/web'

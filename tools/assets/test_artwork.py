@@ -8,16 +8,12 @@ from PIL import Image
 
 from tools.assets.artwork import fit
 from tools.assets.artwork import save_png
-from tools.assets.artwork import silhouette
 
 
-def test_original_and_silhouette_have_identical_alpha_and_geometry() -> None:
+def test_fitted_ink_is_centered_within_its_margin() -> None:
     pixels = np.zeros((12, 8, 4), dtype=np.uint8)
     pixels[0:10, 0:3] = [20, 80, 200, 180]
     original = fit(Image.fromarray(pixels), 32, margin=2, breathe=1.08)
-    mono = np.asarray(silhouette(original))
-    np.testing.assert_array_equal(mono[..., 3], np.asarray(original)[..., 3])
-    assert np.all(mono[..., :3] == 255)
     bounds = original.getchannel('A').getbbox()
     assert bounds is not None
     left, top, right, bottom = bounds

@@ -1,4 +1,4 @@
-"""Own straight-alpha artwork fitting, silhouettes, and PNG publication.
+"""Own straight-alpha artwork fitting and PNG publication.
 
 Renderers must convert their native alpha representation before handing images
 here. Pillow RGBA resizing handles premultiplication internally. Catalogs own
@@ -40,13 +40,6 @@ def fit(image: Image.Image, size: int, *, margin: int = 0, breathe: float = 1.0)
     canvas = Image.new('RGBA', (size, size))
     canvas.paste(resized, ((size - resized.width) // 2, (size - resized.height) // 2))
     return canvas
-
-
-def silhouette(image: Image.Image) -> Image.Image:
-    """Replace color with white while preserving every alpha value and placement."""
-    result = Image.new('RGBA', image.size, 'white')
-    result.putalpha(image.getchannel('A'))
-    return result
 
 
 def png_bytes(image: Image.Image) -> bytes:

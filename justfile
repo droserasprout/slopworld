@@ -68,7 +68,6 @@ import 'just/generate.just'
 import 'just/coverage.just'
 import 'just/ci.just'
 
-import 'just/deps.just'
 import 'just/dependency-graphs.just'
 import 'just/release.just'
 import 'just/package.just'

@@ -27,7 +27,7 @@ def package_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         'slopd/slopd.service': 'ExecStart=/usr/bin/env "PATH=%h/.local/bin:${PATH}" %h/.local/bin/slopd\nKillMode=process\n',
         'LICENSE': 'license',
     }
-    for binary in release_staging.BINARIES:
+    for binary in release_staging.NATIVE_PRODUCTS:
         files[f'target/release/{binary}'] = 'binary fixture'
     for name, content in files.items():
         target = root / name
@@ -116,7 +116,7 @@ def test_real_debian_archive_round_trip(package_inputs: Path, tmp_path: Path) ->
         pytest.skip('Unsupported native Debian architecture')
     # Native ELF fixtures exercise the installed library database and archive tools
     # without compiling Rust.
-    for binary in release_staging.BINARIES:
+    for binary in release_staging.NATIVE_PRODUCTS:
         shutil.copyfile('/bin/true', package_inputs / 'target/release' / binary)
     archive = debian.package(tmp_path / 'output', 'revision', '1.0.0', architecture, product='slopctl')
     result = execute(['dpkg-deb', '--field', str(archive), 'Depends'], capture_output=True, text=True)

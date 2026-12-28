@@ -48,7 +48,7 @@ def package_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         'slopd/slopd.service': 'ExecStart=/usr/bin/env "PATH=%h/.local/bin:${PATH}" %h/.local/bin/slopd\nKillMode=process\n',
         'LICENSE': 'license',
     }
-    for binary in release_staging.BINARIES:
+    for binary in release_staging.NATIVE_PRODUCTS:
         files[f'target/release/{binary}'] = 'binary fixture'
     for name, content in files.items():
         target = root / name
@@ -144,7 +144,7 @@ def test_real_rpm_archive_round_trip(package_inputs: Path, tmp_path: Path) -> No
     if architecture not in ('x86_64', 'aarch64'):
         pytest.skip('Unsupported native Fedora architecture')
     # Native ELF fixtures exercise library discovery without compiling Rust.
-    for binary in release_staging.BINARIES:
+    for binary in release_staging.NATIVE_PRODUCTS:
         shutil.copyfile('/bin/true', package_inputs / 'target/release' / binary)
     archive = fedora.package(tmp_path / 'output with spaces', 'revision', '1.0.0', architecture, product='slopctl')
     metadata = execute(
