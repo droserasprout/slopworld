@@ -75,6 +75,8 @@ round again after the recipient has gone, without counting another attempt.
 
 - `settle_gate` applies only while the task is `checking` on exactly that round's runs. A
   watcher left over from a cancel, a failure or a restart changes nothing.
+- No event follows the end of a round's runs, so a settle or a hand-back record whose write
+  fails is written again until it is saved or the task leaves the round.
 - While a task is `checking`, its recipient may only fail it. A worker's exit sets
   `worker_exited` and the round then settles the task. A round that cannot start fails it.
 - A failed round returns the task to `working` before the worker hears about it, so the

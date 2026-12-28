@@ -9,6 +9,7 @@
 //! returns once the checks are queued, as agent tool timeouts would kill a long wait.
 
 use super::checks::{Checks, StartRequest};
+use super::one_shot::until_ok;
 use super::{Application, Configuration};
 use crate::checks::{CheckRun, RunStatus, Trigger};
 use crate::flows::events::Actor;
@@ -153,11 +154,7 @@ impl FinishGates {
             if undelivered {
                 // Not awaited: the worker may need this daemon's API to become ready.
                 let app = self.app.clone();
-                tokio::spawn(async move {
-                    if let Err(error) = deliver_failure(&app, &task).await {
-                        tracing::warn!(task = %task.id, "could not hand a failed round back: {error:#}");
-                    }
-                });
+                tokio::spawn(async move { deliver_failure(&app, &task).await });
                 continue;
             }
             if task.status != Status::Checking {
@@ -237,10 +234,8 @@ impl FinishGates {
             Err(error) => (Status::Failed, format!("Checks did not run: {error:#}.")),
             Ok(started) if started.runs.is_empty() => {
                 let verdict = format!("Checks not needed: {}.", started.not_needed.join(", "));
-                return self
-                    .settle(&task.id, &round, &stale, GateSettle::Passed(verdict))
-                    .await
-                    .map(|settled| settled.unwrap_or(task));
+                let settle = GateSettle::Passed(verdict);
+                return Ok(self.settle(task, round, stale, settle).await);
             }
             Ok(started) => {
                 let runs: Vec<String> = started.runs.into_iter().map(|run| run.id).collect();
@@ -262,15 +257,8 @@ impl FinishGates {
                     Err(error) => {
                         cancel_runs(&self.app, &runs).await;
                         let verdict = format!("Checks did not run: {error:#}.");
-                        return self
-                            .settle(
-                                &task.id,
-                                &round,
-                                &stale,
-                                GateSettle::Settle(Status::Failed, verdict),
-                            )
-                            .await
-                            .map(|settled| settled.unwrap_or(task));
+                        let settle = GateSettle::Settle(Status::Failed, verdict);
+                        return Ok(self.settle(task, round, stale, settle).await);
                     }
                 };
                 let Some(armed) = armed else {
@@ -292,19 +280,33 @@ impl FinishGates {
             }
         };
         let settle = GateSettle::Settle(status, verdict);
-        self.settle(&task.id, &round, &stale, settle)
-            .await
-            .map(|settled| settled.unwrap_or(task))
+        Ok(self.settle(task, round, stale, settle).await)
     }
 
+    /// Settles a round that has no watcher. When the write fails, the task is answered as it
+    /// stands, still `checking`, and a task of its own goes on trying: nothing else would
+    /// settle it before the next start of the daemon.
     async fn settle(
         &self,
-        id: &str,
-        round: &str,
-        runs: &[String],
+        task: Task,
+        round: String,
+        runs: Vec<String>,
         settle: GateSettle,
-    ) -> Result<Option<Task>> {
-        settle_round(&self.app, id, round, runs, settle).await
+    ) -> Task {
+        match settle_round(&self.app, &task.id, &round, &runs, settle.clone()).await {
+            Ok(settled) => settled.unwrap_or(task),
+            Err(error) => {
+                tracing::warn!(task = %task.id, "settling a finish failed, trying again: {error:#}");
+                let (app, id) = (self.app.clone(), task.id.clone());
+                tokio::spawn(async move {
+                    until_ok("settling a finish", || {
+                        settle_round(&app, &id, &round, &runs, settle.clone())
+                    })
+                    .await
+                });
+                task
+            }
+        }
     }
 
     async fn publish(&self, task: &Task, verdict: &str) {
@@ -326,8 +328,17 @@ impl Watcher {
         let Some(ended) = self.wait().await else {
             return;
         };
-        if let Err(error) = self.conclude(&ended).await {
-            tracing::warn!(task = %self.task, "the finish gate could not settle: {error:#}");
+        // No event comes after the runs' end, so a failed write is made again here until the
+        // round is settled or the task leaves it.
+        let owed = until_ok("settling a checked finish", async || {
+            if !self.current().await {
+                return Ok(None);
+            }
+            self.conclude(&ended).await
+        })
+        .await;
+        if let Some(task) = owed {
+            deliver_failure(&self.app, &task).await;
         }
     }
 
@@ -374,7 +385,9 @@ impl Watcher {
         })
     }
 
-    async fn conclude(&self, runs: &[CheckRun]) -> Result<()> {
+    /// Settles the round by its ended runs. Returns the task when it now owes its worker the
+    /// failure.
+    async fn conclude(&self, runs: &[CheckRun]) -> Result<Option<Task>> {
         let failed: Vec<&CheckRun> = runs
             .iter()
             .filter(|run| run.status != RunStatus::Passed)
@@ -417,16 +430,12 @@ impl Watcher {
             note: headline,
             hand_back,
         };
-        match settle_round(&self.app, &self.task, &self.round, &self.runs, retry).await? {
-            Some(task) => deliver_failure(&self.app, &task).await,
-            None => Ok(()),
-        }
+        settle_round(&self.app, &self.task, &self.round, &self.runs, retry).await
     }
 
-    async fn settle(&self, settle: GateSettle) -> Result<()> {
-        settle_round(&self.app, &self.task, &self.round, &self.runs, settle)
-            .await
-            .map(drop)
+    async fn settle(&self, settle: GateSettle) -> Result<Option<Task>> {
+        settle_round(&self.app, &self.task, &self.round, &self.runs, settle).await?;
+        Ok(None)
     }
 }
 
@@ -434,19 +443,28 @@ impl Watcher {
 /// fails the task. A daemon that stops first sends it again (`rearm`), also when it stops
 /// between the two: a worker told twice still finishes, one never told waits forever.
 /// `task` is a snapshot and the wait for the worker is long: a failure the task no longer
-/// owes by then is dropped, and never touches the record of a later finish.
-pub(crate) async fn deliver_failure(app: &Application, task: &Task) -> Result<()> {
+/// owes by then is dropped, and never touches the record of a later finish. Either outcome is
+/// written until it is saved, without sending the text again: both writes change nothing once
+/// the task stops owing the failure.
+pub(crate) async fn deliver_failure(app: &Application, task: &Task) {
     let Some(gate) = &task.gate else {
-        return Ok(());
+        return;
     };
     if let Err(error) = hand_back(app, task, gate).await {
-        return unreachable(app, task, &gate.round, &format!("{error:#}")).await;
+        let error = format!("{error:#}");
+        until_ok("failing a task whose worker is unreachable", || {
+            unreachable(app, task, &gate.round, &error)
+        })
+        .await;
+        return;
     }
-    let (id, round) = (task.id.clone(), gate.round.clone());
-    app.sessions
-        .task_store()
-        .run(move |tasks| tasks.handed_back(&id, &round))
-        .await
+    until_ok("recording a delivered check failure", || {
+        let (id, round) = (task.id.clone(), gate.round.clone());
+        app.sessions
+            .task_store()
+            .run(move |tasks| tasks.handed_back(&id, &round))
+    })
+    .await;
 }
 
 /// Sends a failed round to the worker as its next input, as a follow-up would be, unless
@@ -610,7 +628,7 @@ async fn publish(app: &Application, task: &Task, verdict: &str) {
     }
 }
 
-pub(super) async fn cancel_runs(app: &Application, runs: &[String]) {
+pub(crate) async fn cancel_runs(app: &Application, runs: &[String]) {
     let checks = Checks::new(app);
     for id in runs {
         checks.cancel(id).await;

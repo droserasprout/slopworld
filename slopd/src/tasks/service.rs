@@ -12,7 +12,7 @@ use std::{
 };
 
 /// How a finish gate round ends.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum GateSettle {
     /// Back to `working` with one more attempt; the note says what failed, `hand_back` is
     /// the worker's next input, kept until [`Tasks::handed_back`].

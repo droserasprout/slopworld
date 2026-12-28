@@ -150,6 +150,23 @@ impl Fixture {
         panic!("the round's run was not canceled");
     }
 
+    /// Waits for the write that `fail_next_write` fails, then skips the pause before the
+    /// next attempt.
+    async fn write_failed(&self, id: &str) {
+        let record = self.record(id);
+        for _ in 0..1_200 {
+            if !crate::paths::next_write_fails(&record) {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                tokio::time::pause();
+                tokio::time::advance(super::super::one_shot::RETRY).await;
+                tokio::time::resume();
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("task {id} was not written");
+    }
+
     /// The task once it leaves `checking`.
     async fn settled(&self, id: &str) -> Task {
         for _ in 0..1_200 {
@@ -420,7 +437,7 @@ async fn a_late_undeliverable_failure_leaves_the_next_finish_alone() {
         .await
         .unwrap();
     // The worker is not running.
-    deliver_failure(&fixture.app, &older).await.unwrap();
+    deliver_failure(&fixture.app, &older).await;
     let kept = fixture.get(&task.id).await;
     assert_eq!(kept.status, Status::Working, "{:?}", kept.note);
     assert_eq!(kept.gate, Some(newer));
@@ -730,4 +747,82 @@ async fn checks_still_failing_after_the_retries_settle_done_without_a_pass() {
     let skipped = fixture.task().await;
     let done = fixture.finish(&skipped.id, Some("docs")).await.unwrap();
     assert!(!done.gate.unwrap().passed);
+}
+
+/// The disk is full when the round's checks end, and has space again later.
+#[tokio::test]
+async fn a_verdict_that_cannot_be_saved_is_saved_later() {
+    let gate = tempfile::tempdir().unwrap();
+    let go = gate.path().join("go");
+    let wait = format!("until [ -e '{}' ]; do sleep 0.05; done", go.display());
+    let fixture = Fixture::new(&wait, 2, true, TREE).await;
+    let task = fixture.task().await;
+    let checking = fixture.finish(&task.id, None).await.unwrap();
+    assert_eq!(checking.status, Status::Checking);
+    // The round's runs are recorded: the next write is its verdict.
+    crate::paths::fail_next_write(&fixture.record(&task.id));
+    std::fs::write(&go, "").unwrap();
+    fixture.write_failed(&task.id).await;
+    let done = fixture.settled(&task.id).await;
+    assert_eq!(done.status, Status::Done, "{:?}", done.note);
+    assert!(done.gate.unwrap().passed);
+}
+
+/// The same for a round that ends without a watcher: its checks did not start.
+#[tokio::test]
+async fn a_round_without_runs_whose_verdict_cannot_be_saved_settles_later() {
+    let fixture = Fixture::new("true", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let (reached, release) = crate::test_support::pause(&fixture._manager.finish_round_pause);
+    let fault = async {
+        reached.notified().await;
+        // Without its checkout the check cannot start.
+        std::fs::remove_dir_all(fixture.trees.join("feature")).unwrap();
+        crate::paths::fail_next_write(&fixture.record(&task.id));
+        release.notify_one();
+    };
+    let (finished, ()) = tokio::join!(fixture.finish(&task.id, None), fault);
+    assert_eq!(finished.unwrap().status, Status::Checking);
+    fixture.write_failed(&task.id).await;
+    let failed = fixture.settled(&task.id).await;
+    assert_eq!(failed.status, Status::Failed, "{:?}", failed.note);
+    assert!(
+        failed
+            .gate
+            .unwrap()
+            .reason
+            .starts_with("Checks did not run:")
+    );
+}
+
+#[tokio::test]
+async fn an_undeliverable_failure_that_cannot_be_saved_is_saved_later() {
+    let fixture = Fixture::new("exit 1", 2, true, TREE).await;
+    let task = fixture.task().await;
+    let id = task.id.clone();
+    let owed = fixture
+        .app
+        .sessions
+        .task_store()
+        .run(move |tasks| {
+            let gate = Gate {
+                round: "round-1".into(),
+                attempts: 1,
+                hand_back: "Checks failed.".into(),
+                ..Gate::default()
+            };
+            let gate = Some(gate);
+            tasks.update_gated(STATE, "worker", &id, Status::Working, None, gate, None)
+        })
+        .await
+        .unwrap();
+    crate::paths::fail_next_write(&fixture.record(&task.id));
+    // The worker is not running.
+    tokio::join!(
+        deliver_failure(&fixture.app, &owed),
+        fixture.write_failed(&task.id)
+    );
+    let failed = fixture.get(&task.id).await;
+    assert_eq!(failed.status, Status::Failed, "{:?}", failed.note);
+    assert_eq!(failed.gate.unwrap().hand_back, "");
 }

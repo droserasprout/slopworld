@@ -339,6 +339,16 @@ pub(crate) fn fail_next_write(path: &Path) {
     NEXT_WRITE_FAULTS.lock().unwrap().push(path.to_owned());
 }
 
+/// Whether a failure `fail_next_write` set has not happened yet.
+#[cfg(test)]
+pub(crate) fn next_write_fails(path: &Path) -> bool {
+    NEXT_WRITE_FAULTS
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|fault| fault == path)
+}
+
 #[cfg(test)]
 impl Drop for WriteFault {
     fn drop(&mut self) {

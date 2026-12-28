@@ -1300,7 +1300,6 @@ async fn a_failed_round_whose_task_moved_on_while_it_waited_is_not_sent() {
         manager.live.write().await.get_mut("worker").unwrap().screen = screen;
         tokio::time::timeout(Duration::from_secs(30), delivery)
             .await
-            .unwrap()
             .unwrap();
         assert!(rx.try_recv().is_err(), "{next:?}: the old failure was sent");
         let after = manager.task_store().task_any_async(&task.id).await.unwrap();
@@ -1357,7 +1356,6 @@ async fn a_failed_round_waits_for_a_busy_worker() {
     manager.live.write().await.get_mut("worker").unwrap().screen = screen;
     tokio::time::timeout(Duration::from_secs(30), delivery)
         .await
-        .unwrap()
         .unwrap();
     let paste = rx.recv().await.unwrap();
     assert!(

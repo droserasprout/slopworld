@@ -24,7 +24,7 @@ use tokio::sync::mpsc;
 pub(crate) const GRACE: Duration = Duration::from_secs(10);
 
 /// The first and the longest pause before a failed attempt is made again; it doubles between.
-const RETRY: Duration = Duration::from_secs(10);
+pub(super) const RETRY: Duration = Duration::from_secs(10);
 const RETRY_MAX: Duration = Duration::from_secs(300);
 
 /// A task that prompted a check of a one-shot worker.
@@ -139,10 +139,16 @@ pub(crate) fn spawn(app: &Application) {
 }
 
 /// Makes `attempt` until it succeeds, pausing longer after each failure.
-async fn until_ok<F: Future<Output = Result<()>>>(what: &str, mut attempt: impl FnMut() -> F) {
+pub(super) async fn until_ok<T, F: Future<Output = Result<T>>>(
+    what: &str,
+    mut attempt: impl FnMut() -> F,
+) -> T {
     let mut pause = RETRY;
-    while let Err(error) = attempt().await {
-        tracing::warn!("{what} failed, trying again: {error:#}");
+    loop {
+        match attempt().await {
+            Ok(done) => return done,
+            Err(error) => tracing::warn!("{what} failed, trying again: {error:#}"),
+        }
         tokio::time::sleep(pause).await;
         pause = pause.saturating_mul(2).min(RETRY_MAX);
     }
