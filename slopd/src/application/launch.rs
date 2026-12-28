@@ -75,17 +75,6 @@ impl Launches {
     }
 }
 
-/// File-scope preparation refreshes accepted configuration through application file actions.
-pub(crate) trait Runtime: Sync {
-    fn check_file_action_scope(
-        &self,
-        project: &str,
-        worktree: &str,
-        path: &str,
-        host: bool,
-    ) -> impl std::future::Future<Output = Result<()>> + Send;
-}
-
 /// Explicit launch choices after transport decoding, before policy resolution.
 #[derive(Default)]
 pub(crate) struct ExplicitLaunch {
@@ -189,13 +178,13 @@ pub(crate) fn from_library(
 }
 
 pub(crate) async fn plan_explicit_launch(
-    runtime: &impl Runtime,
+    files: &super::file_actions::FileActions,
     q: ExplicitLaunch,
 ) -> Result<LaunchRequest> {
     let project = q.project.trim();
     let file_action = !q.path.trim().is_empty();
     if file_action {
-        runtime
+        files
             .check_file_action_scope(project, &q.worktree, &q.path, q.host)
             .await?;
     }

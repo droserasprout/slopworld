@@ -127,6 +127,19 @@ async fn file_launches_preserve_prepared_paths_and_keep_disposable_host_lifetime
 }
 
 #[tokio::test]
+async fn a_file_launch_stops_when_its_scope_cannot_be_checked() {
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let request = decode_launch(json!({
+        "kind": "shell", "project": "missing", "path": "/tmp/file", "command": "cat /tmp/file"
+    }));
+    let error =
+        crate::application::launch::plan_explicit_launch(&FileActions::new(&manager), request)
+            .await
+            .unwrap_err();
+    assert_eq!(error.to_string(), "Project \"missing\" does not exist.");
+}
+
+#[tokio::test]
 async fn held_file_launches_never_resubstitute_placeholder_text_in_filenames() {
     let manager = crate::application::test_application(crate::config::Config::default());
     // Exact prepared text emitted by PagerCommands.FileActionCommand. The second

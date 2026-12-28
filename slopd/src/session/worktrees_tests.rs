@@ -140,7 +140,37 @@ async fn explicit_action_scope_checks_registration_readiness_and_checkout_path()
     };
     manager.save_worktrees(&store).await.unwrap();
     let file = tree.join("file").to_string_lossy().into_owned();
+    assert_file_launch_uses_the_selected_checkout(&manager, &file).await;
     assert_action_scope_rules(&manager, &root, &main, &tree, &file, store).await;
+}
+
+/// Planning a file launch checks the path against the checkout the request names.
+async fn assert_file_launch_uses_the_selected_checkout(
+    manager: &std::sync::Arc<crate::session::SessionRuntime>,
+    file: &str,
+) {
+    use crate::application::launch::{ExplicitLaunch, plan_explicit_launch};
+    use crate::session::{ExecutionSource, HostLifetime, LaunchDestination};
+    let files = FileActions::new(&crate::application::Application::from_runtime(manager));
+    let launch = |worktree: &str| ExplicitLaunch {
+        project: " p ".into(),
+        worktree: worktree.into(),
+        path: file.into(),
+        command: "cat file".into(),
+        kind: crate::config::LibraryItemKind::Shell,
+        ..Default::default()
+    };
+    let plan = plan_explicit_launch(&files, launch(TREE)).await.unwrap();
+    assert_eq!(plan.destination, LaunchDestination::Project("p".into()));
+    assert_eq!(
+        plan.execution,
+        ExecutionSource::Host(HostLifetime::Disposable)
+    );
+    assert_eq!(plan.options.worktree, TREE);
+    let error = plan_explicit_launch(&files, launch("main"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("different worktree"));
 }
 
 async fn assert_action_scope_rules(

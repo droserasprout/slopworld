@@ -158,15 +158,3 @@ impl FileActions {
         Ok(cfg)
     }
 }
-
-impl super::launch::Runtime for FileActions {
-    async fn check_file_action_scope(
-        &self,
-        project: &str,
-        worktree: &str,
-        path: &str,
-        host: bool,
-    ) -> Result<()> {
-        FileActions::check_file_action_scope(self, project, worktree, path, host).await
-    }
-}
