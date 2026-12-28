@@ -1,25 +1,9 @@
 //! File-action path containment and terminal holding; execution owns bounded host commands.
 //! Clients prepare command templates once; daemon entry points preserve prepared command text.
 pub(crate) mod execution;
-use crate::config::{ProjectCfg, expand};
+use crate::config::{ProjectCfg, expand, normalize_path};
 use anyhow::{Result, bail};
-use std::path::{Component, Path, PathBuf};
-
-pub(crate) fn normalize_path(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::RootDir => out.push(Path::new("/")),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            Component::Normal(name) => out.push(name),
-            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
-        }
-    }
-    out
-}
+use std::path::{Path, PathBuf};
 
 /// Request paths are literal filenames except a leading `~`, as in every root file route.
 pub(crate) fn absolute_path(raw: &str) -> Result<PathBuf> {
@@ -76,14 +60,10 @@ pub(crate) fn project_action_path(project: &ProjectCfg, raw: &str) -> Result<Pat
     Ok(path)
 }
 
-fn shell_quote(path: &str) -> String {
-    format!("'{}'", path.replace('\'', "'\\''"))
-}
-
 pub(crate) fn hold_action_command(command: &str) -> String {
     format!(
         "bash -lc {}",
-        shell_quote(&format!("{command}; exec \"${{SHELL:-bash}}\""))
+        crate::sandbox::shell_quote(&format!("{command}; exec \"${{SHELL:-bash}}\""))
     )
 }
 

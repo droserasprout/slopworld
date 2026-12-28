@@ -176,7 +176,8 @@ pub(crate) fn mount_target(project: &ProjectCfg, raw: &str) -> String {
     normalize_path(&path).to_string_lossy().into_owned()
 }
 
-fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+/// Resolve `.` and `..` by their text alone; `paths::normalize` follows symlinks.
+pub(crate) fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
     let mut normalized = std::path::PathBuf::new();
     for component in path.components() {
         match component {
