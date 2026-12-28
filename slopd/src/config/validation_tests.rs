@@ -126,3 +126,24 @@ fn briefing_texts_are_limited_in_characters_and_refuse_control_characters() {
         assert!(message(with_project(text.into())).contains("control characters"));
     }
 }
+
+#[test]
+fn a_root_token_must_survive_the_request_header() {
+    let mut cfg = Config::default();
+    for token in ["test-token", "with inner space", "~!@#$%^&*()"] {
+        cfg.daemon.token = token.into();
+        validate_config(&cfg).unwrap();
+    }
+    for token in ["töken", "to\nken", "to\u{7f}ken", " token", "token\t"] {
+        cfg.daemon.token = token.into();
+        for error in [
+            validate_config(&cfg).unwrap_err(),
+            crate::storage::layout::validate(&cfg, &[]).unwrap_err(),
+        ] {
+            assert!(
+                format!("{error:#}").contains("printable ASCII"),
+                "{token:?}"
+            );
+        }
+    }
+}

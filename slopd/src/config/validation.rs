@@ -330,6 +330,13 @@ pub(crate) fn clamp_loaded_usage_intervals(cfg: &mut Config) {
     }
 }
 
+/// Whether clients can present this root token: a header value reads back as text only when it
+/// is visible ASCII (`api::presented_token`), and HTTP trims the whitespace around it.
+fn header_carries(token: &str) -> bool {
+    token.trim() == token
+        && axum::http::HeaderValue::from_str(token).is_ok_and(|value| value.to_str().is_ok())
+}
+
 pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
     // Agent and host records share both the sidebar and tmux namespace. Apply the
     // startup invariant to every candidate before any record writer can commit it.
@@ -345,6 +352,10 @@ pub(crate) fn validate_config(cfg: &Config) -> Result<()> {
     anyhow::ensure!(
         !cfg.daemon.token.trim().is_empty(),
         "Set a non-empty [daemon] token. Daemon authentication cannot be disabled."
+    );
+    anyhow::ensure!(
+        header_carries(&cfg.daemon.token),
+        "The [daemon] token must be printable ASCII without spaces around it. Clients send it in an HTTP header."
     );
     crate::config::validate_project_names(&cfg.projects)?;
     for project in &cfg.projects {
