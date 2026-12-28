@@ -1,6 +1,6 @@
 //! A small `AppContext` for watcher tests: a real `Hub` and `Workspace` on a hand-driven transport.
 
-import { create, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { vi } from "vitest";
 import type { AppContext } from "../src/app/context";
 import type { BrowseScope } from "../src/app/services/projects";
@@ -9,15 +9,10 @@ import { Hub } from "../src/hub/hub";
 import { ManualLiveness } from "../src/hub/liveness";
 import { Value } from "../src/hub/value";
 import type { PageVisibility } from "../src/platform/pageVisibility";
-import {
-  type ClientMessage,
-  EventSchema,
-  type FilesChangedSchema,
-  type SessionViewSchema,
-} from "../src/protocol/gen/slopworld_pb";
+import type { ClientMessage, FilesChangedSchema, SessionViewSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import { Workspace } from "../src/workspace/workspace";
-import { fromBinaryClient, ManualClock, tick } from "./support";
+import { event, fromBinaryClient, ManualClock, tick } from "./support";
 
 class FakeDaemon implements Transport {
   readonly kind = "browser";
@@ -85,14 +80,10 @@ export function fakeApp(page?: PageVisibility) {
       });
     },
     sessions(...sessions: SessionInit[]) {
-      transport.handlers!.message(
-        toBinary(EventSchema, create(EventSchema, { payload: { case: "sessions", value: { sessions } } })),
-      );
+      transport.handlers!.message(event({ payload: { case: "sessions", value: { sessions } } }));
     },
     filesChanged(value: MessageInitShape<typeof FilesChangedSchema>) {
-      transport.handlers!.message(
-        toBinary(EventSchema, create(EventSchema, { payload: { case: "filesChanged", value } })),
-      );
+      transport.handlers!.message(event({ payload: { case: "filesChanged", value } }));
     },
     /** The last paths this client asked the daemon to watch. */
     watchRequest() {

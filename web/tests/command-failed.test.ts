@@ -1,8 +1,7 @@
-import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
-import { EventSchema } from "../src/protocol/gen/slopworld_pb";
 import { commandFailure } from "../src/views/terminal/keyboard";
 import { fakeApp } from "./fake-app";
+import { event } from "./support";
 
 describe("command failures", () => {
   it("reach the listeners of the socket that sent the command", async () => {
@@ -11,9 +10,7 @@ describe("command failures", () => {
     const failed = vi.fn();
     fake.hub.on("commandFailed", failed);
     const value = { session: "agent", action: "image", message: "image exceeds 20 MiB" };
-    fake.transport.handlers!.message(
-      toBinary(EventSchema, create(EventSchema, { payload: { case: "commandFailed", value } })),
-    );
+    fake.transport.handlers!.message(event({ payload: { case: "commandFailed", value } }));
     expect(failed).toHaveBeenCalledWith(expect.objectContaining(value));
   });
 

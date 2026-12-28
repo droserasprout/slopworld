@@ -5,7 +5,6 @@ import {
   AckSchema,
   ConfigResultSchema,
   ConfigSchema,
-  EventSchema,
   type PresetRequest,
   PresetRequestSchema,
   PresetsReplySchema,
@@ -23,7 +22,7 @@ import {
 } from "../src/views/settings/ConfigPage";
 import { Draft } from "../src/views/settings/draft";
 import { fakeHub } from "./fake-hub";
-import { tick } from "./support";
+import { event, tick } from "./support";
 
 it("rebases changed fields and retains edits made during a save", () => {
   const draft = new Draft();
@@ -136,7 +135,7 @@ it("rereads the daemon config when any client's settings change lands, so open d
   settings.config.retain();
   await tick();
   expect(reads).toEqual(["GET /api/config"]);
-  handlers!.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "library", value: {} } })));
+  handlers!.message(event({ payload: { case: "library", value: {} } }));
   await tick();
   expect(reads).toEqual(["GET /api/config", "GET /api/config"]);
   hub.stop();

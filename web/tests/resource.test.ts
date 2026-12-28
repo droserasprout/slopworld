@@ -1,11 +1,9 @@
-import { create, toBinary } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
 import type { HubClock } from "../src/hub/clock";
 import { Hub } from "../src/hub/hub";
 import { Resource } from "../src/hub/resource";
-import { EventSchema } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
-import { deferred, ManualClock, tick } from "./support";
+import { deferred, event, ManualClock, tick } from "./support";
 
 const clock: HubClock = { setTimeout: () => 0, clearTimeout: () => {} };
 
@@ -31,8 +29,7 @@ async function started(on: HubClock = clock) {
   return { transport, hub };
 }
 
-const libraryPush = (name: string) =>
-  toBinary(EventSchema, create(EventSchema, { payload: { case: "library", value: { library: [{ name }] } } }));
+const libraryPush = (name: string) => event({ payload: { case: "library", value: { library: [{ name }] } } });
 
 describe("Resource", () => {
   it("coalesces refreshes during a read into one trailing read", async () => {
@@ -47,10 +44,7 @@ describe("Resource", () => {
       refreshOn: ["projects"],
     });
     resource.retain();
-    const push = () =>
-      transport.handlers!.message(
-        toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
-      );
+    const push = () => transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
     // A burst of pushes and a mutation's own reload while the first read is in flight.
     push();
     push();
@@ -169,9 +163,7 @@ describe("Resource", () => {
     for (const fire of timers.splice(0)) fire();
     await tick();
     loads = 0;
-    transport.handlers!.message(
-      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
-    );
+    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
     for (const fire of timers.splice(0)) fire();
     expect(loads).toBe(1);
     read.resolve("catalog");
@@ -184,9 +176,7 @@ describe("Resource", () => {
     resource.retain();
     await tick();
     expect(resource.value.get()).toBe(1);
-    transport.handlers!.message(
-      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
-    );
+    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
     await tick();
     expect(resource.value.get()).toBe(2);
   });
@@ -327,16 +317,12 @@ describe("Resource", () => {
     expect(loads).toBe(1);
     first();
     first();
-    transport.handlers!.message(
-      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
-    );
+    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
     await tick();
     expect(loads).toBe(2);
 
     second();
-    transport.handlers!.message(
-      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: {} } })),
-    );
+    transport.handlers!.message(event({ payload: { case: "projects", value: {} } }));
     transport.handlers!.closed("gone");
     manual.fire();
     await tick();
@@ -416,12 +402,9 @@ describe("Resource", () => {
       resource.retain();
       const push = (name: string) =>
         transport.handlers!.message(
-          toBinary(
-            EventSchema,
-            create(EventSchema, {
-              payload: { case: "library", value: { library: [{ name }] } },
-            }),
-          ),
+          event({
+            payload: { case: "library", value: { library: [{ name }] } },
+          }),
         );
       return { hub, resource, timers, push, loads: () => loads };
     }

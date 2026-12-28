@@ -7,7 +7,7 @@ import { ManualVisibility } from "../src/platform/pageVisibility";
 import { HealthSchema } from "../src/protocol/gen/slopworld_pb";
 import { PairingRequired } from "../src/transport/pairing";
 import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/types";
-import { EventSchema, fromBinaryClient, ManualClock, SessionsReplySchema, tick } from "./support";
+import { type EventInit, event, fromBinaryClient, ManualClock, SessionsReplySchema, tick } from "./support";
 
 class FakeTransport implements Transport {
   readonly kind = "browser";
@@ -30,17 +30,13 @@ class FakeTransport implements Transport {
 const sessionsBytes = (...names: string[]) =>
   toBinary(SessionsReplySchema, create(SessionsReplySchema, { sessions: names.map((name) => ({ name })) }));
 const pushSessions = (...names: string[]) =>
-  toBinary(
-    EventSchema,
-    create(EventSchema, { payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } } }),
-  );
+  event({ payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } } });
+const runs = (name: string, runId: bigint) =>
+  event({ payload: { case: "sessions", value: { sessions: [{ name, runtime: { runId } }] } } });
 const screenEvent = (name: string, seq: bigint, lines: string[], baseSeq?: bigint) =>
-  toBinary(
-    EventSchema,
-    create(EventSchema, {
-      payload: { case: "screen", value: { name, seq, lines, baseSeq, deltaRows: baseSeq ? [0] : [] } },
-    }),
-  );
+  event({
+    payload: { case: "screen", value: { name, seq, lines, baseSeq, deltaRows: baseSeq ? [0] : [] } },
+  });
 
 /** A started hub on a fake transport whose first connect has landed. */
 async function started(page?: ManualVisibility, liveness?: ManualLiveness) {
@@ -121,15 +117,12 @@ describe("Hub", () => {
     const { handlers, sent } = transport.sockets[0]!;
     const runs = (runId?: bigint) =>
       handlers.message(
-        toBinary(
-          EventSchema,
-          create(EventSchema, {
-            payload: {
-              case: "sessions",
-              value: { sessions: [{ name: "device", runtime: runId === undefined ? undefined : { runId } }] },
-            },
-          }),
-        ),
+        event({
+          payload: {
+            case: "sessions",
+            value: { sessions: [{ name: "device", runtime: runId === undefined ? undefined : { runId } }] },
+          },
+        }),
       );
     const subs = () => sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "sub").length;
     runs(1n);
@@ -146,16 +139,7 @@ describe("Hub", () => {
 
   it("holds terminal input on a new socket until its session list names the run", async () => {
     const { transport, clock, hub } = await started();
-    const runs = (socket: number, runId: bigint) =>
-      transport.sockets[socket]!.handlers.message(
-        toBinary(
-          EventSchema,
-          create(EventSchema, {
-            payload: { case: "sessions", value: { sessions: [{ name: "shell", runtime: { runId } }] } },
-          }),
-        ),
-      );
-    runs(0, 3n);
+    transport.sockets[0]!.handlers.message(runs("shell", 3n));
     const { feed } = hub.openTerminal("shell");
     // A restarted daemon numbers the surviving run afresh.
     transport.sockets[0]!.handlers.closed("restart");
@@ -168,7 +152,7 @@ describe("Hub", () => {
     expect(feed.keys(["e"], true)).toBe(true);
     feed.paste("cho");
     expect(input()).toEqual([]);
-    runs(1, 0n);
+    transport.sockets[1]!.handlers.message(runs("shell", 0n));
     expect(input().map((p) => [p.case, p.value.runId])).toEqual([
       ["keys", 0n],
       ["paste", 0n],
@@ -179,16 +163,7 @@ describe("Hub", () => {
 
   it("subscribes once on a new socket whose first session list renumbers the run", async () => {
     const { transport, clock, hub } = await started();
-    const runs = (socket: number, runId: bigint) =>
-      transport.sockets[socket]!.handlers.message(
-        toBinary(
-          EventSchema,
-          create(EventSchema, {
-            payload: { case: "sessions", value: { sessions: [{ name: "shell", runtime: { runId } }] } },
-          }),
-        ),
-      );
-    runs(0, 3n);
+    transport.sockets[0]!.handlers.message(runs("shell", 3n));
     hub.openTerminal("shell");
     transport.sockets[0]!.handlers.closed("restart");
     clock.fire();
@@ -197,10 +172,10 @@ describe("Hub", () => {
       transport.sockets[1]!.sent.map((b) => fromBinaryClient(b).payload).filter((p) => p.case === "sub").length;
     expect(subs()).toBe(1);
     // The connect-time subscription already follows the restarted daemon's run.
-    runs(1, 0n);
+    transport.sockets[1]!.handlers.message(runs("shell", 0n));
     expect(subs()).toBe(1);
     // A run that starts later still needs its own subscription.
-    runs(1, 1n);
+    transport.sockets[1]!.handlers.message(runs("shell", 1n));
     expect(subs()).toBe(2);
   });
 
@@ -235,9 +210,7 @@ describe("Hub", () => {
   it("applies a title delta to listed titles alone, leaving the catalog and its rows untouched", async () => {
     const { transport, hub } = await started();
     const { handlers } = transport.sockets[0]!;
-    const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
-      handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
-    };
+    const push = (init: EventInit) => handlers.message(event(init));
     push({
       payload: {
         case: "sessions",
@@ -280,9 +253,7 @@ describe("Hub", () => {
   it("keeps a title delta that lands while an older catalog read is in flight", async () => {
     const { transport, hub } = await started();
     const { handlers } = transport.sockets[0]!;
-    const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
-      handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
-    };
+    const push = (init: EventInit) => handlers.message(event(init));
     push({
       payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n, title: "A" } }] } },
     });
@@ -315,9 +286,7 @@ describe("Hub", () => {
       hub.start();
       await tick();
       const { handlers } = transport.sockets[0]!;
-      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
-        handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
-      };
+      const push = (init: EventInit) => handlers.message(event(init));
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
       const terminal = hub.openTerminal("agent");
       const clip = (runId: bigint, text: string) =>
@@ -344,9 +313,7 @@ describe("Hub", () => {
       hub.start();
       await tick();
       const { handlers } = transport.sockets[0]!;
-      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
-        handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
-      };
+      const push = (init: EventInit) => handlers.message(event(init));
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
       const { feed } = hub.openTerminal("agent");
       const clip = (text: string) =>
@@ -389,9 +356,7 @@ describe("Hub", () => {
       hub.start();
       await tick();
       const { handlers } = transport.sockets[0]!;
-      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
-        handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
-      };
+      const push = (init: EventInit) => handlers.message(event(init));
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 2n } }] } } });
       const terminal = hub.openTerminal("agent");
       terminal.feed.keys(["y"], false);
@@ -427,9 +392,7 @@ describe("Hub", () => {
       hub.start();
       await tick();
       const socket = transport.sockets[0]!;
-      const push = (payload: Parameters<typeof create<typeof EventSchema>>[1]) => {
-        socket.handlers.message(toBinary(EventSchema, create(EventSchema, payload)));
-      };
+      const push = (init: EventInit) => socket.handlers.message(event(init));
       // A session the daemon started first, or adopted after a restart, is on run 0.
       push({ payload: { case: "sessions", value: { sessions: [{ name: "agent", runtime: { runId: 0n } }] } } });
       const { feed } = hub.openTerminal("agent");
@@ -451,12 +414,9 @@ describe("Hub", () => {
     const socket = transport.sockets[0]!;
     const { feed } = hub.openTerminal("agent");
     socket.handlers.message(
-      toBinary(
-        EventSchema,
-        create(EventSchema, {
-          payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a"], history: 10 } },
-        }),
-      ),
+      event({
+        payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a"], history: 10 } },
+      }),
     );
     feed.scrollBy(2);
     expect(feed.historyOff).toBe(2);
@@ -465,11 +425,6 @@ describe("Hub", () => {
     expect(fromBinaryClient(socket.sent.at(-1)!).payload.case).toBe("pastePrompt");
   });
 });
-
-type EventInit = Parameters<typeof create<typeof EventSchema>>[1];
-const event = (payload: EventInit) => toBinary(EventSchema, create(EventSchema, payload));
-const runs = (name: string, runId: bigint) =>
-  event({ payload: { case: "sessions", value: { sessions: [{ name, runtime: { runId } }] } } });
 
 describe("Hub row-delta baselines", () => {
   it("keeps decoding a delta already in flight when a pane closes and reopens", async () => {
@@ -747,20 +702,13 @@ describe("Hub connection lifecycle", () => {
 
   it("forgets the last screen of a session the catalog no longer lists (TerminalSessionCaches.Prune)", async () => {
     const { transport, hub } = await started();
-    const catalog = (...names: string[]) =>
-      transport.sockets[0]!.handlers.message(
-        toBinary(
-          EventSchema,
-          create(EventSchema, { payload: { case: "sessions", value: { sessions: names.map((name) => ({ name })) } } }),
-        ),
-      );
-    catalog("s");
+    transport.sockets[0]!.handlers.message(pushSessions("s"));
     const terminal = hub.openTerminal("s");
     transport.sockets[0]!.handlers.message(screenEvent("s", 1n, ["old screen"]));
     terminal.release();
-    catalog("s", "t");
+    transport.sockets[0]!.handlers.message(pushSessions("s", "t"));
     expect(hub.lastFrame("s")).toBeDefined();
-    catalog("t");
+    transport.sockets[0]!.handlers.message(pushSessions("t"));
     expect(hub.lastFrame("s")).toBeUndefined();
     hub.stop();
   });
@@ -799,15 +747,12 @@ describe("Hub held input", () => {
 
 describe("Hub held input across a rename", () => {
   const list = (...sessions: { id: string; name: string; run: bigint }[]) =>
-    toBinary(
-      EventSchema,
-      create(EventSchema, {
-        payload: {
-          case: "sessions",
-          value: { sessions: sessions.map(({ id, name, run }) => ({ id, name, runtime: { runId: run } })) },
-        },
-      }),
-    );
+    event({
+      payload: {
+        case: "sessions",
+        value: { sessions: sessions.map(({ id, name, run }) => ({ id, name, runtime: { runId: run } })) },
+      },
+    });
   /** Types into `agent` (ID `a`) while the client reconnects, then receives `after`. */
   async function typedWhile(after: Uint8Array) {
     const { transport, clock, hub } = await started();
@@ -846,12 +791,7 @@ describe("Hub held input across a rename", () => {
       hub.openTerminal("renamed");
       socket.handlers.message(list({ id: "b", name: "agent", run: 9n }, { id: "a", name: "renamed", run: 4n }));
       const clip = (name: string, runId: bigint) =>
-        socket.handlers.message(
-          toBinary(
-            EventSchema,
-            create(EventSchema, { payload: { case: "clipboard", value: { name, runId, text: name } } }),
-          ),
-        );
+        socket.handlers.message(event({ payload: { case: "clipboard", value: { name, runId, text: name } } }));
       clip("agent", 9n);
       expect(writeText).not.toHaveBeenCalled();
       expect(hub.clipboardRequest.get()).toMatchObject({ name: "agent" });
@@ -1112,12 +1052,9 @@ describe("Hub connection failures", () => {
     const { transport, clock, hub } = await started();
     const frame = (socket: number) =>
       transport.sockets[socket]!.handlers.message(
-        toBinary(
-          EventSchema,
-          create(EventSchema, {
-            payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a", "b"], history: 10 } },
-          }),
-        ),
+        event({
+          payload: { case: "screen", value: { name: "agent", seq: 1n, lines: ["a", "b"], history: 10 } },
+        }),
       );
     const readAndClose = (socket: number) => {
       const { feed, release } = hub.openTerminal("agent");
@@ -1143,7 +1080,7 @@ describe("Hub connection failures", () => {
 });
 
 describe("Hub liveness", () => {
-  const heartbeat = () => toBinary(EventSchema, create(EventSchema, { payload: { case: "heartbeat", value: {} } }));
+  const heartbeat = () => event({ payload: { case: "heartbeat", value: {} } });
   const connected = async () => {
     const transport = new FakeTransport();
     const liveness = new ManualLiveness();

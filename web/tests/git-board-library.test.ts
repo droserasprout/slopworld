@@ -19,7 +19,6 @@ import { Value } from "../src/hub/value";
 import { ManualVisibility } from "../src/platform/pageVisibility";
 import {
   BoardCatalogSchema,
-  EventSchema,
   GitFileSchema,
   GitMutationReqSchema,
   GitParentSchema,
@@ -28,7 +27,7 @@ import {
   SessionResultSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
-import { deferred, tick } from "./support";
+import { deferred, event, tick } from "./support";
 
 type Respond = (method: HttpMethod, url: string, body?: Uint8Array) => Promise<Uint8Array> | Uint8Array;
 
@@ -44,12 +43,9 @@ async function connect(respond: Respond) {
       setTimeout(
         () =>
           handlers.message(
-            toBinary(
-              EventSchema,
-              create(EventSchema, {
-                payload: { case: "library", value: { library: [{ name: "pushed" }] } },
-              }),
-            ),
+            event({
+              payload: { case: "library", value: { library: [{ name: "pushed" }] } },
+            }),
           ),
         0,
       );

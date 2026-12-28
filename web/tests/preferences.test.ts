@@ -6,12 +6,11 @@ import {
   ClientPreferencesSchema,
   type ClientPreferencesUpdate,
   ClientPreferencesUpdateSchema,
-  EventSchema,
 } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError, type HttpMethod, type SocketHandlers, type Transport } from "../src/transport/types";
 import { activeSlot, parseTheme, terminalPalette, uiPalette } from "../src/ui/themes/themes";
 import { Draft } from "../src/views/settings/draft";
-import { deferred } from "./support";
+import { deferred, event } from "./support";
 
 const preference = (revision: bigint, shared: object = {}, device: object = {}) =>
   toBinary(
@@ -47,12 +46,7 @@ class Daemon implements Transport {
   }
 
   pushRevision(revision: bigint): void {
-    this.handlers.message(
-      toBinary(
-        EventSchema,
-        create(EventSchema, { payload: { case: "clientPreferencesChanged", value: { revision } } }),
-      ),
-    );
+    this.handlers.message(event({ payload: { case: "clientPreferencesChanged", value: { revision } } }));
   }
 }
 

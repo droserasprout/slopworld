@@ -3,9 +3,8 @@
 
 import { create, type DescMessage, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { Hub } from "../src/hub/hub";
-import { EventSchema } from "../src/protocol/gen/slopworld_pb";
 import { DaemonHttpError, type DaemonSocket, type SocketHandlers, type Transport } from "../src/transport/types";
-import { ManualClock, tick } from "./support";
+import { type EventInit, event, ManualClock, tick } from "./support";
 
 interface Request {
   readonly method: string;
@@ -57,8 +56,8 @@ export async function routedHub() {
     route(route: string, handler: Handler) {
       handlers.set(route, handler);
     },
-    push(payload: MessageInitShape<typeof EventSchema>["payload"]) {
-      socket?.message(toBinary(EventSchema, create(EventSchema, { payload })));
+    push(payload: EventInit["payload"]) {
+      socket?.message(event({ payload }));
     },
     /** Drop the socket and connect again as the next generation. */
     async reconnect() {

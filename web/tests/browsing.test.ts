@@ -9,7 +9,6 @@ import { Value } from "../src/hub/value";
 import {
   BrowseResultSchema,
   type ClientMessage,
-  EventSchema,
   type FilesChangedSchema,
   ProjectsReplySchema,
   SearchResultSchema,
@@ -23,7 +22,7 @@ import { registeredScreens } from "../src/views/screens";
 import "../src/views/index";
 import { parseLineTarget, resolveRelative } from "../src/views/readers/targets";
 import { viewDefinition } from "../src/views/registry";
-import { deferred, fromBinaryClient, tick } from "./support";
+import { deferred, event, fromBinaryClient, tick } from "./support";
 
 function matches(path: string, text: string): Uint8Array {
   return toBinary(
@@ -80,14 +79,12 @@ class BrowseTransport implements Transport {
   readonly #sent: ClientMessage["payload"][] = [];
 
   filesChanged(value: MessageInitShape<typeof FilesChangedSchema>): void {
-    this.#handlers!.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "filesChanged", value } })));
+    this.#handlers!.message(event({ payload: { case: "filesChanged", value } }));
   }
 
   /** The daemon's `projects` push after a project or worktree change. */
   pushCatalog(handlers = this.#handlers!): void {
-    handlers.message(
-      toBinary(EventSchema, create(EventSchema, { payload: { case: "projects", value: this.catalog() } })),
-    );
+    handlers.message(event({ payload: { case: "projects", value: this.catalog() } }));
   }
 
   watching() {

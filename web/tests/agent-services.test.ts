@@ -9,7 +9,6 @@ import { Value } from "../src/hub/value";
 import {
   AckSchema,
   ConfigResultSchema,
-  EventSchema,
   SessionResultSchema,
   SessionsReplySchema,
   type SessionViewSchema,
@@ -21,7 +20,7 @@ import {
 } from "../src/protocol/gen/slopworld_pb";
 import type { DaemonSocket, HttpMethod, SocketHandlers, Transport } from "../src/transport/types";
 import { wantedKey } from "../src/views/tasks/fullTasks";
-import { deferred, ManualClock, tick } from "./support";
+import { deferred, event, ManualClock, tick } from "./support";
 
 type SessionInit = MessageInitShape<typeof SessionViewSchema>;
 
@@ -88,14 +87,11 @@ class TestDaemon implements Transport {
     // Like `send_initial_snapshot`: the catalog and usage follow the open socket.
     setTimeout(() => {
       handlers.message(
-        toBinary(
-          EventSchema,
-          create(EventSchema, {
-            payload: { case: "sessions", value: { sessions: this.sessions } },
-          }),
-        ),
+        event({
+          payload: { case: "sessions", value: { sessions: this.sessions } },
+        }),
       );
-      handlers.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "usage", value: this.usage } })));
+      handlers.message(event({ payload: { case: "usage", value: this.usage } }));
     }, 0);
     return { send() {}, close() {} };
   }
@@ -103,24 +99,18 @@ class TestDaemon implements Transport {
   /** Like `announce_sessions`: the push carries the whole current catalog. */
   pushSessions() {
     this.sockets.at(-1)!.message(
-      toBinary(
-        EventSchema,
-        create(EventSchema, {
-          payload: { case: "sessions", value: { sessions: this.sessions } },
-        }),
-      ),
+      event({
+        payload: { case: "sessions", value: { sessions: this.sessions } },
+      }),
     );
   }
 
   /** The daemon pushes the whole snapshot; the client applies it whole. */
   pushUsage() {
     this.sockets.at(-1)!.message(
-      toBinary(
-        EventSchema,
-        create(EventSchema, {
-          payload: { case: "usage", value: this.usage },
-        }),
-      ),
+      event({
+        payload: { case: "usage", value: this.usage },
+      }),
     );
   }
 }

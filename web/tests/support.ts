@@ -1,9 +1,13 @@
-import { fromBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import type { HubClock } from "../src/hub/clock";
-import { ClientMessageSchema } from "../src/protocol/gen/slopworld_pb";
+import { ClientMessageSchema, EventSchema } from "../src/protocol/gen/slopworld_pb";
 
-export { EventSchema, SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
+export { SessionsReplySchema } from "../src/protocol/gen/slopworld_pb";
 export const fromBinaryClient = (bytes: Uint8Array) => fromBinary(ClientMessageSchema, bytes);
+
+export type EventInit = MessageInitShape<typeof EventSchema>;
+/** A daemon event as the socket delivers it. */
+export const event = (init: EventInit) => toBinary(EventSchema, create(EventSchema, init));
 
 /** Let everything already due run: promises and zero-delay timers. */
 export const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));

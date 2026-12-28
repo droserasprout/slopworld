@@ -1,4 +1,4 @@
-import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
 import { expect, it, vi } from "vitest";
 import { JukeboxService, likeStamp, navigate, titleParts } from "../src/app/services/jukebox";
 import { Hub } from "../src/hub/hub";
@@ -6,7 +6,6 @@ import { Value } from "../src/hub/value";
 import { LocalPlayback } from "../src/platform/audio";
 import {
   AudioStateSchema,
-  EventSchema,
   JukeboxCatalogSchema,
   JukeboxLikeSchema,
   LibrespotResultSchema,
@@ -18,7 +17,7 @@ import type { DaemonSocket, SocketHandlers, Transport } from "../src/transport/t
 // Imported statically: a cold dynamic import of a whole view can exceed the test timeout.
 import { historyStatus, likeKey, likeMatches } from "../src/views/jukebox/JukeboxHistory";
 import { deviceLabel } from "../src/views/settings/pages/audio";
-import { deferred, fromBinaryClient, tick } from "./support";
+import { deferred, type EventInit, event, fromBinaryClient, tick } from "./support";
 
 const catalog = (id: string) =>
   toBinary(
@@ -49,14 +48,14 @@ class Daemon implements Transport {
       const stations = fromBinary(JukeboxCatalogSchema, await (this.answers.get("/api/jukebox") ?? new Uint8Array()));
       const audio = fromBinary(AudioStateSchema, await (this.answers.get("/api/audio") ?? new Uint8Array()));
       if (this.sockets.at(-1) !== socket) return;
-      socket.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "jukebox", value: stations } })));
-      socket.message(toBinary(EventSchema, create(EventSchema, { payload: { case: "audio", value: audio } })));
+      socket.message(event({ payload: { case: "jukebox", value: stations } }));
+      socket.message(event({ payload: { case: "audio", value: audio } }));
     }, 0);
     return { send: (bytes) => this.sent.push(fromBinaryClient(bytes)), close() {} };
   }
 
-  push(payload: MessageInitShape<typeof EventSchema>["payload"]): void {
-    this.sockets.at(-1)!.message(toBinary(EventSchema, create(EventSchema, { payload })));
+  push(payload: EventInit["payload"]): void {
+    this.sockets.at(-1)!.message(event({ payload }));
   }
 }
 
