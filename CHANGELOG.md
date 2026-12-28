@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 - Function keys follow the top bar: **F2** Queue, **F3** Board, **F4** Flows, **F5** Code, **F6** Library. **F7** opens Tasks and **F8** searches files.
 
+### Fixed
+
+- With a full scrollback, a scrolled-up terminal could drift and copy the wrong rows.
+- Busy panes delayed typing on slow connections.
+- The root token setting refuses tokens that no client can send.
+
 ## [0.3.1] - 2026-12-26
 
 Update the desktop app together with the daemon: saving an agent from an older app resets some of its permissions.
