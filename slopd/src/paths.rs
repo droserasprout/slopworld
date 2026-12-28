@@ -69,7 +69,6 @@ fn cleanup_temp(path: &Path) {
     drop(std::fs::remove_file(path));
 }
 
-#[cfg(unix)]
 fn set_private_mode(path: &Path, mode: Option<u32>) -> Result<()> {
     if let Some(mode) = mode {
         use std::os::unix::fs::PermissionsExt;
@@ -78,21 +77,13 @@ fn set_private_mode(path: &Path, mode: Option<u32>) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(unix))]
-fn set_private_mode(_path: &Path, _mode: Option<u32>) -> Result<()> {
-    Ok(())
-}
-
 /// Directories slopd creates hold settings, credentials, presets and records, so they are
 /// owner-only (`0700`) whatever the umask. Existing directories keep their mode.
 pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
+    builder.mode(0o700);
     builder.create(path)
 }
 
@@ -113,7 +104,6 @@ pub(crate) fn create_private_file(path: &Path) -> std::io::Result<()> {
 pub(crate) async fn create_private_dir_all_async(path: &Path) -> std::io::Result<()> {
     let mut builder = tokio::fs::DirBuilder::new();
     builder.recursive(true);
-    #[cfg(unix)]
     builder.mode(0o700);
     builder.create(path).await
 }
@@ -161,7 +151,6 @@ fn publish_atomic(
     let result = (|| {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
         if let Some(mode) = mode {
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(mode);
@@ -224,7 +213,6 @@ async fn publish_atomic_async(
     let result = async {
         let mut options = tokio::fs::OpenOptions::new();
         options.write(true).create_new(true);
-        #[cfg(unix)]
         if let Some(mode) = mode {
             options.mode(mode);
         }
@@ -236,7 +224,6 @@ async fn publish_atomic_async(
         write_and_finish(&mut file, text.as_bytes())
             .await
             .with_context(|| format!("writing {}", tmp.display()))?;
-        #[cfg(unix)]
         if let Some(mode) = mode {
             use std::os::unix::fs::PermissionsExt;
             tokio::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)).await?;

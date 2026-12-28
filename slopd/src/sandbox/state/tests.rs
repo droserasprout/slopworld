@@ -302,7 +302,6 @@ fn purge_removes_only_old_trash_and_empty_trash_preserves_its_root() {
     assert_eq!(empty_trash().unwrap(), 0);
 }
 
-#[cfg(unix)]
 #[test]
 fn inventory_and_deletion_do_not_follow_symlinks() {
     let Some(root) = crate::test_support::isolated() else {
@@ -338,7 +337,6 @@ fn inventory_and_deletion_do_not_follow_symlinks() {
     assert_eq!(tree_size(&root.join("missing")), 0);
 }
 
-#[cfg(unix)]
 #[test]
 fn removal_repairs_owner_read_only_directories_without_following_links() {
     use std::os::unix::fs::PermissionsExt;
@@ -378,7 +376,6 @@ fn removal_repairs_owner_read_only_directories_without_following_links() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn owner_access_repair_reaches_unlistable_directories_and_refuses_links() {
     use std::os::unix::fs::PermissionsExt;

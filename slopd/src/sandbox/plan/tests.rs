@@ -168,7 +168,6 @@ fn shell_quote_keeps_argument_boundaries_for_special_values() {
     assert_eq!(shell_quote("a'b"), "'a'\\''b'");
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn saved_projection_is_private_and_replaces_atomically() {
     use std::os::unix::fs::PermissionsExt;

@@ -10,6 +10,7 @@ fn an_empty_user_directory_has_no_stations() {
 
 #[test]
 fn user_presets_write_edit_and_delete_as_toml() {
+    use std::os::unix::fs::PermissionsExt;
     let dir = temp_dir("crud");
     let station = Station {
         id: "custom".into(),
@@ -33,16 +34,12 @@ fn user_presets_write_edit_and_delete_as_toml() {
         ],
     };
     save_user_in(&dir, station, SaveMode::Create).unwrap();
-    #[cfg(unix)]
-    {
-        // Paid stream URLs carry their key: owner-only whatever the umask.
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(dir.join("custom.toml"))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o600);
-    }
+    // Paid stream URLs carry their key: owner-only whatever the umask.
+    let mode = std::fs::metadata(dir.join("custom.toml"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
 
     let loaded = Catalog::load_from(&dir);
     assert_eq!(loaded.stations[0].metadata.name, "Custom Radio");

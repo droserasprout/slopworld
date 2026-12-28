@@ -169,7 +169,6 @@ async fn missing_executable_preserves_spawn_error() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn nonzero_exit_preserves_both_streams_and_independent_limits() {
     let mut command = Command::new("sh");
@@ -191,7 +190,6 @@ async fn nonzero_exit_preserves_both_streams_and_independent_limits() {
     assert!(output.stderr_truncated);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn supplied_stdin_is_closed_after_writing() {
     let mut command = Command::new("sh");
@@ -228,7 +226,6 @@ async fn limit_plus_one_is_truncated_and_retains_the_prefix() {
     assert!(truncated);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn large_continuing_streams_are_drained_without_deadlock() {
     let mut command = Command::new("sh");
@@ -255,7 +252,6 @@ async fn large_continuing_streams_are_drained_without_deadlock() {
     assert!(output.stderr_truncated);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn supplied_stdin_and_large_outputs_are_drained_concurrently() {
     let mut command = Command::new("sh");
@@ -282,7 +278,6 @@ async fn supplied_stdin_and_large_outputs_are_drained_concurrently() {
     assert!(output.stdout_truncated);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn timeout_kills_and_reaps_the_child() {
     let marker = std::env::temp_dir().join(format!("slopd-process-timeout-{}", std::process::id()));
@@ -329,7 +324,6 @@ async fn timeout_kills_and_reaps_the_child() {
     assert!(!alive, "timed-out child was not killed and reaped");
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn missing_stdin_terminates_and_reaps_the_child() {
     let mut command = Command::new("sh");
@@ -363,7 +357,6 @@ async fn missing_stdin_terminates_and_reaps_the_child() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn stdin_failure_terminates_and_reaps_without_waiting_for_timeout() {
     let marker = std::env::temp_dir().join(format!("slopd-stdin-error-{}", uuid::Uuid::new_v4()));

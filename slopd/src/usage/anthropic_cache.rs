@@ -133,6 +133,7 @@ fn lock_with_timeout(path: &Path, timeout: Duration) -> std::io::Result<nix::fcn
 }
 
 fn save_anthropic_cache(slot: &CacheSlot, body: &Value, retry_until_ms: Option<u64>) {
+    use std::os::unix::fs::PermissionsExt;
     let path = &slot.cache;
     let Some(parent) = path.parent() else { return };
     if std::fs::create_dir_all(parent).is_err() {
@@ -153,14 +154,10 @@ fn save_anthropic_cache(slot: &CacheSlot, body: &Value, retry_until_ms: Option<u
     if std::fs::write(&tmp, text).is_err() {
         return;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        drop(std::fs::set_permissions(
-            &tmp,
-            std::fs::Permissions::from_mode(0o600),
-        ));
-    }
+    drop(std::fs::set_permissions(
+        &tmp,
+        std::fs::Permissions::from_mode(0o600),
+    ));
     drop(std::fs::rename(tmp, path));
 }
 

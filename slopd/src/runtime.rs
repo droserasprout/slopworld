@@ -62,7 +62,7 @@ pub async fn capabilities(output_open: bool) -> Capabilities {
         audio_playback,
         ncspot: ncspot_available(),
         songrec: !sidecar && find_executable("songrec").is_some(),
-        librespot: !sidecar && cfg!(target_os = "linux") && find_executable("librespot").is_some(),
+        librespot: !sidecar && find_executable("librespot").is_some(),
         frame_acks: true,
         find_files: true,
         desktop_open: !sidecar,
@@ -86,7 +86,7 @@ pub(crate) fn terminal_capabilities() -> TerminalCapabilities {
 /// Check whether the daemon can start the optional Spotify player.
 /// Settings and the jukebox use this capability to show availability before the user selects the player.
 pub fn ncspot_available() -> bool {
-    if !cfg!(target_os = "linux") || is_sidecar() {
+    if is_sidecar() {
         return false;
     }
 
@@ -159,21 +159,11 @@ pub(crate) fn is_executable(path: &std::path::Path) -> bool {
 }
 
 pub(crate) fn executable(path: std::path::PathBuf) -> bool {
+    use std::os::unix::fs::PermissionsExt;
     let Ok(metadata) = std::fs::metadata(path) else {
         return false;
     };
-    if !metadata.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
+    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
 }
 
 pub fn hostname() -> String {

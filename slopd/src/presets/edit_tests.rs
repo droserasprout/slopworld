@@ -115,7 +115,6 @@ fn deleting_a_preset_named_by_the_config_is_refused_unless_a_builtin_replaces_it
     check_config_references(PresetKind::AppPresets, "mine", &builtins, &cfg).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn saved_presets_and_their_new_directories_are_owner_only() {
     use std::os::unix::fs::PermissionsExt;

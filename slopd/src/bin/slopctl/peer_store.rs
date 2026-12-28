@@ -29,13 +29,13 @@ pub(super) fn save(config: &Path, name: &str, peer: &Peer) -> Result<(), String>
 }
 
 pub(super) fn save_private(path: &Path, text: &str) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
     let parent = path
         .parent()
         .ok_or_else(|| "client file needs a parent directory".to_owned())?;
     // The daemon creates the same directories owner-only (`paths::create_private_dir_all`).
     let mut directories = fs::DirBuilder::new();
     directories.recursive(true);
-    #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut directories, 0o700);
     directories
         .create(parent)
@@ -43,11 +43,7 @@ pub(super) fn save_private(path: &Path, text: &str) -> Result<(), String> {
     let temporary = parent.join(format!(".peer-{}.tmp", uuid::Uuid::new_v4()));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
+    options.mode(0o600);
     let mut file = options
         .open(&temporary)
         .map_err(|error| format!("creating client file: {error}"))?;

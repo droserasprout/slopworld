@@ -95,6 +95,7 @@ fn changes() -> Vec<Change> {
 
 #[tokio::test]
 async fn cross_root_commit_keeps_siblings_and_retires_journal() {
+    use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
     f.seed().await;
     let gate = f.gate.clone().lock_owned().await;
@@ -118,18 +119,14 @@ async fn cross_root_commit_keeps_siblings_and_retires_journal() {
             .as_deref(),
         Some("untouched")
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(created().resolve(&f.binding).unwrap())
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o600
-        );
-    }
+    assert_eq!(
+        std::fs::metadata(created().resolve(&f.binding).unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
 }
 
 #[tokio::test]
@@ -353,7 +350,6 @@ async fn unavailable_journal_leaves_all_originals_untouched() {
     assert!(!f.binding.journal().unwrap().exists());
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn configuration_and_data_on_different_filesystems_commit_and_recover() {
     use std::os::unix::fs::MetadataExt;
@@ -408,7 +404,6 @@ async fn rollback_failure_keeps_journal_until_repeated_recovery_succeeds() {
     f.old_bytes().await;
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn aliased_targets_and_journals_cannot_escape_the_bound_roots() {
     let f = Fixture::new();

@@ -296,27 +296,18 @@ fn split_name(project: Option<String>, words: &[String]) -> Result<(FlowName, &[
 /// FIFO that blocks: only a regular file is read, opened without following links.
 fn read_regular(path: &Path) -> Result<Option<String>, String> {
     use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
     let shown = path.display();
     let refused = || {
         format!("{shown} is not a regular file; flow files and their tests must be plain files.")
     };
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // O_NONBLOCK keeps a planted FIFO from blocking the open; the type check refuses it.
-        options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
-    }
-    #[cfg(not(unix))]
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => return Err(refused()),
-        _ => {}
-    }
+    // O_NONBLOCK keeps a planted FIFO from blocking the open; the type check refuses it.
+    options.custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
     let mut file = match options.open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        #[cfg(unix)]
         Err(error) if error.raw_os_error() == Some(nix::libc::ELOOP) => return Err(refused()),
         Err(error) => return Err(format!("reading {shown}: {error}")),
     };

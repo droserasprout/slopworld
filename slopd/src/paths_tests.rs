@@ -79,7 +79,6 @@ fn isolated_tests_get_every_root_under_their_temporary_directory() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn normalized_bindings_follow_aliases_and_keep_missing_suffixes() {
     let root = std::env::temp_dir().join(format!("slopd-binding-{}", uuid::Uuid::new_v4()));
@@ -129,6 +128,7 @@ fn dir_stamp_returns_none_for_a_missing_directory() {
 
 #[test]
 fn private_toml_is_written_with_owner_only_permissions() {
+    use std::os::unix::fs::PermissionsExt;
     let root = std::env::temp_dir().join(format!(
         "slopworld-private-toml-{}-{}",
         std::process::id(),
@@ -141,14 +141,10 @@ fn private_toml_is_written_with_owner_only_permissions() {
 
     write_private_toml(&path, "secret = true\n").unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "secret = true\n");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -189,6 +185,7 @@ fn atomic_replacement_preserves_a_preexisting_temporary_file() {
 
 #[tokio::test]
 async fn async_atomic_replacement_keeps_private_store_permissions() {
+    use std::os::unix::fs::PermissionsExt;
     let root = std::env::temp_dir().join(format!(
         "slopworld-atomic-async-{}-{}",
         std::process::id(),
@@ -201,18 +198,13 @@ async fn async_atomic_replacement_keeps_private_store_permissions() {
         .await
         .unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "secret = true\n");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn asynchronous_write_reports_background_write_failure() {
     let mut file = tokio::fs::OpenOptions::new()
@@ -242,7 +234,6 @@ async fn async_replacement_ignores_leftovers_and_publishes_complete_contents() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn missing_parents_of_atomic_writes_are_created_owner_only() {
     use std::os::unix::fs::PermissionsExt;

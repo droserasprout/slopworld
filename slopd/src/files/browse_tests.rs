@@ -118,7 +118,6 @@ async fn gitignore_no_match_keeps_the_listing() {
 /// `DirEntry::file_type` does not follow a symlink. Therefore, without the stat behind it a linked
 /// directory is in neither list and the tree draws it as gone. A link to nowhere stays in neither,
 /// which is the one case where that is the right answer.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_symlinked_directory_is_a_directory() {
     let dir = fixture("links");

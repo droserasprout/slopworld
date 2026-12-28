@@ -325,7 +325,6 @@ fn refused_normalizes_parent_components_before_checking_protected_paths() {
     assert!(refused(&alias.to_string_lossy()).is_some());
 }
 
-#[cfg(unix)]
 #[test]
 fn refused_follows_existing_symlink_parents_before_checking_protected_paths() {
     use std::os::unix::fs::symlink;
@@ -364,7 +363,6 @@ fn shipped_presets_pass_the_central_validator() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn unresolved_symlinks_and_lookup_errors_fail_closed() {
     use std::os::unix::fs::symlink;
@@ -380,7 +378,6 @@ fn unresolved_symlinks_and_lookup_errors_fail_closed() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn missing_suffix_parent_traversal_rechecks_existing_aliases() {
     let root = crate::test_support::fixture("safety-parent");

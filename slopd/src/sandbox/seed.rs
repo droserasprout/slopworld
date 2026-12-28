@@ -298,23 +298,12 @@ fn copy_regular(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 fn publish(stage: &Path, copy: &Path) -> Result<()> {
     use nix::fcntl::{RenameFlags, renameat2};
     match renameat2(None, stage, None, copy, RenameFlags::RENAME_NOREPLACE) {
         Ok(()) | Err(nix::errno::Errno::EEXIST) => Ok(()),
         Err(error) => Err(error.into()),
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn publish(stage: &Path, copy: &Path) -> Result<()> {
-    anyhow::ensure!(
-        metadata(copy)?.is_none(),
-        "private copy appeared during initialization"
-    );
-    std::fs::rename(stage, copy)?;
-    Ok(())
 }
 
 #[cfg(test)]

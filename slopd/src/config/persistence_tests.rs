@@ -192,6 +192,7 @@ async fn malformed_existing_config_is_never_replaced_by_typed_save() {
 
 #[tokio::test]
 async fn library_save_moves_kinds_and_removes_stale_toml_only() {
+    use std::os::unix::fs::PermissionsExt;
     let fixture = LibraryFixture::new();
     fixture
         .write("prompts/moved.toml", "name = 'moved'\nlink = 'project'")
@@ -217,12 +218,8 @@ async fn library_save_moves_kinds_and_removes_stale_toml_only() {
     assert_eq!(loaded[0].name, "moved");
     assert_eq!(loaded[0].kind, LibraryItemKind::Shell);
     assert_eq!(loaded[0].text, "updated");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let metadata = std::fs::metadata(fixture.0.join("shell_scripts/moved.toml")).unwrap();
-        assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
-    }
+    let metadata = std::fs::metadata(fixture.0.join("shell_scripts/moved.toml")).unwrap();
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
 }
 
 #[tokio::test]
@@ -296,7 +293,6 @@ async fn library_edit_changes_only_the_edited_and_removed_files() {
     );
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn symlinked_library_item_does_not_block_edits_to_other_items() {
     let fixture = LibraryFixture::new();

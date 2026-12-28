@@ -36,7 +36,7 @@ impl Music {
 
 pub(super) fn runtime() -> Result<PathBuf> {
     anyhow::ensure!(
-        cfg!(target_os = "linux") && !crate::runtime::is_sidecar(),
+        !crate::runtime::is_sidecar(),
         "ncspot playback requires a native Linux daemon"
     );
     dirs::runtime_dir().context("ncspot requires XDG_RUNTIME_DIR")

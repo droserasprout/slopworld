@@ -94,6 +94,7 @@ fn local_registration_preserves_daemon_and_selection() {
 
 #[test]
 fn authenticated_connect_saves_private_peer_without_selection_and_reuses_credentials() {
+    use std::os::unix::fs::PermissionsExt;
     let root = root();
     let (url, server) = server(vec![
         (401, "", vec![]),
@@ -110,29 +111,17 @@ fn authenticated_connect_saves_private_peer_without_selection_and_reuses_credent
     assert!(!root.join("client.toml").exists());
     let path = root.join("endpoints/tank.toml");
     assert_eq!(load(&path).unwrap().token, "saved-secret");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     // Replacement repairs overly broad permissions as well as preserving credentials.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
     connect(&root, "tank", None, || panic!("saved key must be reused")).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     server.join().unwrap();
     let listing = list(&root).unwrap();
     assert_eq!(listing, format!("tank\t{url}\n"));

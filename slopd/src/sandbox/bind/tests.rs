@@ -155,7 +155,6 @@ fn path_mounts_cannot_recover_private_sources_and_private_overlays_win() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(unix)]
 #[test]
 fn primary_aliases_cannot_expose_private_originals() {
     use std::os::unix::fs::symlink;
@@ -696,7 +695,6 @@ fn a_preset_asking_for_the_world_does_not_get_it() {
     assert_eq!(out, vec!["/usr".to_string()], "got {out:?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn relative_preset_sources_cannot_change_meaning_in_the_project_directory() {
     let Some(root) = crate::test_support::isolated_with_env(|command, root| {

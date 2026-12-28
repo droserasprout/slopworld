@@ -67,7 +67,6 @@ fn replace_refuses_a_document_that_changed_since_it_was_read() {
     assert_eq!(read_in(&path).unwrap(), "edited\n");
 }
 
-#[cfg(unix)]
 #[test]
 fn likes_and_their_new_directory_are_owner_only() {
     use std::os::unix::fs::PermissionsExt;

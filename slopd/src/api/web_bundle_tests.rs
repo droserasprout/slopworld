@@ -18,7 +18,6 @@ fn bundle_paths_reject_encoded_traversal_and_reserved_routes() {
     }
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_dev_bundle_does_not_follow_assets_outside_its_root() {
     let temp = crate::test_support::fixture("web-bundle");

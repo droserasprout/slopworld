@@ -127,25 +127,22 @@ impl CredentialStore {
     }
 
     fn load_path(path: PathBuf) -> Result<Self> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let metadata = match fs::metadata(&path) {
-                Ok(metadata) => metadata,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    return Ok(Self {
-                        path: Some(path),
-                        by_token: HashMap::new(),
-                    });
-                }
-                Err(error) => {
-                    return Err(error).with_context(|| format!("checking {}", path.display()));
-                }
-            };
-            if metadata.permissions().mode() & 0o777 != 0o600 {
-                fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
-                    .with_context(|| format!("securing {}", path.display()))?;
+        use std::os::unix::fs::PermissionsExt;
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Self {
+                    path: Some(path),
+                    by_token: HashMap::new(),
+                });
             }
+            Err(error) => {
+                return Err(error).with_context(|| format!("checking {}", path.display()));
+            }
+        };
+        if metadata.permissions().mode() & 0o777 != 0o600 {
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))
+                .with_context(|| format!("securing {}", path.display()))?;
         }
 
         let text = match fs::read_to_string(&path) {

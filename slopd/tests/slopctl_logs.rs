@@ -1,5 +1,4 @@
 //! Exercise local log streaming without a daemon or a journal.
-#![cfg(unix)]
 #![cfg(test)]
 
 use serde_json::{Value, json};

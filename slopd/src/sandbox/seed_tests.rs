@@ -133,7 +133,6 @@ fn excessive_directory_nesting_fails_without_publishing() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn publishing_never_replaces_an_existing_private_copy() {
     let (root, _host, copy, _preset) = fixture();

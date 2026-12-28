@@ -69,7 +69,6 @@ fn append_in(path: &Path, like: &Like) -> Result<()> {
             .with_context(|| format!("creating {}", parent.display()))?;
     }
     let mut options = std::fs::OpenOptions::new();
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     let mut file = options
         .create(true)

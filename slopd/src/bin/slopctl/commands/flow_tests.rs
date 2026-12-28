@@ -660,7 +660,6 @@ fn the_flow_name_must_come_before_its_inputs() {
     assert_eq!(server.join().unwrap().unwrap(), "");
 }
 
-#[cfg(unix)]
 #[test]
 fn check_and_apply_refuse_linked_or_special_test_files_before_any_request() {
     let secret = flow_dir(&[("secret.txt", "TOKEN=hunter2")]);

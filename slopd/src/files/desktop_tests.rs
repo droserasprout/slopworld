@@ -79,7 +79,6 @@ fn desktop_ids_resolve_to_launchable_files() {
     drop(std::fs::remove_dir_all(root));
 }
 
-#[cfg(unix)]
 #[test]
 fn desktop_scan_does_not_follow_directory_symlinks() {
     use std::os::unix::fs::symlink;

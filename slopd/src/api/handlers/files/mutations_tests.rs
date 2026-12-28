@@ -291,7 +291,6 @@ async fn rename_and_remove_missing_paths_do_not_create_entries() {
     assert_eq!(std::fs::read_dir(&fixture.0).unwrap().count(), 0);
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn symlink_mutations_preserve_external_targets_including_dangling_links() {
     let fixture = Fixture::new();
@@ -340,7 +339,6 @@ async fn symlink_mutations_preserve_external_targets_including_dangling_links() 
     }
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn recursive_remove_does_not_follow_nested_directory_symlinks() {
     let fixture = Fixture::new();

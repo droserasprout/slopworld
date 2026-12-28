@@ -4,6 +4,7 @@ use serde_json::json;
 
 #[test]
 fn anthropic_fetch_reuses_cached_success_and_shared_backoff() {
+    use std::os::unix::fs::PermissionsExt;
     let Some(root) = crate::test_support::isolated() else {
         return;
     };
@@ -21,14 +22,10 @@ fn anthropic_fetch_reuses_cached_success_and_shared_backoff() {
     assert_eq!(second.0, body);
     assert!(second.1 < asked);
     let cache = anthropic_cache_slot(&credentials(&creds_path)).cache;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(
-            std::fs::metadata(&cache).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-    }
+    assert_eq!(
+        std::fs::metadata(&cache).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     assert!(!cache.with_extension("json.tmp").exists());
 
     let (url, handle) = server(429, "Retry-After: 900\r\n", "{}");

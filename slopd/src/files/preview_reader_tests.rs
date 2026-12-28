@@ -30,11 +30,8 @@ async fn reader_metadata_distinguishes_missing_files_from_read_errors() {
     tokio::fs::remove_file(&file).await.unwrap();
     assert!(!reader_stat(&file).await.unwrap().is_file);
     // Report a symlink loop as an I/O error without closing the pinned tab.
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink("loop", dir.join("loop")).unwrap();
-        reader_stat(&dir.join("loop")).await.unwrap_err();
-    }
+    std::os::unix::fs::symlink("loop", dir.join("loop")).unwrap();
+    reader_stat(&dir.join("loop")).await.unwrap_err();
 }
 
 #[tokio::test]

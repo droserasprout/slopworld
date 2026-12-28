@@ -78,7 +78,6 @@ async fn native_capabilities_keep_host_integrations() {
     assert_eq!(caps.ncspot, ncspot_available());
 }
 
-#[cfg(unix)]
 #[test]
 fn non_unicode_runtime_is_rejected() {
     use std::os::unix::ffi::OsStringExt;
