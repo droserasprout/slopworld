@@ -18,15 +18,13 @@ both Docker output streams, including in JSON.
 
 ## Slow requests
 
-Every API reply carries `Server-Timing` with disjoint phases: `lock` (waiting for the
-session boundary), `reload` (configuration), `body` (buffering the request), `app`
-(everything else) and `total`. A boundary taken in a spawned task counts as `app`. See
-`request_timing.rs`.
+Every API reply carries `Server-Timing` with disjoint phases, which the header of
+`request_timing.rs` explains. A boundary taken in a spawned task counts as `app`, not as
+`lock`.
 
 - Slow requests log at info under `slopd::requests`, and `SLOPD_LOG=slopd::requests=debug`
-  logs all of them. A request dropped before its reply logs as `cancelled request`.
-  `slopctl` gives up after 60 s, so a hang shows up there.
-- With `SLOPWORLD_DEBUG=1`, `perf` aggregates `http` and `http-lock` per route.
+  logs all of them. `slopctl` gives up after 60 s, so a hang shows up there as a `cancelled
+  request`.
 - The browser client keeps its own times (`web/src/transport/requestTiming.ts`) in
   development builds or with `localStorage["slopworld.requestTiming"] = "1"`. Read them with
   `slopRequests.summary()`. When the client's time is much longer than the daemon's, the
@@ -51,17 +49,10 @@ and stacks to attribute load.
 
 ## Panics and faults
 
-A panic hook logs every panic with its thread name. What happens next depends on what broke:
-
-- When a daemon-wide loop ends, or a panic poisons a store's lock in the middle of an
-  update, the daemon stops serving and exits non-zero (`fatal.rs`). The service manager
-  restarts it, and startup adopts the sessions.
-- A control reader that panics drops its mirror and attaches again after the retry delay.
-- Latches that a task normally clears at its end (the redraw queue, the audio opener and the
-  Spotify feed) are cleared on unwind too.
-
-API failures carry the whole `anyhow` chain to the client. 5xx replies and `ack_result`
-failures are logged.
+A panic hook logs every panic with its thread name. When a daemon-wide loop ends, or a panic
+poisons a store's lock in the middle of an update, the daemon stops serving and exits
+non-zero (`fatal.rs`). The service manager restarts it, and startup adopts the sessions. A
+latch that a task normally clears at its end must be cleared on unwind too.
 
 ## Audio
 

@@ -34,16 +34,10 @@ the array. Returning to live releases the pin and keeps the indexed rows.
 ## Fetching
 
 Warmup fills the cache while a visible panel draws. It is bounded and never moves the
-displayed position. Visible gaps come before lookahead. A pane cannot warm while it is
-offline, waiting for a size, in an editor, waiting for a reply, of other dimensions than its
-frame, on the alternate screen, or giving its mouse to the application.
+displayed position. Visible gaps come before lookahead.
 
-Each pane keeps up to three requests in flight, and the hub caps the socket at the four
-captures the daemon queues. A freed slot lets a starved pane ask. A feed schedules captures
-only while the hub keeps it subscribed. When it is hidden, its outstanding requests hold
-their slots until a reply or timeout, and showing it again resumes at its reading position.
-Reusing the position of a closed pane requires the same run, viewport, connection and screen
-mode.
+The hub caps the socket at the four captures the daemon queues. When a pane is hidden, its
+outstanding requests hold their slots until a reply or timeout.
 
 **A late capture is not a lost one.** On a slow link every reply is late, and the daemon's
 queue still holds the request. A late capture keeps its slot and its reply is used. The
@@ -54,8 +48,7 @@ request order, so a reply to a newer request shows that the older ones were lost
 
 `web/src/terminal/selection.ts` owns selection and copy. Drawing, hit testing, links and
 selection read the same shown rows, including the partial bottom row while scrolling by
-fractions. Hit testing and link boxes use the renderer's `shownRowAt` and `shownRowTop`,
-which snap rows to device pixels as painting does.
+fractions.
 
 Select all covers the live screen and every history row within the client's limit, most of
 which only the daemon has. `TerminalFeed.collectAll` captures the missing rows, oldest

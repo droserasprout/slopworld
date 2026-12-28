@@ -15,19 +15,13 @@ recovery of private state. Automatic and manual resume are in
 - A rename keeps durable identity. If persistence fails, the tmux name is restored. If that
   also fails, both errors are reported and the session needs manual recovery.
 - Deleting an agent is refused while its pane runs. A retained dead pane does not block it.
-  Removing a host tab stops the shell first.
-- `session/errands.rs` reserves identities without publishing them, and the guard spans the
-  reservation through live publication. Dropping a reservation leaves no row.
-- `session/role.rs` owns retention. Durable agents and saved shells survive a stop.
-  Temporary agents clean up their private state. Snapshot the role and its inputs before
-  I/O.
+- `session/role.rs` owns retention. Snapshot the role and its inputs before I/O.
 
 ## Autostart
 
-Only the daemon's startup pass (`startup_sync_checked`) autostarts agents and saved shells.
-Reconciliation after an edit (`sync_from_config`) never starts a missing pane, because
-nothing records whether the user stopped it. A path that must start something, such as
-adding an autostart agent, starts it explicitly.
+Only the daemon's startup pass autostarts agents and saved shells. Reconciliation after an
+edit never starts a missing pane, because nothing records whether the user stopped it. A
+path that must start something, such as adding an autostart agent, starts it explicitly.
 
 ## Adoption
 
@@ -35,9 +29,8 @@ Adoption reads tmux metadata, not saved agent records. It resolves one typed ide
 uses it for creation, repair and conflict checks.
 
 - Worker metadata wins over a stale host identity.
-- Agent panes record their state ID (`@slopworld_state_id`), so a host shell or another
-  agent is never mistaken for a configured agent of the same name. A pane without the marker
-  is adopted by name.
+- Agent panes record their state ID, so a host shell or another agent is never mistaken for
+  a configured agent of the same name. A pane without the marker is adopted by name.
 - A failed query of worker options is not absent metadata. It keeps the pane for a retry and
   stops the checked reconciliation, before startup decides which worker tasks were lost.
 - Worker metadata that was read but is incomplete is rejected by [worker
@@ -46,16 +39,11 @@ uses it for creation, repair and conflict checks.
 - Temporary sessions that are not workers publish identity, project and worktree metadata
   before launch.
 - Retire an incompatible process first. If that fails, the identities stay separate.
-- Refreshing a host shell keeps its live identity and input queue.
 
 ## Delivering input
 
-`session/delivery.rs` keeps the captured destination and its readiness apart from what is to
-be submitted. Waiting for readiness happens outside session admission. Admission then
-rechecks the run and readiness, and queues the complete sequence under the operation guard.
-
-Startup prompts take part in title capture. Follow-ups and scheduled prompts use a guarded
-paste and Enter, and a scheduled prompt reserves an idle turn.
+Waiting for readiness happens outside session admission. Admission then rechecks the run and
+readiness, and queues the complete sequence under the operation guard.
 
 Identity, terminal input and persistence have separate boundaries, so unrelated lifecycle
 work does not block root input. See [stores](daemon-config-stores.md),

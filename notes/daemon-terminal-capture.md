@@ -12,60 +12,48 @@ history](ui-terminal-history.md).
 ## Attaching a reader
 
 A reader subscribes first and then captures through its own control client
-(`Tmux::subscribe`). Tmux orders that reply among the `%output` records. Output before it is
-in the snapshot, and only later output is replayed. A capture made any other way has no such
-cut point, and would lose or repeat what was printed in between. Recovery asks
-alternate-screen applications to repaint, as adoption and rename do.
+(`Tmux::subscribe`). Tmux orders that reply among the `%output` records. A capture made any
+other way has no such cut point, and would lose or repeat what was printed in between.
 
 Teardown must cancel the reader and reap its child; dropping a task handle only detaches it.
 A caller that fails to attach cleans up under the lifecycle and terminal guards it already
-holds. If the caller is cancelled, cleanup passes to the runtime, which waits for the
-handshake to fail and the child to be reaped, then takes those guards again and rechecks the
-reader token. A successful attachment stays live after its requester goes.
+holds. If the caller is cancelled, cleanup passes to the runtime, which takes those guards
+again only after the child is reaped. A successful attachment stays live after its requester
+goes.
 
 ## Exit
 
 A reader that disconnects does not prove that the process ended.
 
 - A failed status query cannot declare an exit. A missing pane needs a checked session
-  listing, and a pane that tmux no longer lists by its exact name is gone, even when
-  `name-2` exists.
-- A confirmed exit records its evidence before the pane is removed, from the last frame if
-  necessary. If that write fails, the dead pane stays for inspection.
-- Failed inspections and attachments schedule bounded retries on the maintenance clock,
-  independent of configuration reconciliation. Recheck the pending identity under the
-  session boundary; a reset or a success ends the retries.
+  listing.
+- A confirmed exit records its evidence before the pane is removed. If that write fails, the
+  dead pane stays for inspection.
+- Failed inspections and attachments are retried on the maintenance clock, independent of
+  configuration reconciliation.
 - Every pane, host shells included, keeps `remain-on-exit` until its reader has recorded the
   exit. Without it tmux destroys the session at once, the status is lost, and a shell that
   the user closed looks like one that vanished.
 
 ## Publishing frames
 
-Screens may be coalesced; bytes and history replies must stay complete. Scheduling consumes
-the dirty state, and rendering carries out the selected action. Titles and newly latched
-bells are published even when the text did not change. A scroll snapshot cannot consume a
-bell.
-
-Before a due draw, the reader takes a bounded batch of queued pane events, including lines
-buffered in the current chunk, and rechecks the deadline. After a watched viewport is
-cleared, the draw waits for one display frame without output. That wait is capped from the
-first clear (`REDRAW_LIMIT`), so continuous output cannot freeze the pane.
+Screens may be coalesced; bytes and history replies must stay complete. Titles and newly
+latched bells are published even when the text did not change, and a scroll snapshot cannot
+consume a bell. After a watched viewport is cleared, the draw waits for a short quiet time,
+capped so that continuous output cannot freeze the pane.
 
 Tmux answers terminal queries, so the mirror must not send a second reply to the shell.
 
 ## History
 
-The VT grid keeps only `LIVE_HISTORY` rows as full-width cells. Older primary rows move to
-`emu/history.rs` as text and style runs, and are wrapped to the current width when read. A
-session's memory therefore follows its text and not its width times its scrollback.
+The VT grid keeps only a short live history as full-width cells. Older primary rows move to
+`emu/history.rs` as text and style runs, so a session's memory follows its text and not its
+width times its scrollback.
 
 History replies carry `scrolled` (`emu::Scrolled`) from the same emulator state as their
-rows. The parser takes output in chunks small enough that each chunk's scrolling can be
-measured. A clear or a change of screen mode invalidates history.
+rows. A clear or a change of screen mode invalidates history.
 
-A resize keeps the grid's history in place, so a taller or wider screen pulls rows down as
-tmux does. Narrowing lifts the grid's limit for the reflow and then spills the excess. This
-has three limits:
+A resize has three limits:
 
 - Rows are pulled down only from the grid. A stored row never returns to the screen.
 - A logical line that crosses from the store into the grid rewraps in two parts.
@@ -74,25 +62,16 @@ has three limits:
 ## Cell widths
 
 The private tmux server and the emulator must agree on the width of every emoji. Both give
-tmux's text-default emoji bases two cells, and the mirror applies that before modifiers and
-selectors arrive. A ZWJ continuation keeps the width of its base, and a following VS16 can
-widen it. The client must not fit sprites to hide a disagreement.
-`pinned_emoji_widths_match_tmux` checks the pinned emoji-test corpus against an isolated
-tmux. An unqualified sequence implies neither a width nor a monochrome presentation.
-
-The mirror bounds how many combining scalars a cell keeps. Discarded ones still advance
-cluster parsing, so the text after an oversized cluster keeps its columns. Rows emit tabs as
-spaces, because the grid has already resolved the tab stops.
-
-New panes set `LESSUTFCHARDEF` so that `less` keeps modifiers, joiners and selectors.
-Overrides and existing panes keep their launch settings.
+tmux's text-default emoji bases two cells. The client must not fit sprites to hide a
+disagreement. `pinned_emoji_widths_match_tmux` checks the pinned emoji-test corpus against
+an isolated tmux. An unqualified sequence implies neither a width nor a monochrome
+presentation.
 
 ## Input
 
-- Literal keys and pastes keep control bytes. Tmux 3.8 needs `paste-buffer -S` for this, so
-  support is detected from the server's command list, and 3.7 keeps its raw paste.
-- The exception is the paste markers (`ESC[200~`, `ESC[201~`) in the text of a bracketed
-  paste. The daemon removes them, or copied text could end the paste and run in a shell.
+- Literal keys and pastes keep control bytes. The exception is the paste markers in the text
+  of a bracketed paste. The daemon removes them, or copied text could end the paste and run
+  in a shell.
 - Keep bracketed paste as the application negotiated it. Never guess from the command's
   name.
 - Shift+Enter uses tmux's negotiated key mode when there is one. In legacy mode a foreground
@@ -102,15 +81,12 @@ Overrides and existing panes keep their launch settings.
 ## Size
 
 A shared terminal takes its size from the connection whose input reached it last
-(`session/size_owner.rs`). Resizes from other connections are ignored, so viewing never
-resizes. Until someone types, or once the owner unsubscribes or disconnects, any viewer may
-set the size. A client sends its size again after input when the frame differs.
+(`session/size_owner.rs`), so viewing never resizes. A client sends its size again after
+input when the frame differs.
 
-An accepted resize is published at once, without waiting for output. It publishes the new
-dimensions and sets `sizing` under the live lock, then sizes the mirror outside the lock in
-a task that the caller cannot cancel. Renders and scrolls skip while `sizing` is set, and
-the resize renders afterward in the caller's task. Captures from an older size are rejected.
-A resize of a stopped mirror must not activate the session.
+An accepted resize is published at once, without waiting for output, and the mirror is sized
+outside the live lock. Renders and scrolls skip while `sizing` is set, so no frame pairs the
+new dimensions with old rows. A resize of a stopped mirror must not activate the session.
 
 ## Trap: the terminal boundary deadlocks on a nested read
 

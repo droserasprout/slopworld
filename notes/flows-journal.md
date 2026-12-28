@@ -10,36 +10,22 @@ Events are facts, not commands. Each store appends its own events durably.
 
 | Outbox | Table | Writers |
 | --- | --- | --- |
-| `board` | `flow_events` in `boards.sqlite3` | The board store, in the edit's own transaction. A rolled-back edit leaves no event. |
-| `workspace` | `events` in `events.sqlite3` | Tasks after their disk sync, check runs and worktrees when final, decisions and runs. |
+| `board` | `flow_events` in `boards.sqlite3` | The board store, in the edit's own transaction. |
+| `workspace` | `events` in `events.sqlite3` | Tasks, check runs, worktrees, decisions and runs, after their own record commits. |
 
 A failure to append to the workspace outbox is logged and never fails or undoes the change.
 Consumers therefore reread live state and never rely on having seen an event.
 
-`flows/events.rs` owns the event kinds, the payloads and the table schema.
-`application/flow_events/` owns the shared SQL, retention and the wake-up
-(`FlowEvents::appended`). Each outbox has its own strictly increasing sequence.
-
-## Payloads and filters
-
-`EventKind::name` is the dotted name that trigger filters match, such as `card.moved` or
-`task.finished`. Payloads hold identities and small values, never card text or logs. An edit
-that changes nothing and a task update that keeps its status are not events.
-
-`flows/filter.rs` matches a payload against a trigger, both for dispatch and for
-`wait_event`. A filter it does not know never matches, so a newer trigger cannot fire more
-widely than written.
+`flows/events.rs` owns the event kinds, the payloads and the table schema, and
+`application/flow_events/` the shared SQL, retention and the wake-up. Payloads hold
+identities and small values, never card text or logs.
 
 ## Read positions
 
 The engine keeps one position per outbox in `flows.sqlite3`, so events from a downtime are
 handled after a restart. Reading does not remove events, so dry runs can replay them. The
 active triggers are read again for each page, so a flow enabled while a backlog drains can
-receive new events.
-
-Parked event waits keep their own positions in the executor (`executor/scans.rs`), seeded
-from their `WaitSpec` after a restart. At its deadline, an event wait that rejects its
-waking event scans the outboxes before it times out.
+receive new events. Parked event waits keep their own positions (`executor/scans.rs`).
 
 ## Actors and causes
 
