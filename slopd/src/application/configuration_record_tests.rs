@@ -38,7 +38,7 @@ impl Fixture {
             ..Default::default()
         });
         let binding = manager.workspace.configuration.records.binding.clone();
-        crate::paths::write_atomic_async(manager.cfg_path(), "# untouched root\n", Some(0o600))
+        crate::paths::write_atomic_async(manager.cfg_path(), "# untouched root\n")
             .await
             .unwrap();
         manager.sync_from_config().await;

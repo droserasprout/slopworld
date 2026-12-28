@@ -50,7 +50,7 @@ fn benchmark_tasks(scratch: &Scratch) -> Result<()> {
             raw.as_table_mut()
                 .expect("task table")
                 .insert("storage_order".into(), toml::Value::Integer(index));
-            crate::paths::write_private_toml(
+            crate::paths::write_atomic(
                 &data.join("tasks").join(format!("{}.toml", task.id)),
                 &toml::to_string(&raw)?,
             )?;

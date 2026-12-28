@@ -67,12 +67,8 @@ pub fn remove() {
 }
 
 async fn write_endpoint(path: &Path, endpoint: &Endpoint) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        crate::paths::create_private_dir_all_async(parent).await?;
-    }
-
     let text = toml::to_string_pretty(endpoint)?;
-    crate::paths::write_atomic_async(path, &text, Some(0o600))
+    crate::paths::write_atomic_async(path, &text)
         .await
         .with_context(|| format!("installing endpoint descriptor {}", path.display()))
 }

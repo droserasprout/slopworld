@@ -243,7 +243,7 @@ impl Writer {
         if plan.revision <= *written {
             return true;
         }
-        match crate::paths::write_atomic(&self.path, &plan.text, Some(0o600)) {
+        match crate::paths::write_atomic(&self.path, &plan.text) {
             Ok(()) => {
                 *written = plan.revision;
                 true

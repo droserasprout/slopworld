@@ -80,8 +80,7 @@ impl Store {
     fn commit(&self, next: Preferences) -> Result<(), SaveError> {
         let encoded =
             serde_json::to_string(&next).map_err(|error| SaveError::Storage(error.into()))?;
-        crate::paths::write_atomic(&self.path, &encoded, Some(0o600))
-            .map_err(SaveError::Storage)?;
+        crate::paths::write_atomic(&self.path, &encoded).map_err(SaveError::Storage)?;
         let revision = next.revision;
         self.with_accepted(|accepted| {
             *accepted = next;

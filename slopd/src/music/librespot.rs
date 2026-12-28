@@ -60,7 +60,7 @@ impl Layout {
             "#!/bin/sh\n[ \"$PLAYER_EVENT\" = track_changed ] || exit 0\nd={}\nprintf '%s\\0%s\\0%s\\0' \"$TRACK_ID\" \"$NAME\" \"$ARTISTS\" > \"$d/track.$$\" && mv -f \"$d/track.$$\" \"$d/track\"\n",
             quote(&self.dir.display().to_string())
         );
-        crate::paths::write_atomic(&self.event, &script, Some(0o700))?;
+        crate::paths::write_atomic_script(&self.event, &script)?;
         Ok(())
     }
 

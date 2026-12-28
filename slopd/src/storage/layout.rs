@@ -89,7 +89,6 @@ pub(crate) async fn load(binding: &StorageBinding) -> Result<Loaded> {
         crate::paths::create_atomic_async(
             &binding.settings,
             &toml::to_string_pretty(&cfg.settings)?,
-            Some(0o600),
         )
         .await?;
     }

@@ -52,7 +52,7 @@ async fn existing_settings_without_a_credential_are_rejected_without_rewriting()
         "[daemon]\nbind = '127.0.0.1:7717'\ntoken = ''\n",
         "[daemon]\nbind = '127.0.0.1:7717'\ntoken = '  '\n",
     ] {
-        crate::paths::write_private_toml(&f.binding.settings, text).unwrap();
+        crate::paths::write_atomic(&f.binding.settings, text).unwrap();
         let error = load(&f.binding).await.unwrap_err();
         assert!(format!("{error:#}").contains("non-empty [daemon] token"));
         assert_eq!(std::fs::read_to_string(&f.binding.settings).unwrap(), text);
@@ -64,7 +64,7 @@ async fn inline_workspace_is_rejected_and_settings_bytes_are_retained() {
     let f = Fixture::new();
     for section in ["project", "session", "host_terminal", "library"] {
         let text = format!("# retain\n[[{section}]]\nname='inline-record'\n");
-        crate::paths::write_private_toml(&f.binding.settings, &text).unwrap();
+        crate::paths::write_atomic(&f.binding.settings, &text).unwrap();
         let error = load(&f.binding).await.unwrap_err();
         assert!(format!("{error:#}").contains("inline"));
         assert_eq!(std::fs::read_to_string(&f.binding.settings).unwrap(), text);
@@ -75,7 +75,7 @@ async fn inline_workspace_is_rejected_and_settings_bytes_are_retained() {
 async fn colocated_config_and_data_roots_accept_credentials() {
     let f = Fixture::new();
     let binding = StorageBinding::new(&f.root, &f.root, &f.root.join("settings.toml")).unwrap();
-    crate::paths::write_private_toml(&binding.data.join("credentials.toml"), "").unwrap();
+    crate::paths::write_atomic(&binding.data.join("credentials.toml"), "").unwrap();
     load(&binding).await.unwrap();
 }
 
@@ -85,7 +85,7 @@ async fn unknown_recovery_roots_are_rejected_without_mutation() {
     let journal = serde_json::json!({"version":1,"binding": f.binding,
         "files":[{"target":{"root":"unknown","path":"tasks.toml"},"text":"unchanged"}]});
     let path = f.binding.journal().unwrap();
-    crate::paths::write_private_toml(&path, &journal.to_string()).unwrap();
+    crate::paths::write_atomic(&path, &journal.to_string()).unwrap();
     let gate = std::sync::Arc::new(tokio::sync::Mutex::new(()))
         .lock_owned()
         .await;
@@ -102,7 +102,7 @@ async fn oversized_usage_intervals_are_clamped_at_startup() {
     let f = Fixture::new();
     let text =
         "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 9999999999\n";
-    crate::paths::write_private_toml(&f.binding.settings, text).unwrap();
+    crate::paths::write_atomic(&f.binding.settings, text).unwrap();
     let loaded = load(&f.binding).await.unwrap();
     assert_eq!(
         loaded.config.daemon.usage_poll_secs,

@@ -137,7 +137,7 @@ pub(super) async fn commit_files(
         files: originals,
     };
     let journal = binding.journal()?;
-    crate::paths::write_atomic_async(&journal, &serde_json::to_string(&undo)?, Some(0o600)).await?;
+    crate::paths::write_atomic_async(&journal, &serde_json::to_string(&undo)?).await?;
     let result = async {
         for (index, (change, path)) in changes.iter().zip(&paths).enumerate() {
             before_write(index)?;
@@ -193,15 +193,15 @@ async fn apply(path: &Path, mutation: &Mutation) -> Result<()> {
     #[cfg(test)]
     crate::paths::check_write_fault(path)?;
     match mutation {
-        Mutation::Create(text) => crate::paths::create_atomic_async(path, text, Some(0o600)).await,
-        Mutation::Replace(text) => crate::paths::write_atomic_async(path, text, Some(0o600)).await,
+        Mutation::Create(text) => crate::paths::create_atomic_async(path, text).await,
+        Mutation::Replace(text) => crate::paths::write_atomic_async(path, text).await,
         Mutation::Retire => restore_file(path, None).await,
     }
 }
 
 async fn restore_file(path: &Path, text: Option<&str>) -> Result<()> {
     match text {
-        Some(text) => crate::paths::write_atomic_async(path, text, Some(0o600)).await,
+        Some(text) => crate::paths::write_atomic_async(path, text).await,
         None => match tokio::fs::remove_file(path).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

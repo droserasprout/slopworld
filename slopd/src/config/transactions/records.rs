@@ -64,11 +64,11 @@ impl Records {
             projects: crate::config::fixtures::seed(&binding, &cfg.projects)?,
             worktrees: workspace::Store::empty(),
         };
-        crate::paths::write_private_toml(path, &toml::to_string_pretty(&cfg.settings)?)?;
+        crate::paths::write_atomic(path, &toml::to_string_pretty(&cfg.settings)?)?;
         for (path, text) in
             crate::config::catalog::prepare_library(&Config::library_dirs_for(path), &cfg.library)?
         {
-            crate::paths::write_private_toml(&path, &text)?;
+            crate::paths::write_atomic(&path, &text)?;
         }
         Ok(Self::new(binding, stores))
     }

@@ -110,12 +110,7 @@ impl AgentTemplateStore {
         let staged = async {
             for template in &self.templates {
                 let file = directory.join(format!("{}.toml", template.name));
-                crate::paths::write_atomic_async(
-                    &file,
-                    &toml::to_string_pretty(template)?,
-                    Some(0o600),
-                )
-                .await?;
+                crate::paths::write_atomic_async(&file, &toml::to_string_pretty(template)?).await?;
             }
             let index = TemplateIndex {
                 next_version: self.next_version,
@@ -126,7 +121,6 @@ impl AgentTemplateStore {
             crate::paths::write_atomic_async(
                 &path.join(INDEX_FILE),
                 &toml::to_string_pretty(&index)?,
-                Some(0o600),
             )
             .await
         }

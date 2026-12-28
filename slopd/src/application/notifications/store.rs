@@ -105,7 +105,7 @@ fn run(shared: &Shared, path: &Path, write: impl Fn(&Path, &Stored) -> Result<()
 }
 
 fn write(path: &Path, stored: &Stored) -> Result<()> {
-    crate::paths::write_atomic(path, &serde_json::to_string(stored)?, Some(0o600))
+    crate::paths::write_atomic(path, &serde_json::to_string(stored)?)
 }
 
 /// An unreadable file starts empty: notifications are not worth refusing to start over.

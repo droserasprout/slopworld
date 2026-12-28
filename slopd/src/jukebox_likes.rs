@@ -107,7 +107,7 @@ fn replace_in(path: &Path, text: &str, original: &str) -> Result<(), LikesError>
     if read_in(path).map_err(LikesError::Storage)? != original {
         return Err(LikesError::Conflict);
     }
-    crate::paths::write_atomic(path, text, Some(0o600)).map_err(LikesError::Storage)
+    crate::paths::write_atomic(path, text).map_err(LikesError::Storage)
 }
 
 fn quote(value: &str) -> String {

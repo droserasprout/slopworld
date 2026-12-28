@@ -117,9 +117,9 @@ impl Records {
         let text = toml::to_string_pretty(&raw)?;
         let path = self.path(&task.id)?;
         if exists {
-            crate::paths::write_private_toml(&path, &text)?;
+            crate::paths::write_atomic(&path, &text)?;
         } else {
-            crate::paths::create_atomic(&path, &text, Some(0o600))?;
+            crate::paths::create_atomic(&path, &text)?;
         }
         #[cfg(test)]
         pause::reached(&self.directory);

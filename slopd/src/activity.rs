@@ -299,7 +299,7 @@ fn save_cache(path: &Path, entries: &[CacheEntry]) -> Result<()> {
         version: CACHE_VERSION,
         entries,
     };
-    crate::paths::write_private_toml(path, &toml::to_string_pretty(&file)?)
+    crate::paths::write_atomic(path, &toml::to_string_pretty(&file)?)
 }
 
 #[cfg(test)]

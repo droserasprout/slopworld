@@ -69,14 +69,6 @@ fn cleanup_temp(path: &Path) {
     drop(std::fs::remove_file(path));
 }
 
-fn set_private_mode(path: &Path, mode: Option<u32>) -> Result<()> {
-    if let Some(mode) = mode {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
-    }
-    Ok(())
-}
-
 /// Directories slopd creates hold settings, credentials, presets and records, so they are
 /// owner-only (`0700`) whatever the umask. Existing directories keep their mode.
 pub(crate) fn create_private_dir_all(path: &Path) -> std::io::Result<()> {
@@ -100,47 +92,57 @@ pub(crate) fn create_private_file(path: &Path) -> std::io::Result<()> {
         .map(drop)
 }
 
-/// [`create_private_dir_all`] for async callers.
-pub(crate) async fn create_private_dir_all_async(path: &Path) -> std::io::Result<()> {
-    let mut builder = tokio::fs::DirBuilder::new();
-    builder.recursive(true);
-    builder.mode(0o700);
-    builder.create(path).await
-}
+/// Mode of every store, record and descriptor slopd writes.
+const PRIVATE: u32 = 0o600;
 
-/// Replace a file through a temporary path in the same directory, creating missing parents
-/// owner-only. The caller chooses whether the destination has a private mode; `None` leaves
-/// it to the umask.
-pub fn write_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, text.as_bytes(), mode, false, true)
+/// Replace a file, owner-only (`0600`), through a temporary path in the same directory,
+/// creating missing parents owner-only.
+pub fn write_atomic(path: &Path, text: &str) -> Result<()> {
+    publish_atomic(path, text.as_bytes(), PRIVATE, false, true)
 }
 
 /// [`write_atomic`] for binary contents.
-pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, bytes, mode, false, true)
+pub(crate) fn write_atomic_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
+    publish_atomic(path, bytes, PRIVATE, false, true)
 }
 
-pub(crate) fn create_atomic(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic(path, text.as_bytes(), mode, true, true)
+/// [`write_atomic`] for a script only its owner may run (`0700`).
+pub(crate) fn write_atomic_script(path: &Path, text: &str) -> Result<()> {
+    publish_atomic(path, text.as_bytes(), 0o700, false, true)
+}
+
+/// Publish a complete file only if its identity is still unoccupied. Hard-linking
+/// a fully written sibling reserves atomically without exposing an empty record.
+pub(crate) fn create_atomic(path: &Path, text: &str) -> Result<()> {
+    publish_atomic(path, text.as_bytes(), PRIVATE, true, true)
+}
+
+/// [`write_atomic`] off the async executor. A caller dropped meanwhile does not stop the write.
+pub async fn write_atomic_async(path: &Path, text: &str) -> Result<()> {
+    publish_blocking(path.to_owned(), text.to_owned(), false, true).await
+}
+
+/// [`create_atomic`] off the async executor, with the cancellation of [`write_atomic_async`].
+pub(crate) async fn create_atomic_async(path: &Path, text: &str) -> Result<()> {
+    publish_blocking(path.to_owned(), text.to_owned(), true, true).await
 }
 
 /// [`write_atomic_async`] without the disk sync, which can take seconds on a busy disk. Only
 /// for private files that nothing depends on after a power loss: that may leave one empty.
 pub(crate) async fn write_unsynced(path: PathBuf, text: String) -> Result<()> {
+    publish_blocking(path, text, false, false).await
+}
+
+async fn publish_blocking(path: PathBuf, text: String, exclusive: bool, sync: bool) -> Result<()> {
     tokio::task::spawn_blocking(move || {
-        publish_atomic(&path, text.as_bytes(), Some(0o600), false, false)
+        publish_atomic(&path, text.as_bytes(), PRIVATE, exclusive, sync)
     })
     .await?
 }
 
-fn publish_atomic(
-    path: &Path,
-    bytes: &[u8],
-    mode: Option<u32>,
-    exclusive: bool,
-    sync: bool,
-) -> Result<()> {
+fn publish_atomic(path: &Path, bytes: &[u8], mode: u32, exclusive: bool, sync: bool) -> Result<()> {
     use std::io::Write;
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
     if let Some(parent) = path.parent() {
         create_private_dir_all(parent)?;
     }
@@ -149,13 +151,10 @@ fn publish_atomic(
     let tmp = temp_path(path);
     let mut created = false;
     let result = (|| {
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        if let Some(mode) = mode {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(mode);
-        }
-        let mut file = options
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(mode)
             .open(&tmp)
             .with_context(|| format!("creating {}", tmp.display()))?;
         created = true;
@@ -166,11 +165,14 @@ fn publish_atomic(
             file.sync_data()
                 .with_context(|| format!("syncing {}", tmp.display()))?;
         }
-        set_private_mode(&tmp, mode)?;
+        // The umask can have narrowed the mode the file was created with.
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode))?;
         drop(file);
         if exclusive {
             std::fs::hard_link(&tmp, path)
                 .with_context(|| format!("reserving {}", path.display()))?;
+            // Publication has committed. A leftover temporary sibling must not
+            // turn a successful creation into a reported failure.
             cleanup_temp(&tmp);
             Ok(())
         } else {
@@ -179,73 +181,6 @@ fn publish_atomic(
     })();
     if result.is_err() && created {
         cleanup_temp(&tmp);
-    }
-    result
-}
-
-/// Async counterpart of [`write_atomic`].
-/// All filesystem operations use Tokio's fs API.
-/// Callers do not need to move an async store to a blocking executor to replace a file.
-pub async fn write_atomic_async(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic_async(path, text, mode, false).await
-}
-
-/// Publish a complete file only if its identity is still unoccupied. Hard-linking
-/// a fully written sibling reserves atomically without exposing an empty record.
-/// Selected by the new record owners at storage cutover.
-pub(crate) async fn create_atomic_async(path: &Path, text: &str, mode: Option<u32>) -> Result<()> {
-    publish_atomic_async(path, text, mode, true).await
-}
-
-async fn publish_atomic_async(
-    path: &Path,
-    text: &str,
-    mode: Option<u32>,
-    exclusive: bool,
-) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        create_private_dir_all_async(parent).await?;
-    }
-    #[cfg(test)]
-    check_write_fault(path)?;
-    let tmp = temp_path(path);
-    let mut created = false;
-    let result = async {
-        let mut options = tokio::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        if let Some(mode) = mode {
-            options.mode(mode);
-        }
-        let mut file = options
-            .open(&tmp)
-            .await
-            .with_context(|| format!("creating {}", tmp.display()))?;
-        created = true;
-        write_and_finish(&mut file, text.as_bytes())
-            .await
-            .with_context(|| format!("writing {}", tmp.display()))?;
-        if let Some(mode) = mode {
-            use std::os::unix::fs::PermissionsExt;
-            tokio::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(mode)).await?;
-        }
-        drop(file);
-        if exclusive {
-            tokio::fs::hard_link(&tmp, path)
-                .await
-                .with_context(|| format!("reserving {}", path.display()))?;
-            // Publication has committed. A leftover temporary sibling must not
-            // turn a successful creation into a reported failure.
-            drop(tokio::fs::remove_file(&tmp).await);
-            Ok(())
-        } else {
-            tokio::fs::rename(&tmp, path)
-                .await
-                .with_context(|| format!("installing {}", path.display()))
-        }
-    }
-    .await;
-    if result.is_err() && created {
-        drop(tokio::fs::remove_file(&tmp).await);
     }
     result
 }
@@ -292,11 +227,6 @@ pub fn dir_stamp(dir: &Path) -> Option<SystemTime> {
         (Some(a), Some(b)) => Some(a.max(b)),
         (a, b) => a.or(b),
     }
-}
-
-/// Write a TOML file atomically with mode `0600` on Unix.
-pub fn write_private_toml(path: &Path, text: &str) -> Result<()> {
-    write_atomic(path, text, Some(0o600))
 }
 
 #[cfg(test)]
@@ -361,17 +291,6 @@ pub(crate) fn check_write_fault(path: &Path) -> Result<()> {
             .any(|fault| path.starts_with(fault)),
         "injected persistence failure"
     );
-    Ok(())
-}
-
-// Tokio writes can finish in the background. Observe completion and errors before
-// publication.
-async fn write_and_finish(file: &mut tokio::fs::File, bytes: &[u8]) -> Result<()> {
-    use tokio::io::AsyncWriteExt;
-    file.write_all(bytes).await?;
-    file.flush().await?;
-    // Durable before publication; see `publish_atomic`.
-    file.sync_data().await?;
     Ok(())
 }
 

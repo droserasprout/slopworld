@@ -33,13 +33,9 @@ impl Fixture {
             (agent(), "old agent"),
             (sibling(), "untouched"),
         ] {
-            crate::paths::write_atomic_async(
-                &target.resolve(&self.binding).unwrap(),
-                text,
-                Some(0o600),
-            )
-            .await
-            .unwrap();
+            crate::paths::write_atomic_async(&target.resolve(&self.binding).unwrap(), text)
+                .await
+                .unwrap();
         }
     }
 
@@ -174,7 +170,7 @@ async fn interrupted(f: &Fixture) -> String {
         ],
     };
     let text = serde_json::to_string(&undo).unwrap();
-    crate::paths::write_atomic_async(&f.binding.journal().unwrap(), &text, Some(0o600))
+    crate::paths::write_atomic_async(&f.binding.journal().unwrap(), &text)
         .await
         .unwrap();
     for change in changes() {
@@ -250,7 +246,6 @@ async fn malformed_or_escaping_targets_are_rejected_before_any_restore() {
         crate::paths::write_atomic_async(
             &f.binding.journal().unwrap(),
             &serde_json::to_string(&undo).unwrap(),
-            Some(0o600),
         )
         .await
         .unwrap();
@@ -300,8 +295,8 @@ async fn concurrent_atomic_creators_publish_exactly_one_complete_record() {
     let f = Fixture::new();
     let path = created().resolve(&f.binding).unwrap();
     let (left, right) = tokio::join!(
-        crate::paths::create_atomic_async(&path, "left", Some(0o600)),
-        crate::paths::create_atomic_async(&path, "right", Some(0o600)),
+        crate::paths::create_atomic_async(&path, "left"),
+        crate::paths::create_atomic_async(&path, "right"),
     );
     assert_eq!(usize::from(left.is_ok()) + usize::from(right.is_ok()), 1);
     let expected = if left.is_ok() { "left" } else { "right" };

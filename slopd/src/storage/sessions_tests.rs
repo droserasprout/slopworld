@@ -257,7 +257,7 @@ async fn host_directory_updates_keep_identity_order_and_other_files() {
     let mut f = Fixture::<HostTerminalCfg>::new();
     f.change(|s| s.push(shell(FIRST, "shell"))).await.unwrap();
     let sentinel = f.binding.settings.clone();
-    crate::paths::write_atomic_async(&sentinel, "unchanged settings", Some(0o600))
+    crate::paths::write_atomic_async(&sentinel, "unchanged settings")
         .await
         .unwrap();
     let mut value = f.value(FIRST);
@@ -295,7 +295,7 @@ async fn retirement_is_repeatable_and_reused_names_keep_distinct_identities() {
 async fn create_collision_and_write_failure_do_not_publish_and_allow_retry() {
     let mut f = Fixture::<HostTerminalCfg>::new();
     let path = f.path(FIRST);
-    crate::paths::write_atomic_async(&path, "occupied", Some(0o600))
+    crate::paths::write_atomic_async(&path, "occupied")
         .await
         .unwrap();
     assert!(f.change(|s| s.push(shell(FIRST, "shell"))).await.is_err());

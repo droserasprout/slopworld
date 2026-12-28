@@ -282,7 +282,7 @@ fn save_user_in(
     let text =
         toml::to_string_pretty(&file).map_err(|error| JukeboxError::Storage(error.into()))?;
     // Paid stream URLs carry their key.
-    crate::paths::write_atomic(&path, &text, Some(0o600)).map_err(JukeboxError::Storage)
+    crate::paths::write_atomic(&path, &text).map_err(JukeboxError::Storage)
 }
 
 pub fn delete_user(id: &str) -> std::result::Result<(), JukeboxError> {

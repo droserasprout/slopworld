@@ -139,7 +139,7 @@ fn private_toml_is_written_with_owner_only_permissions() {
     ));
     let path = root.join("nested/cache.toml");
 
-    write_private_toml(&path, "secret = true\n").unwrap();
+    write_atomic(&path, "secret = true\n").unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "secret = true\n");
     assert_eq!(
         std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -159,7 +159,7 @@ fn atomic_replacement_cleans_a_temporary_file_when_install_fails() {
     let target = root.join("target.toml");
     std::fs::create_dir(&target).unwrap();
 
-    assert!(write_atomic(&target, "new", None).is_err());
+    assert!(write_atomic(&target, "new").is_err());
     let leftovers: Vec<_> = std::fs::read_dir(&root)
         .unwrap()
         .filter_map(|entry| entry.ok())
@@ -175,7 +175,7 @@ fn atomic_replacement_preserves_a_preexisting_temporary_file() {
     let target = root.join("target.toml");
     let temp = target.with_extension("toml.tmp");
     std::fs::write(&temp, "someone else's data").unwrap();
-    write_atomic(&target, "secret", Some(0o600)).unwrap();
+    write_atomic(&target, "secret").unwrap();
     assert_eq!(
         std::fs::read_to_string(&temp).unwrap(),
         "someone else's data"
@@ -194,9 +194,7 @@ async fn async_atomic_replacement_keeps_private_store_permissions() {
     let path = root.join("nested/config.toml");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "old contents").unwrap();
-    write_atomic_async(&path, "secret = true\n", Some(0o600))
-        .await
-        .unwrap();
+    write_atomic_async(&path, "secret = true\n").await.unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "secret = true\n");
     assert_eq!(
         std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
@@ -206,27 +204,13 @@ async fn async_atomic_replacement_keeps_private_store_permissions() {
 }
 
 #[tokio::test]
-async fn asynchronous_write_reports_background_write_failure() {
-    let mut file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .open("/dev/full")
-        .await
-        .unwrap();
-    assert!(
-        write_and_finish(&mut file, b"must not be published")
-            .await
-            .is_err()
-    );
-}
-
-#[tokio::test]
 async fn async_replacement_ignores_leftovers_and_publishes_complete_contents() {
     let root = crate::test_support::fixture("leftovers");
     let target = root.join("config.toml");
     let leftover = temp_path(&target);
     std::fs::write(&leftover, "interrupted save").unwrap();
     let text = "complete contents".repeat(200_000);
-    write_atomic_async(&target, &text, None).await.unwrap();
+    write_atomic_async(&target, &text).await.unwrap();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
     assert_eq!(
         std::fs::read_to_string(&leftover).unwrap(),
@@ -239,18 +223,14 @@ fn missing_parents_of_atomic_writes_are_created_owner_only() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    write_atomic(&dir.path().join("config/nested/a.toml"), "a", Some(0o600)).unwrap();
+    write_atomic(&dir.path().join("config/nested/a.toml"), "a").unwrap();
     assert_eq!(mode(&dir.path().join("config")), 0o700);
     assert_eq!(mode(&dir.path().join("config/nested")), 0o700);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
     runtime
-        .block_on(write_atomic_async(
-            &dir.path().join("data/b.toml"),
-            "b",
-            Some(0o600),
-        ))
+        .block_on(write_atomic_async(&dir.path().join("data/b.toml"), "b"))
         .unwrap();
     assert_eq!(mode(&dir.path().join("data")), 0o700);
     // An existing directory keeps the mode its owner chose.
@@ -259,6 +239,6 @@ fn missing_parents_of_atomic_writes_are_created_owner_only() {
         std::fs::Permissions::from_mode(0o750),
     )
     .unwrap();
-    write_atomic(&dir.path().join("data/c.toml"), "c", Some(0o600)).unwrap();
+    write_atomic(&dir.path().join("data/c.toml"), "c").unwrap();
     assert_eq!(mode(&dir.path().join("data")), 0o750);
 }

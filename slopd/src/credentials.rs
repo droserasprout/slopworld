@@ -307,7 +307,7 @@ impl CredentialStore {
             .collect();
         credentials.sort_by(|a, b| a.token.cmp(&b.token));
         let text = toml::to_string(&File { credentials })?;
-        crate::paths::write_private_toml(path, &text)
+        crate::paths::write_atomic(path, &text)
             .with_context(|| format!("writing {}", path.display()))
     }
 

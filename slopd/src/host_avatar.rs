@@ -100,8 +100,7 @@ impl HostAvatar {
             sniff(data).is_some(),
             "Use a PNG, JPEG, GIF or WebP picture."
         );
-        crate::paths::write_atomic_bytes(&stored(&self.data), data, Some(0o600))
-            .context("saving the avatar")
+        crate::paths::write_atomic_bytes(&stored(&self.data), data).context("saving the avatar")
     }
 
     /// Drop the upload; the system picture shows again.

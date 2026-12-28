@@ -18,13 +18,12 @@ impl Fixture {
         Self { root, binding }
     }
     fn interrupted(&self, current: &str, previous: &str) {
-        crate::paths::write_private_toml(&self.binding.settings, current).unwrap();
+        crate::paths::write_atomic(&self.binding.settings, current).unwrap();
         let undo = serde_json::json!({
             "version": 1, "binding": self.binding,
             "files": [{"target": Target::Settings, "text": previous}]
         });
-        crate::paths::write_private_toml(&self.binding.journal().unwrap(), &undo.to_string())
-            .unwrap();
+        crate::paths::write_atomic(&self.binding.journal().unwrap(), &undo.to_string()).unwrap();
     }
     async fn recover(&self) {
         let gate = std::sync::Arc::new(tokio::sync::Mutex::new(()))
@@ -130,8 +129,7 @@ async fn supported_undo_reserves_endpoint_when_current_settings_are_malformed() 
 #[tokio::test]
 async fn hostname_bind_serves_from_its_reserved_listener() {
     let f = Fixture::new();
-    crate::paths::write_private_toml(&f.binding.settings, "[daemon]\nbind='localhost:0'\n")
-        .unwrap();
+    crate::paths::write_atomic(&f.binding.settings, "[daemon]\nbind='localhost:0'\n").unwrap();
     let reserved = reserve(&f.binding).await.unwrap();
     let addresses: Vec<_> = reserved
         .listeners

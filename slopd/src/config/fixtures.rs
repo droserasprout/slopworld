@@ -73,7 +73,7 @@ pub(crate) fn seed<T: workspace::Record>(
         let Mutation::Create(text) = &change.mutation else {
             anyhow::bail!("initial fixture must create records");
         };
-        crate::paths::write_private_toml(&change.target.resolve(binding)?, text)?;
+        crate::paths::write_atomic(&change.target.resolve(binding)?, text)?;
     }
     store.publish(plan);
     Ok(store)

@@ -153,12 +153,7 @@ impl Store {
     }
 
     async fn save(&self) -> Result<()> {
-        crate::paths::write_atomic_async(
-            &self.path,
-            &serde_json::to_string(&self.runs)?,
-            Some(0o600),
-        )
-        .await
+        crate::paths::write_atomic_async(&self.path, &serde_json::to_string(&self.runs)?).await
     }
 }
 

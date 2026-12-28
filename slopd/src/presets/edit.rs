@@ -45,7 +45,7 @@ pub(super) fn save_definition_in(dir: &Path, definition: &PresetDefinition) -> a
         PresetDefinition::Command(preset) => toml::to_string_pretty(&**preset)?,
     };
     // Sandbox presets carry literal `setenv` values, such as API keys.
-    crate::paths::write_atomic(&target, &text, Some(0o600))
+    crate::paths::write_atomic(&target, &text)
 }
 
 fn user_file_path(dir: &Path, kind: PresetKind, name: &str) -> anyhow::Result<PathBuf> {
