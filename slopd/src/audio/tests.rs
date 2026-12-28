@@ -331,7 +331,7 @@ fn retry_wait_can_be_cancelled_by_a_new_selection() {
         Duration::from_secs(30),
         generation,
         &active,
-        None
+        &AtomicBool::new(false)
     ));
 }
 

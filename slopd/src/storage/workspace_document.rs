@@ -1,7 +1,7 @@
 //! Project and checkout schemas and retained extensions. Mount extensions follow
 //! their destination, which is the unique ownership key of a project mount.
 use super::{
-    document::{prepare, preserve_rows, retain_known},
+    document::{prepare, preserve_mounts, retain_known},
     target::{StorageBinding, Target},
     workspace::{project_target, worktree_target},
 };
@@ -79,7 +79,7 @@ impl Record for ProjectCfg {
     }
     fn document(&self, order: i64, old: Option<&toml::Value>) -> Result<toml::Value> {
         let mut next = prepare(self, order, old, Self::fields())?;
-        preserve_rows(&mut next, old, "mounts", "to", &["from", "to", "mode"]);
+        preserve_mounts(&mut next, old, &["from", "to", "mode"]);
         Ok(next)
     }
 }

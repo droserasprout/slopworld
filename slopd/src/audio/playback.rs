@@ -561,7 +561,7 @@ fn feed(args: FeedArgs) -> FeedEnd {
             REOPEN_PAUSE,
             title.generation,
             &title.current_generation,
-            Some(&title.cancelled),
+            &title.cancelled,
         )
         .then(|| open_source(source, title))
     })

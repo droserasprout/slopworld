@@ -33,23 +33,17 @@ pub(crate) fn prepare(
     Ok(next)
 }
 
-/// Extensions follow the schema owner's stable key within an array of tables.
-pub(super) fn preserve_rows(
-    next: &mut toml::Value,
-    old: Option<&toml::Value>,
-    field: &str,
-    key: &str,
-    known: &[&str],
-) {
+/// Extensions of a record's `mounts` follow each mount's `to`, its stable key.
+pub(super) fn preserve_mounts(next: &mut toml::Value, old: Option<&toml::Value>, known: &[&str]) {
     if let (Some(next), Some(old)) = (
-        next.get_mut(field).and_then(toml::Value::as_array_mut),
-        old.and_then(|old| old.get(field))
+        next.get_mut("mounts").and_then(toml::Value::as_array_mut),
+        old.and_then(|old| old.get("mounts"))
             .and_then(toml::Value::as_array),
     ) {
         for row in next {
             preserve(
                 row,
-                old.iter().find(|old| old.get(key) == row.get(key)),
+                old.iter().find(|old| old.get("to") == row.get("to")),
                 known,
             );
         }

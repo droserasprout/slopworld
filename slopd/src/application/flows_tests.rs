@@ -2,9 +2,13 @@ use super::*;
 use crate::config::{ProjectCfg, ProjectScope, SessionCfg};
 use crate::flows::access::Refusal;
 use crate::flows::api::decl::LimitsSpec;
+use crate::flows::engine::daemon::DaemonEngine;
 use crate::flows::engine::host::Grant;
-use crate::flows::engine::runs::{Created, Finish, NewRun, create_run, finish_run, new_run_id};
-use crate::flows::events::Actor;
+use crate::flows::engine::runs::{
+    Created, Finish, NewRun, RunFilter, create_run, finish_run, new_run_id, saved_position,
+};
+use crate::flows::engine::views::RunView;
+use crate::flows::events::{Actor, EventKind, NewEvent, Outbox};
 use crate::flows::store::RunTrigger;
 
 pub(super) const OWN: &str = "0123456789abcdef";
@@ -62,6 +66,14 @@ pub(super) fn save_request(name: &str, text: &str, base: Option<&str>) -> SaveRe
         test_text: None,
         base_hash: base.map(str::to_owned),
         base_tests_hash: None,
+    }
+}
+
+/// A settings change that only turns the flow to `mode`.
+pub(super) fn turn(mode: FlowMode) -> SettingsChange {
+    SettingsChange {
+        mode: Some(mode),
+        ..SettingsChange::default()
     }
 }
 
@@ -244,10 +256,7 @@ async fn new_flows_start_off_and_an_agents_save_resets_approval() {
     assert_eq!(view.settings.approval, FlowApproval::Pending);
 
     // Agents never turn on a flow that needs approval (they ask: `approval`), nor approve.
-    let on = SettingsChange {
-        mode: Some(FlowMode::On),
-        ..SettingsChange::default()
-    };
+    let on = turn(FlowMode::On);
     let asked = flows
         .set_settings(&alice, "own", "m", on.clone())
         .await
@@ -317,15 +326,7 @@ async fn an_agents_save_of_a_loaded_file_resets_its_loaders() {
         .expect("uses");
     assert!(view.report.summary.valid, "{:?}", view.report.diagnostics);
     flows
-        .set_settings(
-            &Caller::Host,
-            "own",
-            "uses",
-            SettingsChange {
-                mode: Some(FlowMode::On),
-                ..SettingsChange::default()
-            },
-        )
+        .set_settings(&Caller::Host, "own", "uses", turn(FlowMode::On))
         .await
         .expect("on");
 
@@ -360,12 +361,8 @@ async fn an_agents_save_below_a_deleted_library_resets_the_flows_above_it() {
             .await
             .expect(name);
     }
-    let on = SettingsChange {
-        mode: Some(FlowMode::On),
-        ..SettingsChange::default()
-    };
     flows
-        .set_settings(&Caller::Host, "own", "top", on)
+        .set_settings(&Caller::Host, "own", "top", turn(FlowMode::On))
         .await
         .expect("on");
 
@@ -418,15 +415,7 @@ async fn an_agents_library_edit_marks_a_disk_written_loader_for_review() {
     // The user's turn-on asks for the approval first.
     let refusal = refused(
         flows
-            .set_settings(
-                &Caller::Host,
-                "own",
-                "uses",
-                SettingsChange {
-                    mode: Some(FlowMode::On),
-                    ..SettingsChange::default()
-                },
-            )
+            .set_settings(&Caller::Host, "own", "uses", turn(FlowMode::On))
             .await,
     );
     assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
@@ -569,11 +558,11 @@ async fn a_disk_written_load_of_an_unapproved_library_does_not_turn_on() {
     let uses = "load(\"lib.star\", \"one\")\n\ndef main():\n    return one()\n\nflow(name=\"U\", on=start(), main=main)\n";
     std::fs::write(flow_dir(&app).join("uses.star"), uses).expect("written on disk");
     flows.maintain().await;
-    let on = SettingsChange {
-        mode: Some(FlowMode::On),
-        ..SettingsChange::default()
-    };
-    let refusal = refused(flows.set_settings(&Caller::Host, "own", "uses", on).await);
+    let refusal = refused(
+        flows
+            .set_settings(&Caller::Host, "own", "uses", turn(FlowMode::On))
+            .await,
+    );
     assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
 }
 
@@ -585,11 +574,10 @@ async fn a_running_flow_edited_on_disk_to_load_an_unapproved_library_stops_start
     let flows = Flows::new(&app);
     let host = Caller::Host;
     save(&app, &host, "m", FLOW, None).await.expect("saved");
-    let on = SettingsChange {
-        mode: Some(FlowMode::On),
-        ..SettingsChange::default()
-    };
-    flows.set_settings(&host, "own", "m", on).await.expect("on");
+    flows
+        .set_settings(&host, "own", "m", turn(FlowMode::On))
+        .await
+        .expect("on");
     let bob = caller(&app, "bob").await;
     save(&app, &bob, "lib", "def one():\n    return 1\n", None)
         .await
@@ -648,15 +636,7 @@ async fn an_agents_save_resets_a_loader_that_does_not_parse() {
         .await
         .expect("deliver");
     flows
-        .set_settings(
-            &Caller::Host,
-            "own",
-            "deliver",
-            SettingsChange {
-                mode: Some(FlowMode::On),
-                ..SettingsChange::default()
-            },
-        )
+        .set_settings(&Caller::Host, "own", "deliver", turn(FlowMode::On))
         .await
         .expect("on");
     // The user's edit on disk leaves deliver.star unparsable for a while.
@@ -718,12 +698,8 @@ async fn an_approval_is_refused_while_a_file_the_flow_reaches_does_not_parse() {
         save(&app, &host, name, text, None).await.expect(name);
     }
     for name in ["m", "uses"] {
-        let on = SettingsChange {
-            mode: Some(FlowMode::On),
-            ..SettingsChange::default()
-        };
         flows
-            .set_settings(&host, "own", name, on)
+            .set_settings(&host, "own", name, turn(FlowMode::On))
             .await
             .expect("on");
         approve(name).await.expect("approved");
@@ -940,15 +916,7 @@ async fn invalid_flows_do_not_turn_on() {
         .expect("saving never refuses");
     let refusal = refused(
         Flows::new(&app)
-            .set_settings(
-                &Caller::Host,
-                "own",
-                "bad",
-                SettingsChange {
-                    mode: Some(FlowMode::DryRun),
-                    ..SettingsChange::default()
-                },
-            )
+            .set_settings(&Caller::Host, "own", "bad", turn(FlowMode::DryRun))
             .await,
     );
     assert!(matches!(refusal, Refusal::Conflict(_)), "{refusal:?}");
@@ -1397,7 +1365,6 @@ async fn a_save_commits_files_and_settings_together_or_neither() {
     ];
     let committed = crate::application::Configuration::new(&app)
         .update_cfg_with_files(
-            ConfigMutation::Projects,
             |cfg| {
                 project_mut(cfg, OWN)?
                     .flows
@@ -1525,40 +1492,36 @@ where
     panic!("timed out waiting for {what}");
 }
 
-#[tokio::test]
-async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() {
-    use crate::flows::engine::runs::{RunFilter, saved_position};
-    use crate::flows::events::{EventKind, NewEvent, Outbox};
-    let app = app();
-    let flows = Flows::new(&app);
-    let text = "def main(event):\n    return event.seq\n\nflow(name=\"OnTask\", on=task.finished(), main=main)\n";
-    save(&app, &Caller::Host, "on_task", text, None)
+/// The flow [`on_task_engine`] turns on: a run for every task that finishes.
+const ON_TASK: &str = "def main(event):\n    return event.seq\n\nflow(name=\"OnTask\", on=task.finished(), main=main)\n";
+
+/// Turns [`ON_TASK`] on and spawns the engine's loop. A fresh engine starts at the outbox's
+/// end, so this returns only once it has read there: an event recorded now is seen.
+async fn on_task_engine(app: &Application) -> (Arc<DaemonEngine>, tokio::task::JoinHandle<()>) {
+    save(app, &Caller::Host, "on_task", ON_TASK, None)
         .await
         .expect("saved");
-    flows
-        .set_settings(
-            &Caller::Host,
-            "own",
-            "on_task",
-            SettingsChange {
-                mode: Some(FlowMode::On),
-                ..SettingsChange::default()
-            },
-        )
+    Flows::new(app)
+        .set_settings(&Caller::Host, "own", "on_task", turn(FlowMode::On))
         .await
         .expect("turned on");
-
-    let looping = crate::flows::engine::daemon::spawn(&app);
-    let engine = std::sync::Arc::clone(app.services.flow_engine.get().expect("registered"));
-    // A fresh engine starts at the outbox's end: append only once it has read there.
+    let looping = crate::flows::engine::daemon::spawn(app);
+    let engine = Arc::clone(app.services.flow_engine.get().expect("registered"));
     eventually("the engine's first read", || async {
-        engine
-            .db(|db| saved_position(db, Outbox::Workspace))
-            .await
-            .expect("position")
-            .is_some()
+        workspace_position(&engine).await.is_some()
     })
     .await;
+    (engine, looping)
+}
+
+async fn workspace_position(engine: &DaemonEngine) -> Option<i64> {
+    engine
+        .db(|db| saved_position(db, Outbox::Workspace))
+        .await
+        .expect("position")
+}
+
+async fn task_finished(app: &Application) {
     app.services
         .flow_events
         .workspace
@@ -1573,23 +1536,31 @@ async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() 
             },
         })
         .await;
+}
 
-    let runs = || async {
-        engine
-            .runs(RunFilter {
-                project: Some(OWN.to_owned()),
-                flow: Some("on_task".to_owned()),
-                live: false,
-                limit: 10,
-            })
-            .await
-            .expect("runs")
-    };
+async fn on_task_runs(engine: &DaemonEngine) -> Vec<RunView> {
+    engine
+        .runs(RunFilter {
+            project: Some(OWN.to_owned()),
+            flow: Some("on_task".to_owned()),
+            live: false,
+            limit: 10,
+        })
+        .await
+        .expect("runs")
+}
+
+#[tokio::test]
+async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() {
+    let app = app();
+    let (engine, looping) = on_task_engine(&app).await;
+    task_finished(&app).await;
+
     eventually("a run of the event's flow", || async {
-        !runs().await.is_empty()
+        !on_task_runs(&engine).await.is_empty()
     })
     .await;
-    let started = runs().await;
+    let started = on_task_runs(&engine).await;
     assert_eq!(started.len(), 1, "one event, one run");
     let run = &started[0].row;
     assert!(
@@ -1598,7 +1569,7 @@ async fn an_enabled_flow_with_an_event_trigger_starts_a_run_through_the_store() 
         run.trigger
     );
     assert_eq!(run.mode, FlowMode::On);
-    assert_eq!(run.entry, hash(text));
+    assert_eq!(run.entry, hash(ON_TASK));
 
     engine.shutdown().await;
     looping.abort();
@@ -1629,15 +1600,7 @@ async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict(
         .await
         .expect("saved");
     flows
-        .set_settings(
-            &Caller::Host,
-            "own",
-            "m",
-            SettingsChange {
-                mode: Some(FlowMode::On),
-                ..SettingsChange::default()
-            },
-        )
+        .set_settings(&Caller::Host, "own", "m", turn(FlowMode::On))
         .await
         .expect("turned on");
 
@@ -1682,78 +1645,28 @@ async fn a_check_without_a_free_child_is_a_retry_for_the_engine_never_a_verdict(
 
 #[tokio::test]
 async fn an_event_while_checks_cannot_run_starts_its_run_once_they_can() {
-    use crate::flows::engine::runs::{RunFilter, saved_position};
-    use crate::flows::events::{EventKind, NewEvent, Outbox};
     let app = app();
-    let flows = Flows::new(&app);
-    let text = "def main(event):\n    return event.seq\n\nflow(name=\"OnTask\", on=task.finished(), main=main)\n";
-    save(&app, &Caller::Host, "on_task", text, None)
-        .await
-        .expect("saved");
-    flows
-        .set_settings(
-            &Caller::Host,
-            "own",
-            "on_task",
-            SettingsChange {
-                mode: Some(FlowMode::On),
-                ..SettingsChange::default()
-            },
-        )
-        .await
-        .expect("turned on");
-    let looping = crate::flows::engine::daemon::spawn(&app);
-    let engine = std::sync::Arc::clone(app.services.flow_engine.get().expect("registered"));
-    let position = || async {
-        engine
-            .db(|db| saved_position(db, Outbox::Workspace))
-            .await
-            .expect("position")
-    };
-    eventually("the engine's first read", || async {
-        position().await.is_some()
-    })
-    .await;
-    let before = position().await;
+    let (engine, looping) = on_task_engine(&app).await;
+    let before = workspace_position(&engine).await;
 
     children_unavailable(&app, true);
-    app.services
-        .flow_events
-        .workspace
-        .record_async(NewEvent {
-            project: OWN.to_owned(),
-            actor: Actor::Host,
-            cause: None,
-            at_ms: crate::clock::unix_ms(),
-            kind: EventKind::TaskFinished {
-                task: "t1".to_owned(),
-                status: "done".to_owned(),
-            },
-        })
-        .await;
-    let runs = || async {
-        engine
-            .runs(RunFilter {
-                project: Some(OWN.to_owned()),
-                flow: Some("on_task".to_owned()),
-                live: false,
-                limit: 10,
-            })
-            .await
-            .expect("runs")
-    };
+    task_finished(&app).await;
     // Past a few of the engine's one-second ticks: nothing started, and the event is not
     // passed over.
     tokio::time::sleep(std::time::Duration::from_millis(2_500)).await;
-    assert!(runs().await.is_empty());
-    assert_eq!(position().await, before, "the event is read again");
+    assert!(on_task_runs(&engine).await.is_empty());
+    assert_eq!(
+        workspace_position(&engine).await,
+        before,
+        "the event is read again"
+    );
 
     children_unavailable(&app, false);
     eventually("the held event's run", || async {
-        !runs().await.is_empty()
+        !on_task_runs(&engine).await.is_empty()
     })
     .await;
-    let started = runs().await;
+    let started = on_task_runs(&engine).await;
     assert_eq!(started.len(), 1, "one event, one run");
     assert!(matches!(started[0].row.trigger, RunTrigger::Event { .. }));
 
@@ -1794,15 +1707,7 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
         .await
         .expect("replaced at the limit");
     flows
-        .set_settings(
-            &Caller::Host,
-            "own",
-            "m",
-            SettingsChange {
-                mode: Some(FlowMode::DryRun),
-                ..SettingsChange::default()
-            },
-        )
+        .set_settings(&Caller::Host, "own", "m", turn(FlowMode::DryRun))
         .await
         .expect("dry run");
     let mut other = save_request("o", FLOW, None);
@@ -1812,15 +1717,7 @@ async fn saves_keep_a_project_within_its_file_count_and_deletes_recover_an_overf
         .await
         .expect("other's flow");
     flows
-        .set_settings(
-            &Caller::Host,
-            "other",
-            "o",
-            SettingsChange {
-                mode: Some(FlowMode::DryRun),
-                ..SettingsChange::default()
-            },
-        )
+        .set_settings(&Caller::Host, "other", "o", turn(FlowMode::DryRun))
         .await
         .expect("dry run");
 

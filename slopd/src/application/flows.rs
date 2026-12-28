@@ -824,7 +824,6 @@ impl Flows {
         let saved = name.to_owned();
         self.configuration()
             .update_cfg_with_files(
-                ConfigMutation::Projects,
                 move |cfg| {
                     let project = project_mut(cfg, &project_id)?;
                     let held = pending.contains(&saved);
@@ -927,7 +926,6 @@ impl Flows {
         let removed = name.to_owned();
         self.configuration()
             .update_cfg_with_files(
-                ConfigMutation::Projects,
                 move |cfg| {
                     project_mut(cfg, &project_id)?.flows.remove(&removed);
                     Ok(())

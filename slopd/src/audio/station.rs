@@ -359,7 +359,7 @@ where
                     super::REOPEN_PAUSE,
                     self.generation,
                     &self.current_generation,
-                    Some(&self.cancelled),
+                    &self.cancelled,
                 )
             {
                 return Ok(false);

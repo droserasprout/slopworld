@@ -439,7 +439,7 @@ impl SessionEmu {
 
     pub fn render(&mut self) -> Frame {
         let _perf = crate::perf::timer("emulator-render");
-        let mut frame = self.render_frame(false);
+        let mut frame = self.render_frame();
         // Take BEL here because render_frame also serves scrollback requests.
         // A scrollback request must not consume the notification before it reaches the column.
         frame.bell = self.take_bell();

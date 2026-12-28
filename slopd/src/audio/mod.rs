@@ -285,15 +285,13 @@ fn wait_for_retry(
     pause: Duration,
     generation: u64,
     active: &AtomicU64,
-    cancelled: Option<&AtomicBool>,
+    cancelled: &AtomicBool,
 ) -> bool {
     let mut left = pause;
     while !left.is_zero() {
         let sleep = left.min(RETRY_POLL);
         std::thread::sleep(sleep);
-        if generation != active.load(Ordering::SeqCst)
-            || cancelled.is_some_and(|cancel| cancel.load(Ordering::Acquire))
-        {
+        if generation != active.load(Ordering::SeqCst) || cancelled.load(Ordering::Acquire) {
             return false;
         }
         left = left.saturating_sub(sleep);

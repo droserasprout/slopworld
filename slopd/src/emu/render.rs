@@ -109,7 +109,7 @@ impl SessionEmu {
         view
     }
 
-    pub(super) fn render_frame(&mut self, hide_cursor: bool) -> Frame {
+    pub(super) fn render_frame(&mut self) -> Frame {
         let damage = match self.term.damage() {
             TermDamage::Full => Damage::Full,
             TermDamage::Partial(bounds) => Damage::Partial(bounds.collect()),
@@ -149,8 +149,7 @@ impl SessionEmu {
         self.term.reset_damage();
 
         let crow = cursor.point.line.0 + offset;
-        let hidden = hide_cursor
-            || cursor.shape == CursorShape::Hidden
+        let hidden = cursor.shape == CursorShape::Hidden
             || !mode.contains(TermMode::SHOW_CURSOR)
             || crow < 0
             || usize::try_from(crow).map_or(true, |crow| crow >= rows);

@@ -1,5 +1,5 @@
 use super::super::tests::{
-    FLOW, FLOW_2, OWN, app, caller, flow_dir, hash, refused, review, save, settings,
+    FLOW, FLOW_2, OWN, app, caller, flow_dir, hash, refused, review, save, settings, turn,
 };
 use super::*;
 use crate::application::Application;
@@ -7,13 +7,6 @@ use crate::config::FlowApproval;
 use crate::flows::access::Refusal;
 use crate::flows::decisions::{Decision, Reply};
 use std::sync::Arc;
-
-fn turn(mode: FlowMode) -> SettingsChange {
-    SettingsChange {
-        mode: Some(mode),
-        ..SettingsChange::default()
-    }
-}
 
 /// Alice saves `m` and asks to turn it to `mode`; the open request.
 async fn asked(app: &Application, mode: FlowMode) -> ApprovalRequestCfg {
