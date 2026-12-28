@@ -255,3 +255,33 @@ async fn working_and_unstaged_patches_include_new_files_without_touching_the_ind
     let status = crate::test_support::run_git(&repo.0, &["status", "--porcelain"]);
     assert!(status.contains("?? dir/"), "{status}");
 }
+
+#[tokio::test]
+async fn a_deletion_status_lists_apart_from_its_new_name_has_its_own_count() {
+    let repo = Repository::new();
+    std::fs::write(repo.0.join("old.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(repo.0.join("before.txt"), "a\nb\n").unwrap();
+    repo.commit();
+    // Only the new name is staged, so the index and the worktree each change one file.
+    std::fs::rename(repo.0.join("old.txt"), repo.0.join("new.txt")).unwrap();
+    repo.git(&["add", "new.txt"]);
+    // A rename status does pair still counts as one.
+    repo.git(&["mv", "before.txt", "after.txt"]);
+
+    let answer = status(&repo.0).await.unwrap().unwrap();
+    let mut rows: Vec<_> = answer
+        .changes
+        .iter()
+        .map(|row| (row.path.as_str(), row.added, row.deleted))
+        .collect();
+    rows.sort_unstable();
+    assert_eq!(
+        rows,
+        [
+            ("after.txt", Some(0), Some(0)),
+            ("new.txt", Some(3), Some(0)),
+            ("old.txt", Some(0), Some(3)),
+        ]
+    );
+    assert!(answer.counts_complete);
+}

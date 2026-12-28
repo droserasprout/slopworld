@@ -460,66 +460,23 @@ async fn numstat(root: &Path, rows: &[StatusRow]) -> Counts {
         .acquire()
         .await
         .expect("numstat slots stay open");
-    let mut tracked = Vec::new();
-    for row in rows.iter().filter(|row| !row.untracked()) {
-        tracked.push(row.path.as_str());
-        if let Some(source) = row.source.as_deref() {
-            tracked.push(source);
-        }
-    }
     let mut complete = true;
-    let (out, has_head) = if tracked.is_empty() {
-        // An untracked-only answer has no index-side diff to read. Its paths are counted by the
-        // no-index pass below, and skipping this command matters when a directory expands to
-        // many files.
-        (String::new(), true)
-    } else {
-        match run_paths(
-            root,
-            &[
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--find-renames",
-                "--numstat",
-                "-z",
-                "HEAD",
-            ],
-            tracked.iter().copied(),
-        )
-        .await
-        {
-            Ok(s) => (s, true),
-            Err(_) => match head_exists(root).await {
-                Ok(false) => match run_paths(
-                    root,
-                    &[
-                        "diff",
-                        "--no-ext-diff",
-                        "--no-textconv",
-                        "--find-renames",
-                        "--numstat",
-                        "-z",
-                        "--cached",
-                    ],
-                    tracked.iter().copied(),
-                )
-                .await
-                {
-                    Ok(s) => (s, false),
-                    Err(_) => {
-                        complete = false;
-                        (String::new(), false)
-                    }
-                },
-                _ => {
+    let (mut tracked, has_head) = match tracked_counts(root, "HEAD", rows).await {
+        Ok(counts) => (counts, true),
+        Err(_) => match head_exists(root).await {
+            Ok(false) => match tracked_counts(root, "--cached", rows).await {
+                Ok(counts) => (counts, false),
+                Err(_) => {
                     complete = false;
-                    (String::new(), true)
+                    (HashMap::new(), false)
                 }
             },
-        }
+            _ => {
+                complete = false;
+                (HashMap::new(), true)
+            }
+        },
     };
-    let mut tracked = parse_numstat(&out);
 
     // Staged additions without a `HEAD` are read from disk too, for their tracked row.
     let on_disk = rows
@@ -546,6 +503,45 @@ async fn numstat(root: &Path, rows: &[StatusRow]) -> Counts {
         untracked,
         complete,
     }
+}
+
+/// Counts of the tracked rows against `base`. Renames are paired only among the rows status
+/// paired. It compares the index and the worktree apart, so this one diff can pair two rows
+/// it listed on their own, and the deleted one would then have no count.
+async fn tracked_counts(
+    root: &Path,
+    base: &str,
+    rows: &[StatusRow],
+) -> std::io::Result<HashMap<String, (Option<u32>, Option<u32>)>> {
+    let (renamed, plain): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .filter(|row| !row.untracked())
+        .partition(|row| row.source.is_some());
+    let mut counts = HashMap::new();
+    // The plain rows last: a copy's source can be a row too, and its own count stands.
+    for (renames, rows) in [("--find-renames", renamed), ("--no-renames", plain)] {
+        // An answer without such rows, untracked files alone for one, needs no diff.
+        if rows.is_empty() {
+            continue;
+        }
+        // Collected: a closure here would tie this future to one lifetime of the rows.
+        let mut paths = Vec::new();
+        for row in rows {
+            paths.push(row.path.as_str());
+            paths.extend(row.source.as_deref());
+        }
+        let args = [
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            renames,
+            "--numstat",
+            "-z",
+            base,
+        ];
+        counts.extend(parse_numstat(&run_paths(root, &args, paths).await?));
+    }
+    Ok(counts)
 }
 
 async fn head_exists(root: &Path) -> std::io::Result<bool> {
