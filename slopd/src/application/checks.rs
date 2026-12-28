@@ -522,10 +522,12 @@ impl RunTask {
         let mut cancel = self.cancel.clone();
         let slots = state.slots.clone();
         let _slot = tokio::select! {
-            slot = slots.acquire_owned() => slot?,
+            // A canceled run never takes a slot that is free at the same time.
+            biased;
             _ = cancel.wait_for(|canceled| *canceled) => {
                 return Ok((RunStatus::Canceled, None, "canceled while queued".into()));
             }
+            slot = slots.acquire_owned() => slot?,
         };
         let worktree = PathBuf::from(&self.target.worktree.path);
         let before = tree::snapshot(&worktree).await?;

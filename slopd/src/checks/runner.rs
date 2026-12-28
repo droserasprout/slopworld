@@ -27,7 +27,8 @@ pub(crate) enum Ended {
 }
 
 /// Starts the job in its own process group and waits for it, the time limit or `cancel`.
-/// On the limit or cancellation the whole group is killed before the leader is reaped.
+/// On the limit or cancellation the whole group is killed before the leader is reaped. A job
+/// canceled while it was prepared never starts.
 pub(crate) async fn execute(
     job: Job,
     mut cancel: tokio::sync::watch::Receiver<bool>,
@@ -51,6 +52,12 @@ pub(crate) async fn execute(
         .kill_on_drop(true);
     if let Some(secrets) = &job.secrets {
         secrets.write().await?;
+    }
+    if *cancel.borrow() {
+        if let Some(secrets) = &job.secrets {
+            secrets.discard();
+        }
+        return Ok(Ended::Canceled);
     }
     let mut child = match command.spawn() {
         Ok(child) => child,

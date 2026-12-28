@@ -173,3 +173,14 @@ fn a_check_runs_in_the_sandbox_without_credentials_or_git_writes() {
     assert!(tree.join("made").exists());
     assert!(!common.join("probe").exists());
 }
+
+#[tokio::test]
+async fn a_job_canceled_before_its_spawn_never_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sender, cancel) = never_canceled();
+    sender.send(true).unwrap();
+    // Starting it at all would be an error.
+    let mut job = job(dir.path(), "", Duration::from_secs(10));
+    job.argv = vec![dir.path().join("missing").display().to_string()];
+    assert_eq!(execute(job, cancel).await.unwrap(), Ended::Canceled);
+}
