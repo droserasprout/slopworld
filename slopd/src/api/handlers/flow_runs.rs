@@ -1,6 +1,7 @@
 //! Run routes' permissions and wire projection (SW-690 M2). The engine
 //! (`flows::engine`) owns runs; `flows::access` resolves what a caller may read, the engine's
-//! `Starter` what it may start and act on; this module scopes lists by them and shapes `RunSummary`, `RunDetail` and call transcripts.
+//! `Starter` what it may start and act on; this module scopes lists by them and
+//! shapes `RunSummary`, `RunDetail` and call transcripts.
 //!
 //! Permissions: the user (root, as `host`) may do everything. An agent's `flows` permission
 //! decides: `deny` nothing; `project` reads the runs of its project, and starts and acts on
