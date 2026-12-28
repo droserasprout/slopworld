@@ -71,9 +71,6 @@ def main() -> int:
     report('Python Pango module: Pycairo', (module.origin or 'cairo') if module else None, required=False)
     module = importlib.util.find_spec('gi')
     report('Python Pango module: PyGObject', (module.origin or 'gi') if module else None, required=False)
-    commands('SVG rasterizer', 'rsvg-convert', required=False)
-    module = importlib.util.find_spec('cairosvg')
-    report('SVG rasterizer fallback', (module.origin or 'cairosvg') if module else None, required=False)
 
     print(f'\n{missing} required dependencies missing.' if missing else '\nAll required dependencies found.')
     return int(missing > 0)
