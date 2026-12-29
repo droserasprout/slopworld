@@ -150,32 +150,13 @@ async fn an_ask_repeated_after_a_crash_waits_on_the_question_still_open() {
     let mut ctx = fixture.ctx();
     let args = json!({"text": "Go?", "choices": [{"key": "yes", "label": "Yes"}],
                       "deadline": "1h"});
-    let (first, _, deadline) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
-    // The daemon died before the engine parked the wait; Retry asks again, later.
-    ctx.now_ms += 60_000;
-    let (second, _, again) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
-    assert_eq!(second, first);
-    assert_eq!(again, deadline, "the open question's own deadline");
-    let decisions = &fixture.app.services.decisions;
-    assert_eq!(decisions.open().await.unwrap().len(), 1);
-    // The next ask is a question of its own, though it is on the same line.
-    ctx.index += 1;
-    let (other, ..) = asked(fixture.execute(&ctx, "ask.host", args).await);
-    assert_ne!(other, first);
-}
-
-/// The run asked before an upgrade, under the thread of its journal index.
-#[tokio::test]
-async fn an_ask_repeated_after_an_upgrade_waits_on_the_question_of_the_earlier_daemon() {
-    let fixture = Fixture::new(&[]).await;
-    let mut ctx = fixture.ctx();
-    let args = json!({"text": "Go?", "choices": [{"key": "yes", "label": "Yes"}]});
-    let request = |thread: &str| AskRequest {
+    // The engine's question about the call is not the call's own.
+    let uncertain = AskRequest {
         project: ctx.project.clone(),
         asker: ctx.actor.clone(),
         run: Some(ctx.run.clone()),
         idx: Some(i64::from(ctx.index)),
-        thread: Some(thread.into()),
+        thread: Some("run:r1:1:uncertain".into()),
         title: String::new(),
         body: "Go?".into(),
         about: Vec::new(),
@@ -190,22 +171,23 @@ async fn an_ask_repeated_after_an_upgrade_waits_on_the_question_of_the_earlier_d
         default_choice: None,
     };
     let inbox = Inbox::new(&fixture.app);
-    // The engine's question about the call is not the call's own.
-    let uncertain = request("run:r1:1:uncertain");
     let uncertain = inbox.ask(uncertain, Viewer::Any).await.unwrap();
-    let legacy = request("run:r1:1");
-    let legacy = inbox.ask(legacy, Viewer::Any).await.unwrap();
-    let (again, ..) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
-    assert_eq!(again, legacy.id);
+    let (first, _, deadline) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    assert_ne!(first, uncertain.id);
+    // The daemon died before the engine parked the wait; Retry asks again, later.
+    ctx.now_ms += 60_000;
+    let (second, _, again) = asked(fixture.execute(&ctx, "ask.host", args.clone()).await);
+    assert_eq!(second, first);
+    assert_eq!(again, deadline, "the open question's own deadline");
     let decisions = &fixture.app.services.decisions;
     assert_eq!(decisions.open().await.unwrap().len(), 2);
-
-    // The next ask is a new question, on its call site's thread.
+    // The next ask is a question of its own, though it is on the same line.
     ctx.index += 1;
-    let (next, ..) = asked(fixture.execute(&ctx, "ask.host", args).await);
-    assert!(![&uncertain.id, &legacy.id].contains(&&next));
-    let next = decisions.get(&next).await.unwrap().unwrap();
-    assert_eq!(next.thread, "run:r1::7");
+    let (other, ..) = asked(fixture.execute(&ctx, "ask.host", args).await);
+    assert_ne!(other, first);
+    assert_ne!(other, uncertain.id);
+    let other = decisions.get(&other).await.unwrap().unwrap();
+    assert_eq!(other.thread, "run:r1::7");
 }
 
 #[tokio::test]

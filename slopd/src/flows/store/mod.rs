@@ -35,22 +35,8 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(include_str!("schema.sql"))?;
-    upgrade(&tx)?;
     tx.commit()?;
     Ok(db)
-}
-
-/// Columns newer than their table, which `schema.sql` creates only when it is missing.
-fn upgrade(db: &Connection) -> Result<()> {
-    let pathless: bool = db.query_row(
-        "SELECT NOT EXISTS(SELECT 1 FROM pragma_table_info('journal') WHERE name='path')",
-        [],
-        |row| row.get(0),
-    )?;
-    if pathless {
-        db.execute("ALTER TABLE journal ADD COLUMN path TEXT", [])?;
-    }
-    Ok(())
 }
 
 /// Runs `write` without waiting for the disk: its commits are atomic and seen by every
