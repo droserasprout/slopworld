@@ -30,7 +30,7 @@ pub(super) fn find_board<'a>(
             [board] => Ok(board),
             [] => Err("no active board is visible".into()),
             _ => Err(format!(
-                "several boards are active; pass --board with one of: {}",
+                "several boards are active; name one of: {}",
                 names(active.iter().map(|b| b.name.as_str()))
             )),
         };

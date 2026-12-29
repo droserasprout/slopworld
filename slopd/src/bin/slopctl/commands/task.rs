@@ -229,7 +229,9 @@ pub(super) fn run_wait(
 }
 
 const WAIT_BACKOFF_LIMIT: Duration = Duration::from_secs(15);
-pub(super) const WAIT_HEARTBEAT: Duration = Duration::from_secs(30);
+/// A wait prints changes; between them this rare sign of life, since every line lands in the
+/// waiting agent's context.
+pub(super) const WAIT_HEARTBEAT: Duration = Duration::from_secs(600);
 
 /// Once the endpoint has answered, outages back off and retry; one that never answered
 /// fails at once. A 401 re-reads the descriptor, which token rotation rewrites.
@@ -253,7 +255,7 @@ pub(crate) fn wait_for_task(
                 if is_terminal(status) {
                     return Ok(v);
                 }
-                progress.report(&wait_state(&v, status), None);
+                progress.print(&wait_state(&v, status), None);
                 interval
             }
             Err(error) if error.kind == FailureKind::Unauthorized => {
@@ -266,7 +268,7 @@ pub(crate) fn wait_for_task(
                     return Err(error.message);
                 }
                 failures = failures.saturating_add(1);
-                progress.report("daemon unreachable", Some(&error.message));
+                progress.print("daemon unreachable", Some(&error.message));
                 if let Some(Ok(reloaded)) = endpoint.reload()
                     && (reloaded.url != endpoint.url || reloaded.token != endpoint.token)
                 {
@@ -281,7 +283,7 @@ pub(crate) fn wait_for_task(
     }
 }
 
-/// A recipient held by a dialog is reported at once and with each heartbeat: the task
+/// A recipient held by a dialog is reported at once: the task
 /// cannot move until a person answers it, so the waiting parent should tell the user.
 pub(crate) fn wait_state(v: &Value, status: &str) -> String {
     match v
@@ -369,25 +371,34 @@ impl<'a> WaitProgress<'a> {
         }
     }
 
-    fn report(&mut self, state: &str, detail: Option<&str>) {
+    fn print(&mut self, state: &str, detail: Option<&str>) {
+        if let Some(line) = self.report(state, detail) {
+            eprintln!("{line}");
+        }
+    }
+
+    /// The line to print: for a new state, or once a heartbeat has passed.
+    fn report(&mut self, state: &str, detail: Option<&str>) -> Option<String> {
         if detail.is_none() {
             self.seen = Some(state.to_owned());
         }
         if state == self.reported && self.reported_at.elapsed() < WAIT_HEARTBEAT {
-            return;
+            return None;
         }
         let id = self.id;
         let elapsed = self.started.elapsed().as_secs();
-        match detail {
-            None => eprintln!(
-                "Waiting for task {id}: {state} ({elapsed} s elapsed). The wait is active. Do not poll status separately."
+        let line = match detail {
+            None if self.reported.is_empty() => {
+                format!("Waiting for task {id}: {state}. Changes print here; do not poll.")
+            }
+            None => format!("Task {id}: {state} ({elapsed} s elapsed)"),
+            Some(detail) => format!(
+                "Task {id}: {state} ({detail}; {elapsed} s elapsed). Still waiting; tasks survive daemon restarts."
             ),
-            Some(detail) => eprintln!(
-                "Waiting for task {id}: {state} ({detail}; {elapsed} s elapsed). Still waiting; tasks survive daemon restarts."
-            ),
-        }
+        };
         state.clone_into(&mut self.reported);
         self.reported_at = Instant::now();
+        Some(line)
     }
 
     fn refused(&self, error: RequestError) -> String {
@@ -658,12 +669,16 @@ pub(crate) fn batch_succeeded(value: &Value) -> Result<(), String> {
 
 #[derive(Debug, Default, PartialEq, Eq, clap::Args)]
 pub(crate) struct InboxFilter {
+    /// Also finished tasks
     #[arg(long)]
     pub(crate) all: bool,
+    /// Only tasks you sent
     #[arg(long)]
     pub(crate) sent: bool,
+    /// Only tasks you received
     #[arg(long)]
     pub(crate) received: bool,
+    /// Only tasks with this status
     #[arg(long, value_parser = [
         task_status::QUEUED,
         task_status::ACCEPTED,

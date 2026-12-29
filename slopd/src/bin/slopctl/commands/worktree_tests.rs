@@ -1,5 +1,5 @@
 use super::*;
-use crate::tests::http_fixture::serve;
+use crate::tests::http_fixture::{serve, serve_sequence};
 
 #[test]
 fn create_posts_explicit_values_and_empty_defaults_to_the_selected_project() {
@@ -47,27 +47,33 @@ fn human_rows_include_checkout_errors_and_attached_sessions() {
         "error": "checkout missing", "attachments": ["coder", false, "reviewer"]});
     let expected =
         "tree  feature  topic\n  /tmp/tree\n  checkout missing\n  attached: coder, reviewer\n";
-    assert_eq!(render_worktrees(&row), expected);
+    assert_eq!(render_worktrees(&row, &HashMap::new()), expected);
     assert_eq!(
         render_worktrees(
             &json!({"worktrees": [row, {"id": "bare", "error": "", "attachments": []}]}),
+            &HashMap::new(),
         ),
         format!("{expected}bare    \n  \n")
     );
-    assert_eq!(render_worktrees(&json!({"worktrees": []})), "");
+    assert_eq!(
+        render_worktrees(&json!({"worktrees": []}), &HashMap::new()),
+        ""
+    );
 }
 
 #[test]
 fn list_and_remove_use_project_scoped_routes_without_request_bodies() {
     for removed in [false, true] {
-        let (endpoint, server) = serve(
-            "200 OK",
-            if removed {
-                r#"{"ok":true}"#
-            } else {
-                r#"{"worktrees":[]}"#
-            },
-        );
+        let replies = if removed {
+            vec![("200 OK", r#"{"ok":true}"#.to_owned())]
+        } else {
+            // Without the board the list still prints.
+            vec![
+                ("200 OK", r#"{"worktrees":[]}"#.to_owned()),
+                ("403 Forbidden", r#"{"error":"denied"}"#.to_owned()),
+            ]
+        };
+        let (endpoint, server) = serve_sequence(replies);
         let args = if removed {
             WorktreeArgs::Remove {
                 project: "my/repo".into(),
@@ -83,16 +89,47 @@ fn list_and_remove_use_project_scoped_routes_without_request_bodies() {
         let request = server.join().unwrap().unwrap();
         result.unwrap();
         let route = if removed {
-            "DELETE /api/worktrees/tree%2Fone"
+            "DELETE /api/worktrees/tree%2Fone?project=my%2Frepo"
         } else {
-            "GET /api/worktrees"
+            "GET /api/worktrees?project=my%2Frepo&changes=true"
         };
         assert!(
-            request.starts_with(&format!("{route}?project=my%2Frepo HTTP/1.1\r\n")),
+            request.starts_with(&format!("{route} HTTP/1.1\r\n")),
             "{request}"
         );
-        assert_eq!(request.split_once("\r\n\r\n").unwrap().1, "");
+        assert_eq!(!removed, request.contains("GET /api/boards?summary=true "));
+        assert!(!request.contains("POST "), "{request}");
     }
+}
+
+#[test]
+fn the_list_shows_changes_distance_from_main_and_open_cards() {
+    let boards = json!({"boards": [{"id": "b", "name": "B", "columns": [
+        {"id": "c", "name": "Doing", "cards": [
+            {"id": "u1", "key": "SW-1", "links": [{"kind": "worktree", "target": "a"}]},
+            {"id": "u2", "key": "SW-2", "links": [{"kind": "worktree", "target": "a"}]}]},
+        {"id": "d", "name": "Done", "role": "done", "cards": [
+            {"id": "u3", "key": "SW-3", "links": [{"kind": "worktree", "target": "a"}]}]}]},
+        {"id": "p1", "name": "Own", "columns": [{"id": "e", "name": "Doing", "cards": [
+            {"id": "u4", "key": "OWN-4", "links": [{"kind": "worktree", "target": "main"}]}]}]},
+        {"id": "p2", "name": "Other", "columns": [{"id": "f", "name": "Doing", "cards": [
+            {"id": "u5", "key": "OT-5", "links": [{"kind": "worktree", "target": "main"}]}]}]}]});
+    // Another project's cards on its own main checkout stay out.
+    let cards = cards_by_worktree(Some(serde_json::from_value(boards).unwrap()), "p1");
+    let drift = json!({"parent": "main", "ahead": 3, "behind": 1});
+    let rows = json!({"worktrees": [
+        {"id": "main", "name": "main", "branch": "main", "path": "/r", "changes": {"files": 1}},
+        {"id": "a", "name": "a", "branch": "a", "path": "/a", "changes": {"drift": drift}},
+        {"id": "b", "name": "b", "branch": "b", "path": "/b",
+            "changes": {"files": 2000, "truncated": true, "drift": null}},
+        {"id": "gone", "name": "gone", "branch": "", "path": "/g", "changes": null}]});
+    assert_eq!(
+        render_worktrees(&rows, &cards),
+        "main  main  main\n  /r\n  1 uncommitted file\n  cards: OWN-4\n\
+         a  a  a\n  /a\n  clean, 3 ahead and 1 behind main\n  cards: SW-1, SW-2\n\
+         b  b  b\n  /b\n  2000+ uncommitted files\n\
+         gone  gone  \n  /g\n"
+    );
 }
 
 #[test]
@@ -121,19 +158,19 @@ fn mutation_rows_show_the_initial_branch_and_detached_checkouts_stay_blank() {
     let created = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "path": "/tmp/tree", "managed": true});
     assert_eq!(
-        render_worktrees(&created),
+        render_worktrees(&created, &HashMap::new()),
         "tree  feature  feature\n  /tmp/tree\n"
     );
     let moved = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "branch": "topic", "head": "abc123", "path": "/tmp/tree"});
     assert_eq!(
-        render_worktrees(&moved),
+        render_worktrees(&moved, &HashMap::new()),
         "tree  feature  topic\n  /tmp/tree\n"
     );
     let detached = json!({"id": "tree", "name": "feature", "initial_branch": "feature",
         "head": "abc123", "path": "/tmp/tree"});
     assert_eq!(
-        render_worktrees(&detached),
+        render_worktrees(&detached, &HashMap::new()),
         "tree  feature  \n  /tmp/tree\n"
     );
 }

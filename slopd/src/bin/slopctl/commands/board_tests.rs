@@ -1,3 +1,4 @@
+use super::board_text::{BoardView, CardView};
 use super::*;
 use crate::cli::{Command, parse_command};
 use crate::commands::RemoteCommand;
@@ -15,6 +16,11 @@ const CATALOG: &str = r#"{"can_write":true,"boards":[
        "comments":[{"id":1,"author":"agent","text":"Found the LEAK"}]}]}]},
   {"id":"b2","name":"Archive","prefix":"OLD","archived":true,"columns":[
     {"id":"c-a","name":"Done","cards":[{"id":"u7","key":"OLD-7","title":"Gone"}]}]}]}"#;
+
+const VIEW: CardView = CardView {
+    activity: false,
+    comments: 3,
+};
 
 fn catalog() -> BoardCatalog {
     serde_json::from_str(CATALOG).unwrap()
@@ -65,9 +71,9 @@ fn boards_resolve_by_id_name_or_prefix_and_default_to_the_only_active_one() {
     let mut two = catalog;
     two.boards[1].archived = false;
     let error = find_board(&two, None, false).unwrap_err();
-    assert!(
-        error.contains("--board") && error.contains("Archive"),
-        "{error}"
+    assert_eq!(
+        error,
+        "several boards are active; name one of: SlopWorld, Archive"
     );
 }
 
@@ -157,7 +163,7 @@ fn roles_name_columns_for_moves_and_column_role_sets_or_clears_them() {
         parse_command(&["board", "move-card", "SW-42"].map(String::from)).is_err(),
         "a move needs a column or a role"
     );
-    let text = board_text::board_lines(&catalog().boards[0], false);
+    let text = board_text::board_lines(&catalog().boards[0], &BoardView::default());
     assert!(text.contains("TODO (2)  [backlog]"), "{text}");
 }
 
@@ -295,7 +301,7 @@ fn text_output_lists_cards_by_column_with_their_traits() {
         done: true,
     }];
     let board = &catalog.boards[0];
-    let text = board_text::board_lines(board, false);
+    let text = board_text::board_lines(board, &BoardView::default());
     assert!(
         text.contains(
             "TODO (2)  [backlog]\n  SW-42  Fix it  #ui  @slop-ol  !high  1/1 done\n  SW-43  Then this\n"
@@ -305,14 +311,166 @@ fn text_output_lists_cards_by_column_with_their_traits() {
     assert!(text.contains("Done (0)"), "{text}");
     let detail = board_text::card_lines(
         &catalog,
-        board,
-        &board.columns[0],
-        &board.columns[0].cards[0],
-        false,
+        (board, &board.columns[0], &board.columns[0].cards[0]),
+        VIEW,
     );
     assert!(detail.contains("board     SlopWorld / TODO"), "{detail}");
     assert!(detail.contains("was       OLD-7"), "{detail}");
     assert!(detail.contains("Checklist\n  [x] 3  schema"), "{detail}");
+}
+
+#[test]
+fn long_columns_end_with_a_count_unless_named_filtered_or_shown_whole() {
+    let mut board = catalog().boards.remove(0);
+    let card = board.columns[0].cards[1].clone();
+    board.columns[0].cards = vec![card; 32];
+    let lines = |view: &BoardView<'_>| board_text::board_lines(&board, view);
+    let text = lines(&BoardView::default());
+    assert_eq!(text.matches("  SW-43  Then this\n").count(), 30, "{text}");
+    assert!(
+        text.contains("TODO (32)  [backlog]\n")
+            && text.contains("\n  2 more; `board show --column 'TODO'` lists all\n"),
+        "{text}"
+    );
+    for (filtered, whole) in [(true, false), (false, true)] {
+        let text = lines(&BoardView {
+            filtered,
+            whole,
+            ..Default::default()
+        });
+        assert_eq!(text.matches("SW-43").count(), 32, "{text}");
+        assert!(!text.contains(" more; "), "{text}");
+    }
+}
+
+#[test]
+fn a_filter_that_matches_nothing_says_so_and_a_search_quotes_hidden_matches() {
+    let mut board = catalog().boards.remove(0);
+    board.columns[0].cards[0].description = format!("{}\nthe LEAK is\there", "é".repeat(60));
+    board.columns[0].cards[1].comments = vec![crate::shared::wire::BoardComment {
+        id: 9,
+        text: "A leak.".into(),
+        ..Default::default()
+    }];
+    let find = |board: &ProjectBoard, needle: &'static str| {
+        let mut found = board.clone();
+        let filter = CardFilter {
+            search: Some(needle.into()),
+            ..Default::default()
+        };
+        filter.apply(&mut found);
+        board_text::board_lines(
+            &found,
+            &BoardView {
+                filtered: true,
+                search: Some(needle),
+                ..Default::default()
+            },
+        )
+    };
+    assert_eq!(find(&board, "nothing"), "SlopWorld  SW\nNo cards match.\n");
+    let text = find(&board, "leak");
+    assert!(
+        text.contains(&format!(
+            "  SW-42  Fix it\n           description: …{} the LEAK is here\n",
+            "é".repeat(35)
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains("  SW-43  Then this\n           comment 9: A leak.\n"),
+        "{text}"
+    );
+    assert!(find(&board, "old-7").contains("           was OLD-7\n"));
+    // The lowercase of this letter is longer than the letter.
+    board.columns[0].cards[0].description = format!("{}hit", "İ".repeat(50));
+    let quote = format!("description: …{}hit\n", "İ".repeat(40));
+    assert!(
+        find(&board, "hit").contains(&quote),
+        "{}",
+        find(&board, "hit")
+    );
+    board.columns[0].cards[0].description.clear();
+    // The title shows the match itself.
+    assert!(find(&board, "then").ends_with("  SW-43  Then this\n"));
+}
+
+#[test]
+fn board_json_leaves_the_long_fields_to_full() {
+    let mut board = catalog().boards.remove(0);
+    // A search reads cards in full, so the discussion can be there.
+    let column = &mut board.columns[0];
+    column.archived_cards = vec![column.cards[0].clone()];
+    // The newest, so the archive lists it first.
+    column.archived_cards[0].archived_ms = i64::MAX;
+    for card in column.cards.iter_mut().chain(&mut column.archived_cards) {
+        card.description = "Long.".into();
+        card.comments = vec![Default::default()];
+        card.activity = vec![Default::default()];
+    }
+    let listed = |full| board_text::board_json(&board, full)["columns"][0]["cards"][0].clone();
+    let archived = |full| {
+        let cards = archived_cards(&board, &CardFilter::default(), None);
+        board_text::archived_json(&board, &cards, full)[0].clone()
+    };
+    for (short, whole) in [
+        (listed(false), listed(true)),
+        (archived(false), archived(true)),
+    ] {
+        assert_eq!(short["key"], "SW-42");
+        for field in ["description", "checklist"] {
+            assert!(short.get(field).is_none(), "{field}: {short}");
+        }
+        assert_eq!(whole["description"], "Long.");
+        for field in ["attachments", "comments", "activity"] {
+            assert!(short.get(field).is_none(), "{field}: {short}");
+            assert!(whole.get(field).is_none(), "{field}: {whole}");
+        }
+    }
+    assert_eq!(archived(false)["column"], "TODO");
+}
+
+#[test]
+fn older_comments_are_cut_to_a_line_unless_asked_for() {
+    let mut catalog = catalog();
+    let comment = |id, text: &str| crate::shared::wire::BoardComment {
+        id,
+        text: text.into(),
+        ..Default::default()
+    };
+    catalog.boards[0].columns[0].cards[0].comments = vec![
+        comment(1, "First.\nDetails."),
+        comment(2, "Short."),
+        comment(3, "Newest.\nMore."),
+    ];
+    let board = &catalog.boards[0];
+    let lines = |comments| {
+        board_text::card_lines(
+            &catalog,
+            (board, &board.columns[0], &board.columns[0].cards[0]),
+            CardView {
+                activity: false,
+                comments,
+            },
+        )
+    };
+    let text = lines(1);
+    assert!(
+        text.contains("\nComments (1 cut to a line; `--comments all` prints them whole)\n"),
+        "{text}"
+    );
+    assert!(text.contains("    First.…\n"), "{text}");
+    assert!(!text.contains("Details."), "{text}");
+    assert!(text.contains("    Short.\n"), "{text}");
+    assert!(text.contains("    Newest.\n    More.\n"), "{text}");
+    for whole in [3, usize::MAX] {
+        let text = lines(whole);
+        assert!(text.contains("\nComments\n"), "{text}");
+        assert!(text.contains("    First.\n    Details.\n"), "{text}");
+    }
+    assert_eq!(board_text::whole_comments("all"), Ok(usize::MAX));
+    assert_eq!(board_text::whole_comments("0"), Ok(0));
+    board_text::whole_comments("-1").unwrap_err();
 }
 
 #[test]
@@ -330,10 +488,8 @@ fn card_links_read_as_the_linked_cards_key_and_title() {
     let board = &catalog.boards[0];
     let detail = board_text::card_lines(
         &catalog,
-        board,
-        &board.columns[0],
-        &board.columns[0].cards[0],
-        false,
+        (board, &board.columns[0], &board.columns[0].cards[0]),
+        VIEW,
     );
     assert!(
         detail.contains(
@@ -394,16 +550,16 @@ fn archived_cards_list_newest_first_and_search_their_comments() {
     assert_eq!(keys(&recent, None), ["SW-41"]);
 
     let cards = archived_cards(board, &CardFilter::default(), None);
-    let text = board_text::archived_lines(board, &cards);
+    let text = board_text::archived_lines(board, &cards, None);
     assert!(text.starts_with("SlopWorld  SW  archived (2)\n"), "{text}");
     assert!(text.contains("  SW-41  Done  20"), "{text}");
     let (column, card) = cards[1];
-    let detail = board_text::card_lines(&catalog, board, column, card, false);
+    let detail = board_text::card_lines(&catalog, (board, column, card), VIEW);
     assert!(detail.contains("board     SlopWorld / Done"), "{detail}");
     assert!(detail.contains("archived  2023-11-1"), "{detail}");
     assert!(!detail.contains("created"), "{detail}");
     let (todo, fix) = (&board.columns[0], &board.columns[0].cards[0]);
-    let detail = board_text::card_lines(&catalog, board, todo, fix, false);
+    let detail = board_text::card_lines(&catalog, (board, todo, fix), VIEW);
     assert!(detail.contains("created   2023-07-2"), "{detail}");
     assert!(detail.contains("updated   2023-11-1"), "{detail}");
 }

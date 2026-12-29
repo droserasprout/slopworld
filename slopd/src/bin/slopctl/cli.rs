@@ -182,7 +182,8 @@ enum WorkerCommand {
 
 #[derive(Debug, Args)]
 struct SpawnOptions {
-    #[arg(long)]
+    /// Link the new task to this card
+    #[arg(long, value_name = "KEY")]
     card: Option<String>,
     /// Exact worker name; omitted names are generated from the project or caller
     #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
@@ -232,12 +233,15 @@ enum AgentCommand {
 enum TemplateCommand {
     /// List templates enabled for the caller; root sees the full catalog
     List {
+        /// Project to list templates for
         #[arg(long)]
         project: Option<String>,
     },
     /// Show one accessible template
     Show {
+        /// Template name
         name: String,
+        /// Project to look the template up for
         #[arg(long)]
         project: Option<String>,
     },
@@ -253,25 +257,34 @@ enum SandboxCommand {
 enum TaskCommand {
     /// Send TASK to AGENT
     Delegate {
-        #[arg(long)]
+        /// Link the new task to this card
+        #[arg(long, value_name = "KEY")]
         card: Option<String>,
         /// Declare a structured result field the recipient finishes with --field; KIND is
         /// text, int, bool or a|b|c (repeatable)
         #[arg(long = "result", value_name = "NAME=KIND", value_parser = ResultSpec::parse)]
         result: Vec<ResultSpec>,
+        /// Recipient, as `slopctl peers` lists it
         agent: String,
+        /// Task text, including all following words and flags
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
         task: Vec<String>,
     },
     /// List newest tasks first; terminal tasks are hidden unless --all or --status is used
     List(InboxFilter),
     /// Show one task by its exact ID; without one, your one open task
-    Show { id: Option<String> },
-    /// Wait for a terminal result; report changes and a 30-second heartbeat to stderr
+    Show {
+        /// Task ID
+        id: Option<String>,
+    },
+    /// Wait for a terminal result; print status changes to stderr
     #[command(
         after_help = "The final result goes to stdout. Do not use a status loop or a short timeout.\nThe wait retries while the daemon is unreachable and exits 0 for done, failed and canceled.\nID is required; it does not default to SLOPWORLD_TASK_ID."
     )]
-    Wait { id: Option<String> },
+    Wait {
+        /// Task ID
+        id: Option<String>,
+    },
     /// Accept a queued task, with an optional note
     Accept(TaskUpdate),
     /// Set an accepted task to working, with an optional note
@@ -285,9 +298,15 @@ enum TaskCommand {
     /// the words are the required message
     Followup(TaskUpdate),
     /// Cancel a task without stopping its worker; ID is required
-    Cancel { id: Option<String> },
+    Cancel {
+        /// Task ID
+        id: Option<String>,
+    },
     /// Remove one terminal task you sent; ID is required. The root token or SlopWorld control also removes others' and unfinished tasks
-    Remove { id: Option<String> },
+    Remove {
+        /// Task ID
+        id: Option<String>,
+    },
     /// Remove terminal tasks the caller sent; received and unfinished tasks always stay
     Prune {
         /// Also remove every other participant's terminal tasks (requires the root token or SlopWorld control)

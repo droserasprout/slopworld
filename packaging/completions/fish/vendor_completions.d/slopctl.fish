@@ -63,7 +63,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and not __fish_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and not __fish_seen_subcommand_from spawn queue help" -f -a "spawn" -d 'Spawn a worker and deliver TASK; its worktree remains until removed'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and not __fish_seen_subcommand_from spawn queue help" -f -a "queue" -d 'List spawns waiting for a worker slot, oldest first'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and not __fish_seen_subcommand_from spawn queue help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and __fish_seen_subcommand_from spawn" -l card -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and __fish_seen_subcommand_from spawn" -l card -d 'Link the new task to this card' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and __fish_seen_subcommand_from spawn" -l name -d 'Exact worker name; omitted names are generated from the project or caller' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and __fish_seen_subcommand_from spawn" -l project -d 'Project that owns the agent' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worker; and __fish_seen_subcommand_from spawn" -l template -d 'Agent template name' -r
@@ -192,20 +192,24 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l assignee -d 'Only cards assigned to this name; "me" is the calling session' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l label -d 'Only cards with this label' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l search -d 'Only cards whose key, title, description, labels or comments contain this text' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l column -d 'Only this column, with all its cards' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l since -d 'Only cards archived on or after a date (YYYY-MM-DD) or within a span (7d, 2w)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l limit -d 'At most this many archived cards' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l endpoint -d 'Select endpoints/NAME.toml' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l all -d 'Every card of every column; without it, long columns end with a count'
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l full -d 'With --json, include descriptions and checklists'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l archived -d 'List archived cards instead, most recently archived first'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from show" -s h -l help -d 'Print help'
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -l comments -d 'How many of the newest comments to print whole, or "all"; older ones are cut to a line' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -l activity -d 'Include the activity log'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l before -d 'Card to insert before' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l description -d 'The description' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l description-file -d 'Read the description from a file, or from stdin with -' -r -F
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l label -d 'A label; repeat for more' -r
@@ -219,34 +223,34 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l before -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l before -d 'Column to insert before' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l before -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l before -d 'Column to insert before' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l sidecar -d 'Select the sidecar endpoint and log sources'
@@ -350,12 +354,12 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from detach" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l column -d 'Archive every card of this column' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l older-than -d 'Archive the cards last updated before a date (YYYY-MM-DD) or a span ago (7d, 2w), on the whole board or in --column. Cards with no known update time stay' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l board -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l board -d 'Board name, key prefix or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from restore" -l column -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from restore" -l column -d 'Column name or ID' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from restore" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from restore" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from restore" -l sidecar -d 'Select the sidecar endpoint and log sources'
@@ -365,7 +369,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from attachment" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from attachment" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -l endpoint -d 'Select endpoints/NAME.toml' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -l confirm
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -l confirm -d 'Required: the deletion cannot be undone'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -s h -l help -d 'Print help'
@@ -413,12 +417,12 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand template; and not __fish
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and not __fish_seen_subcommand_from list show help" -f -a "list" -d 'List templates enabled for the caller; root sees the full catalog'
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and not __fish_seen_subcommand_from list show help" -f -a "show" -d 'Show one accessible template'
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and not __fish_seen_subcommand_from list show help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from list" -l project -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from list" -l project -d 'Project to list templates for' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from list" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from list" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from list" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from show" -l project -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from show" -l project -d 'Project to look the template up for' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from show" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from show" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand template; and __fish_seen_subcommand_from show" -l sidecar -d 'Select the sidecar endpoint and log sources'
@@ -436,26 +440,26 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove land help" -f -a "remove" -d 'Remove worktrees by ID, name or name glob; branches and external files stay unless asked'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove land help" -f -a "land" -d 'Fast-forward the project\'s branch to a worktree, close its cards and remove it'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and not __fish_seen_subcommand_from list create rename remove land help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -l project -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -l project -d 'Project name' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l project -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l name -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l base -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l project -d 'Project name' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l name -d 'Name of the worktree and its new branch; generated when omitted' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l base -d 'Branch or commit to start from; the main checkout\'s HEAD when omitted' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l path -d 'Existing checkout to register; absolute, or starting with ~ or $VAR' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from create" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -l project -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -l name -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -l project -d 'Project name' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -l name -d 'New name' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from rename" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l project -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l project -d 'Project name' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l delete-files -d 'Also delete an external checkout\'s files and Git registration'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l delete-branch -d 'Also delete the branch each checkout has checked out'
@@ -463,7 +467,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from remove" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l project -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l project -d 'Project name' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l skip-checks -d 'Land without passed checks on this tree, recording why on the cards (root only)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand worktree; and __fish_seen_subcommand_from land" -l dry-run -d 'Show blockers, commits and planned steps without changing anything'
@@ -496,7 +500,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from run" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from run" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from run" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from list" -l project -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from list" -l project -d 'Project name; an agent\'s own project by default' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from list" -l worktree -d 'Only this worktree\'s runs' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from list" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand check; and __fish_seen_subcommand_from list" -l json -d 'Print JSON instead of human-readable output'
@@ -517,7 +521,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "delegate" -d 'Send TASK to AGENT'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "list" -d 'List newest tasks first; terminal tasks are hidden unless --all or --status is used'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "show" -d 'Show one task by its exact ID; without one, your one open task'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "wait" -d 'Wait for a terminal result; report changes and a 30-second heartbeat to stderr'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "wait" -d 'Wait for a terminal result; print status changes to stderr'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "accept" -d 'Accept a queued task, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "finish" -d 'Mark a task done, with an optional result. When the project\'s finish gate is on, the checks run first and a failure comes back as your next input'
@@ -527,22 +531,22 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_see
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "remove" -d 'Remove one terminal task you sent; ID is required. The root token or SlopWorld control also removes others\' and unfinished tasks'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "prune" -d 'Remove terminal tasks the caller sent; received and unfinished tasks always stay'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and not __fish_seen_subcommand_from delegate list show wait accept progress finish fail followup cancel remove prune help" -f -a "help" -d 'Print this message or the help of the given subcommand(s)'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l card -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l card -d 'Link the new task to this card' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l result -d 'Declare a structured result field the recipient finishes with --field; KIND is text, int, bool or a|b|c (repeatable)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from delegate" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l status -r -f -a "queued\t''
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l status -d 'Only tasks with this status' -r -f -a "queued\t''
 accepted\t''
 working\t''
 done\t''
 failed\t''
 canceled\t''"
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l endpoint -d 'Select endpoints/NAME.toml' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l all
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l sent
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l received
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l all -d 'Also finished tasks'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l sent -d 'Only tasks you sent'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l received -d 'Only tasks you received'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from list" -s h -l help -d 'Print help'
@@ -597,7 +601,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "delegate" -d 'Send TASK to AGENT'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "list" -d 'List newest tasks first; terminal tasks are hidden unless --all or --status is used'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "show" -d 'Show one task by its exact ID; without one, your one open task'
-complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "wait" -d 'Wait for a terminal result; report changes and a 30-second heartbeat to stderr'
+complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "wait" -d 'Wait for a terminal result; print status changes to stderr'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "accept" -d 'Accept a queued task, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand task; and __fish_seen_subcommand_from help" -f -a "finish" -d 'Mark a task done, with an optional result. When the project\'s finish gate is on, the checks run first and a failure comes back as your next input'
@@ -962,7 +966,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "delegate" -d 'Send TASK to AGENT'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "list" -d 'List newest tasks first; terminal tasks are hidden unless --all or --status is used'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "show" -d 'Show one task by its exact ID; without one, your one open task'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "wait" -d 'Wait for a terminal result; report changes and a 30-second heartbeat to stderr'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "wait" -d 'Wait for a terminal result; print status changes to stderr'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "accept" -d 'Accept a queued task, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "progress" -d 'Set an accepted task to working, with an optional note'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from task" -f -a "finish" -d 'Mark a task done, with an optional result. When the project\'s finish gate is on, the checks run first and a failure comes back as your next input'

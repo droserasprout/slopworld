@@ -264,3 +264,26 @@ fn followup_requires_a_message() {
     assert!(error.contains("needs a message"), "{error}");
     parse(args("task followup --id t1 check the tests"), None).unwrap();
 }
+
+/// Help with a bare `<CARD>` leaves agents guessing what it takes.
+#[test]
+fn the_commands_agents_use_describe_every_argument() {
+    fn undescribed(command: &clap::Command, path: &str, found: &mut Vec<String>) {
+        for arg in command.get_arguments() {
+            if arg.get_help().is_none() && !arg.is_hide_set() {
+                found.push(format!("{path} {}", arg.get_id()));
+            }
+        }
+        for next in command.get_subcommands() {
+            undescribed(next, &format!("{path} {}", next.get_name()), found);
+        }
+    }
+    let cli = Cli::command();
+    let mut found = Vec::new();
+    for name in [
+        "board", "check", "decision", "task", "template", "worker", "worktree",
+    ] {
+        undescribed(cli.find_subcommand(name).unwrap(), name, &mut found);
+    }
+    assert_eq!(found, Vec::<String>::new());
+}

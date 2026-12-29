@@ -128,7 +128,7 @@ command to retry.
 (`--json` too) and exits 0 whatever the status. If the first request fails it fails;
 later it rides out restarts, token rotation and network loss, retrying, re-reading the
 descriptor and printing `daemon unreachable` on stderr. Stderr gets a line per status
-change and at least every 30 seconds, naming any dialog holding the worker. A refusal,
+change, naming any dialog holding the worker, and otherwise one every 10 minutes. A refusal,
 such as a removed task, ends it with the last status. Requests time out, so a silent
 daemon cannot stall `wait` or `status`.
 
@@ -167,14 +167,19 @@ slopctl task progress --id ID -- --help is now working
 ## Board
 
 Cards are named by key (`SW-42`), earlier key or ID; boards and columns by name or ID
-(`--board NAME` when several are active). See `slopctl board --help` and
+(`--board NAME`, or `board show NAME`, when several are active). See `slopctl board --help` and
 [Board](../workspace/board.md).
 
-- `board show [BOARD]` prints columns and cards; `--assignee me` and `--label NAME`
-  filter.
+- `board show [BOARD]` prints columns and cards. A column stops after 30 cards and counts
+  the rest; `--column NAME` prints one column whole and `--all` every one.
+- `--assignee me`, `--label NAME` and `--search TEXT` filter and print every match. A match
+  in the description or a comment is quoted under its card.
 - `board card SW-42` shows checklist, links, pictures and comment IDs; `--activity`
-  adds the log. In `--json`, `show` gives `comment_count` without comments or
-  activity; `card` includes them.
+  adds the log. Comments before the newest three are cut to a line; `--comments N` or
+  `--comments all` prints more whole.
+- In `--json`, `show` lists every card, archived and found ones too, without description,
+  checklist, comments, pictures or activity; `--full` adds the description and checklist,
+  and `card` includes all.
 - Edits print the changed card: `slopctl board move-card SW-42 Review --before SW-40`.
   Text takes the rest of the line, unquoted: `slopctl board comment SW-42 Ready for review`.
 - `--description TEXT`, or `--description-file -` from stdin, sets a short
@@ -285,7 +290,7 @@ With the root token or SlopWorld control, `slopctl project list` prints one name
 `slopctl worker spawn [--one-shot] --project PROJECT --template TEMPLATE "task description"`
 creates the task and child session at once. Agents need the **Spawn workers** permission
 for the project. `slopctl template list|show [NAME]
-[--project PROJECT]` lists the caller's templates or prints one.
+[--project PROJECT]` lists the caller's templates with their app and model, or prints one.
 
 Agent, worker and worktree options need `--option=VALUE` for a value starting with a
 dash. `--` makes the task text literal:
@@ -304,7 +309,8 @@ slopctl worker spawn --project repo --template review --worktree ID "Review the 
 ```
 
 - `worktree create` owns checkout options, `worktree list --project PROJECT` lists
-  worktrees, and `worktree rename --project PROJECT ID --name NAME` (worktree
+  worktrees with their uncommitted files, distance from the main checkout's branch and
+  open cards, and `worktree rename --project PROJECT ID --name NAME` (worktree
   management permission) renames one.
 - `worktree remove NAME|ID... [--delete-files] [--delete-branch] [--force]` takes
   names, IDs or a quoted name glob; see
@@ -359,20 +365,19 @@ manages it.
 
 `slopctl prime` prints, for the calling agent:
 
-- its name and project, and its open tasks (or the `SLOPWORLD_TASK_ID` launch task);
-- cards linked to those tasks or assigned to it outside the `done`-role column (all,
-  without roles);
+- its name, project and checkout, and its open tasks (or the `SLOPWORLD_TASK_ID` launch
+  task);
+- cards linked to those tasks, and those assigned to it or linked to its worktree outside
+  the `done`-role column (all, without roles);
 - how work is done: a fixed part about tasks, then the
-  [rules](../customization/settings.md#instructions) for worktrees, delegation, the board
-  and asking the user. A rule the agent lacks the permission for becomes a fixed line or
+  [rules](../customization/settings.md#instructions) for worktrees, delegation, the board,
+  finishing and asking the user. A rule the agent lacks the permission for becomes a fixed line or
   is left out;
 - the project's own [instructions](../workspace/configuring-projects.md#project-setup);
-- the project's flows with their description and start command; workers get only their
-  number.
+- how many flows the project has.
 
-It stays below 9,500 characters, because Claude Code does not show an agent longer hook
-output whole. A longer briefing first counts its flows, then its cards, instead of
-listing them.
+It stays below 9,900 characters, because Claude Code does not show an agent longer hook
+output whole. A longer briefing counts its cards instead of listing them.
 
 The Claude Code and Codex `briefing` feature runs it at session start and after
 compaction ([App features](../sandbox/sandbox-presets.md#app-features)). An unreadable

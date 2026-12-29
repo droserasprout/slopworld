@@ -33,6 +33,7 @@ pub(crate) enum CheckArgs {
     },
     /// List recent check runs, newest first
     List {
+        /// Project name; an agent's own project by default
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: Option<String>,
         /// Only this worktree's runs

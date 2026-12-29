@@ -20,6 +20,26 @@ fn catalog_displays_descriptions_names_and_empty_catalogs() {
 }
 
 #[test]
+fn the_catalog_names_each_templates_app_and_model() {
+    let line =
+        |defaults| render_templates(&json!({"templates": [{"name": "t", "defaults": defaults}]}));
+    for (defaults, expected) in [
+        (
+            json!({"command": "codex", "args": "--model gpt-6.2-sol --config 'x'"}),
+            "t  codex gpt-6.2-sol\n",
+        ),
+        (
+            json!({"command": "claude", "cmd": "claude --model='opus' --verbose"}),
+            "t  claude opus\n",
+        ),
+        (json!({"cmd": "aider -m \"sonnet\""}), "t  aider sonnet\n"),
+        (json!({"command": "codex", "args": "--model"}), "t  codex\n"),
+    ] {
+        assert_eq!(line(defaults), expected);
+    }
+}
+
+#[test]
 fn details_display_launch_defaults_and_filter_non_string_sandbox_entries() {
     assert_eq!(
         render_template_details(&json!({
@@ -27,7 +47,7 @@ fn details_display_launch_defaults_and_filter_non_string_sandbox_entries() {
             "defaults": {"command": "codex", "cmd": "codex resume",
                 "sandbox": ["base", 42, "rust"], "network": "host", "autostart": true}
         })),
-        "coder  -  Writes code\nversion  2\ncommand  codex\ncmd      codex resume\nsandbox  base, rust\nnetwork  host\nautostart true\n"
+        "coder  codex  -  Writes code\nversion  2\ncommand  codex\ncmd      codex resume\nsandbox  base, rust\nnetwork  host\nautostart true\n"
     );
     assert_eq!(
         render_template_details(&json!({})),

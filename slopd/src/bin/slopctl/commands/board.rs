@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 #[derive(Debug, Default, PartialEq, Eq, clap::Args)]
 pub(crate) struct BoardOpt {
     #[arg(long)]
+    /// Board name, key prefix or ID
     board: Option<String>,
 }
 
@@ -27,34 +28,18 @@ pub(crate) enum BoardArgs {
     /// List active and archived boards
     List,
     /// Show a board's columns and cards; omit the board when only one is active
-    Show {
-        /// Board name, key prefix or ID
-        board: Option<String>,
-        /// Only cards assigned to this name; "me" is the calling session
-        #[arg(long)]
-        assignee: Option<String>,
-        /// Only cards with this label
-        #[arg(long)]
-        label: Option<String>,
-        /// Only cards whose key, title, description, labels or comments contain this text
-        #[arg(long)]
-        search: Option<String>,
-        /// List archived cards instead, most recently archived first
-        #[arg(long)]
-        archived: bool,
-        /// Only cards archived on or after a date (YYYY-MM-DD) or within a span (7d, 2w)
-        #[arg(long, requires = "archived")]
-        since: Option<String>,
-        /// At most this many archived cards
-        #[arg(long, requires = "archived")]
-        limit: Option<usize>,
-    },
+    Show(ShowArgs),
     /// Show one card: description, checklist, links, pictures and comments
     Card {
+        /// Card key, earlier key or ID
         card: String,
         /// Include the activity log
         #[arg(long)]
         activity: bool,
+        /// How many of the newest comments to print whole, or "all"; older ones are cut to
+        /// a line
+        #[arg(long, value_name = "N|all", default_value = "3", value_parser = board_text::whole_comments)]
+        comments: usize,
     },
     #[command(flatten)]
     Layout(LayoutArgs),
@@ -70,15 +55,53 @@ pub(crate) enum BoardArgs {
     Archive(ArchiveArgs),
     /// Save an attachment's picture to a file
     Attachment {
+        /// Attachment ID, from `board card`
         id: String,
+        /// File to write
         output: std::path::PathBuf,
     },
     /// Permanently delete an archived board and its remaining cards
     DeleteArchive {
+        /// Board name, key prefix or ID
         board: String,
         #[arg(long, required = true)]
+        /// Required: the deletion cannot be undone
         confirm: bool,
     },
+}
+
+/// What `board show` prints.
+#[derive(Debug, PartialEq, Eq, clap::Args)]
+pub(crate) struct ShowArgs {
+    /// Board name, key prefix or ID
+    board: Option<String>,
+    /// Only cards assigned to this name; "me" is the calling session
+    #[arg(long)]
+    assignee: Option<String>,
+    /// Only cards with this label
+    #[arg(long)]
+    label: Option<String>,
+    /// Only cards whose key, title, description, labels or comments contain this text
+    #[arg(long)]
+    search: Option<String>,
+    /// Only this column, with all its cards
+    #[arg(long)]
+    column: Option<String>,
+    /// Every card of every column; without it, long columns end with a count
+    #[arg(long)]
+    all: bool,
+    /// With --json, include descriptions and checklists
+    #[arg(long)]
+    full: bool,
+    /// List archived cards instead, most recently archived first
+    #[arg(long)]
+    archived: bool,
+    /// Only cards archived on or after a date (YYYY-MM-DD) or within a span (7d, 2w)
+    #[arg(long, requires = "archived")]
+    since: Option<String>,
+    /// At most this many archived cards
+    #[arg(long, requires = "archived")]
+    limit: Option<usize>,
 }
 
 /// Moving and editing cards.
@@ -86,8 +109,10 @@ pub(crate) enum BoardArgs {
 pub(crate) enum CardArgs {
     /// Move a card to a column of its board, named or by role; omit --before to append
     MoveCard {
+        /// Card key, earlier key or ID
         card: String,
         #[arg(required_unless_present = "role", conflicts_with = "role")]
+        /// Column name or ID
         column: Option<String>,
         /// The column that holds this role instead of a named one
         #[arg(long, value_parser = ROLES)]
@@ -97,39 +122,60 @@ pub(crate) enum CardArgs {
         before: Option<String>,
     },
     /// Delete a card and its discussion
-    RemoveCard { card: String },
+    RemoveCard {
+        /// Card key, earlier key or ID
+        card: String,
+    },
     /// Rename a card
     Title {
+        /// Card key, earlier key or ID
         card: String,
         /// Refuse unless the card is titled exactly this, so a wrong key changes nothing
         #[arg(long, value_name = "TITLE")]
         if_title: Option<String>,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
+        /// Text; takes the rest of the line
         text: Vec<String>,
     },
     /// Replace a card's description; give no text to clear it
     Describe {
+        /// Card key, earlier key or ID
         card: String,
         /// Refuse unless the card is titled exactly this, so a wrong key changes nothing
         #[arg(long, value_name = "TITLE")]
         if_title: Option<String>,
         #[arg(num_args = 0.., trailing_var_arg = true)]
+        /// Text; takes the rest of the line
         text: Vec<String>,
     },
     /// Set the sole assignee; omit the name to assign yourself
-    Assign { card: String, name: Option<String> },
+    Assign {
+        /// Card key, earlier key or ID
+        card: String,
+        /// Session or person; the calling session when omitted
+        name: Option<String>,
+    },
     /// Clear the assignee
-    Unassign { card: String },
+    Unassign {
+        /// Card key, earlier key or ID
+        card: String,
+    },
     /// Attach a resource: task, worktree, card or another kind
     Link {
+        /// Card key, earlier key or ID
         card: String,
+        /// task, worktree, card, or a kind of your own
         kind: String,
+        /// ID, or for a card its key and for a worktree its name or path
         target: String,
     },
     /// Detach a resource
     Unlink {
+        /// Card key, earlier key or ID
         card: String,
+        /// task, worktree, card, or a kind of your own
         kind: String,
+        /// ID, or for a card its key and for a worktree its name or path
         target: String,
     },
 }
@@ -141,6 +187,7 @@ pub(crate) enum ArchiveArgs {
     /// Archive cards, or every card of a column with --column
     Archive {
         #[arg(required_unless_present_any = ["column", "older_than"])]
+        /// Card keys or IDs
         cards: Vec<String>,
         /// Archive every card of this column
         #[arg(long, conflicts_with = "cards")]
@@ -154,8 +201,10 @@ pub(crate) enum ArchiveArgs {
     },
     /// Put an archived card back at the end of its column, or of --column
     Restore {
+        /// Card key, earlier key or ID
         card: String,
         #[arg(long)]
+        /// Column name or ID
         column: Option<String>,
     },
 }
@@ -165,21 +214,36 @@ pub(crate) enum ArchiveArgs {
 pub(crate) enum DiscussionArgs {
     /// Post a comment
     Comment {
+        /// Card key, earlier key or ID
         card: String,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
+        /// Text; takes the rest of the line
         text: Vec<String>,
     },
     /// Replace a comment's text, keeping its author and place
     EditComment {
+        /// Card key, earlier key or ID
         card: String,
+        /// Entry ID, from `board card`
         entry: i64,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
+        /// Text; takes the rest of the line
         text: Vec<String>,
     },
     /// Delete a comment
-    RemoveComment { card: String, entry: i64 },
+    RemoveComment {
+        /// Card key, earlier key or ID
+        card: String,
+        /// Entry ID, from `board card`
+        entry: i64,
+    },
     /// Delete an activity entry
-    RemoveActivity { card: String, entry: i64 },
+    RemoveActivity {
+        /// Card key, earlier key or ID
+        card: String,
+        /// Entry ID, from `board card`
+        entry: i64,
+    },
 }
 
 /// Priority, label and checklist edits on one card; item IDs are in `board card`.
@@ -187,41 +251,67 @@ pub(crate) enum DiscussionArgs {
 pub(crate) enum CardMetadataArgs {
     /// Set the priority: low, medium, high or urgent; omit it to clear
     Priority {
+        /// Card key, earlier key or ID
         card: String,
         #[arg(value_parser = ["low", "medium", "high", "urgent"])]
+        /// Priority
         level: Option<String>,
     },
     /// Add labels
     Label {
+        /// Card key, earlier key or ID
         card: String,
         #[arg(required = true)]
+        /// Label names
         names: Vec<String>,
     },
     /// Remove labels
     Unlabel {
+        /// Card key, earlier key or ID
         card: String,
         #[arg(required = true)]
+        /// Label names
         names: Vec<String>,
     },
     /// Append a checklist item
     CheckAdd {
+        /// Card key, earlier key or ID
         card: String,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
+        /// Text; takes the rest of the line
         text: Vec<String>,
     },
     /// Mark a checklist item done
-    Check { card: String, item: i64 },
+    Check {
+        /// Card key, earlier key or ID
+        card: String,
+        /// Checklist item ID, from `board card`
+        item: i64,
+    },
     /// Mark a checklist item not done
-    Uncheck { card: String, item: i64 },
+    Uncheck {
+        /// Card key, earlier key or ID
+        card: String,
+        /// Checklist item ID, from `board card`
+        item: i64,
+    },
     /// Replace a checklist item's text
     CheckEdit {
+        /// Card key, earlier key or ID
         card: String,
+        /// Checklist item ID, from `board card`
         item: i64,
         #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
+        /// Text; takes the rest of the line
         text: Vec<String>,
     },
     /// Delete a checklist item
-    CheckRemove { card: String, item: i64 },
+    CheckRemove {
+        /// Card key, earlier key or ID
+        card: String,
+        /// Checklist item ID, from `board card`
+        item: i64,
+    },
 }
 
 /// Pictures attached to cards.
@@ -229,11 +319,18 @@ pub(crate) enum CardMetadataArgs {
 pub(crate) enum AttachmentArgs {
     /// Attach a PNG, JPEG, GIF or WebP picture to a card
     Attach {
+        /// Card key, earlier key or ID
         card: String,
+        /// Picture file
         file: std::path::PathBuf,
     },
     /// Remove a picture from a card; IDs are in `board card`
-    Detach { card: String, attachment: String },
+    Detach {
+        /// Card key, earlier key or ID
+        card: String,
+        /// Attachment ID, from `board card`
+        attachment: String,
+    },
 }
 
 /// New cards, columns and the board's key prefix.
@@ -241,6 +338,7 @@ pub(crate) enum AttachmentArgs {
 pub(crate) enum LayoutArgs {
     /// Add a card at the end of a column, or before another card
     AddCard {
+        /// Column name or ID
         column: String,
         /// Options may follow the title, which therefore cannot start with a dash
         #[arg(required = true, num_args = 1..)]
@@ -255,43 +353,53 @@ pub(crate) enum LayoutArgs {
     },
     /// Append a column, or insert it before another column
     AddColumn {
+        /// Column name
         name: String,
         #[arg(long)]
+        /// Column to insert before
         before: Option<String>,
         #[command(flatten)]
         board: BoardOpt,
     },
     /// Rename a column
     RenameColumn {
+        /// Column name or ID
         column: String,
+        /// Column name
         name: String,
         #[command(flatten)]
         board: BoardOpt,
     },
     /// Reorder a column; omit --before to append
     MoveColumn {
+        /// Column name or ID
         column: String,
         #[arg(long)]
+        /// Column to insert before
         before: Option<String>,
         #[command(flatten)]
         board: BoardOpt,
     },
     /// Remove an empty column
     RemoveColumn {
+        /// Column name or ID
         column: String,
         #[command(flatten)]
         board: BoardOpt,
     },
     /// Give a column a role (what land and prime act on), or clear it with none
     ColumnRole {
+        /// Column name or ID
         column: String,
         #[arg(value_parser = ROLE_CHOICES)]
+        /// Role
         role: String,
         #[command(flatten)]
         board: BoardOpt,
     },
     /// Change the key prefix of every card on the board, keeping their numbers
     SetPrefix {
+        /// New key prefix, such as SW
         prefix: String,
         #[command(flatten)]
         board: BoardOpt,
@@ -409,37 +517,15 @@ pub(super) fn run(
             board_text::list(&catalog, json_output);
             return Ok(());
         }
-        Show {
-            board,
-            assignee,
-            label,
-            search,
-            archived,
-            since,
-            limit,
+        Show(args) => return show(&catalog, session, json_output, args),
+        Card {
+            card,
+            activity,
+            comments,
         } => {
-            let mut board = find_board(&catalog, board.as_deref(), true)?.clone();
-            let filter = CardFilter {
-                assignee: assignee.map(|name| if name == "me" { session.into() } else { name }),
-                label,
-                search: search.map(|text| text.to_lowercase()),
-                since_ms: since
-                    .as_deref()
-                    .map(|text| cutoff_ms("--since", text))
-                    .transpose()?,
-            };
-            if archived {
-                let cards = archived_cards(&board, &filter, limit);
-                board_text::archived(&board, &cards, json_output);
-            } else {
-                filter.apply(&mut board);
-                board_text::board(&board, filter.is_set(), json_output);
-            }
-            return Ok(());
-        }
-        Card { card, activity } => {
-            let (board, column, card) = find_card(&catalog, &card)?;
-            board_text::card(&catalog, board, column, card, activity, json_output);
+            let found = find_card(&catalog, &card)?;
+            let view = board_text::CardView { activity, comments };
+            board_text::card(&catalog, found, view, json_output);
             return Ok(());
         }
         Cards(args) => card_edit(&catalog, session, args)?,
@@ -489,6 +575,54 @@ pub(super) fn run(
     };
     let after = post(endpoint, session, body)?;
     report(&catalog, &after, shows, json_output)
+}
+
+fn show(
+    catalog: &BoardCatalog,
+    session: &str,
+    json_output: bool,
+    args: ShowArgs,
+) -> Result<(), String> {
+    let ShowArgs {
+        board,
+        assignee,
+        label,
+        search,
+        column,
+        all,
+        full,
+        archived,
+        since,
+        limit,
+    } = args;
+    let mut board = find_board(catalog, board.as_deref(), true)?.clone();
+    if let Some(name) = &column {
+        let id = find_column(&board, name)?.id.clone();
+        board.columns.retain(|column| column.id == id);
+    }
+    let filter = CardFilter {
+        assignee: assignee.map(|name| if name == "me" { session.into() } else { name }),
+        label,
+        search: search.map(|text| text.to_lowercase()),
+        since_ms: since
+            .as_deref()
+            .map(|text| cutoff_ms("--since", text))
+            .transpose()?,
+    };
+    let view = board_text::BoardView {
+        filtered: filter.is_set(),
+        whole: all || column.is_some(),
+        full,
+        search: filter.search.as_deref(),
+    };
+    if archived {
+        let cards = archived_cards(&board, &filter, limit);
+        board_text::archived(&board, &cards, &view, json_output);
+    } else {
+        filter.apply(&mut board);
+        board_text::board(&board, &view, json_output);
+    }
+    Ok(())
 }
 
 fn guarded(mut edit: Value, if_title: Option<String>) -> Value {
@@ -831,7 +965,7 @@ fn report(
                 .iter()
                 .find(|b| b.id == id)
                 .ok_or("the edited board is no longer visible")?;
-            board_text::board(board, false, json_output);
+            board_text::board(board, &board_text::BoardView::default(), json_output);
         }
         Shows::Nothing => {
             if json_output {
@@ -923,12 +1057,10 @@ impl Fetch {
         match args {
             List | Layout(_) | DeleteArchive { .. } | Attachment { .. } => Self::summaries(),
             // A search reads comments, so it reads every card in full.
-            Show {
-                archived, search, ..
-            } => Self {
+            Show(show) => Self {
                 cards: Vec::new(),
-                archived: *archived,
-                summary: search.is_none(),
+                archived: show.archived,
+                summary: show.search.is_none(),
             },
             Cards(CardArgs::MoveCard { card, before, .. }) => {
                 Self::cards(std::iter::once(card).chain(before))

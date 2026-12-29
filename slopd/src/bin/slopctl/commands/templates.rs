@@ -78,12 +78,44 @@ fn render_templates(v: &Value) -> String {
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
 fn write_template(template: &Value, out: &mut String) {
     let name = template["name"].as_str().unwrap_or("?");
+    let runs = runs(&template["defaults"]);
     let description = template["description"].as_str().unwrap_or("");
-    if description.is_empty() {
-        writeln!(out, "{name}").expect("writing to a String cannot fail");
-    } else {
-        writeln!(out, "{name}  -  {description}").expect("writing to a String cannot fail");
+    let parts = [(name, ""), (&runs, "  "), (description, "  -  ")];
+    for (part, separator) in parts.into_iter().filter(|(part, _)| !part.is_empty()) {
+        write!(out, "{separator}{part}").expect("writing to a String cannot fail");
     }
+    out.push('\n');
+}
+
+/// The app a template starts and the model its arguments name, such as `codex gpt-6.2-sol`.
+fn runs(defaults: &Value) -> String {
+    let text = |key: &str| defaults[key].as_str().unwrap_or("");
+    let app = match text("command") {
+        "" => text("cmd").split_whitespace().next().unwrap_or(""),
+        command => command,
+    };
+    let model = [text("args"), text("cmd")].into_iter().find_map(model);
+    [Some(app.to_owned()), model]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The value of `--model` or `-m` in a command line.
+fn model(line: &str) -> Option<String> {
+    let mut words = line.split_whitespace();
+    while let Some(word) = words.next() {
+        let value = match word {
+            "--model" | "-m" => words.next(),
+            _ => word.strip_prefix("--model="),
+        };
+        if let Some(value) = value {
+            return Some(value.trim_matches(['"', '\'']).to_owned());
+        }
+    }
+    None
 }
 
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]

@@ -33,12 +33,16 @@ pub(crate) enum DecisionArgs {
         all: bool,
     },
     /// Show a decision: question, choices, links, deadline and answer
-    Show { id: String },
+    Show {
+        /// Decision ID
+        id: String,
+    },
     /// Answer a decision (the user only: requires the root token); the first answer wins
     #[command(
         after_help = "CHOICE is one of the decision's choice keys; an open question takes no CHOICE, only --comment.\nA choice that requires a comment is refused without --comment.\nItems you do not name keep their defaults; a ticked item that requires text is refused without --item-text."
     )]
     Answer {
+        /// Decision ID
         id: String,
         /// The chosen choice's key
         choice: Option<String>,
@@ -89,16 +93,20 @@ pub(crate) enum DecisionArgs {
     },
     /// Wait until a decision is answered and print the answer
     #[command(
-        after_help = "Exits 0 when answered (also by its deadline's default), 1 when withdrawn, 2 when --timeout passes first.\nThe wait retries while the daemon is unreachable; progress and a heartbeat go to stderr. Do not poll decision show."
+        after_help = "Exits 0 when answered (also by its deadline's default), 1 when withdrawn, 2 when --timeout passes first.\nThe wait retries while the daemon is unreachable; state changes go to stderr. Do not poll decision show."
     )]
     Wait {
+        /// Decision ID
         id: String,
         /// Give up after this long, such as 30min or 2h
         #[arg(long, value_name = "D", value_parser = parse_duration)]
         timeout: Option<Duration>,
     },
     /// Withdraw a question you asked
-    Withdraw { id: String },
+    Withdraw {
+        /// Decision ID
+        id: String,
+    },
 }
 
 pub(super) fn run(
@@ -730,6 +738,9 @@ pub(crate) fn wait_for_decision(
     })
 }
 
+/// What a wait prints as the state while the daemon does not answer.
+const UNREACHABLE: &str = "daemon unreachable";
+
 /// [`wait_for_decision`], with progress lines handed to `report` (stderr in use). A state
 /// is reported only after a reply carried it; outages report themselves, never `open`.
 fn wait_reporting(
@@ -751,8 +762,13 @@ fn wait_reporting(
     let mut failures: u32 = 0;
     let mut contacted = false;
     let mut last = None;
-    let mut reported_at: Option<Instant> = None;
-    let mut reported: Option<String> = None;
+    // The state last printed and when; an outage is one too, so its end is news.
+    let mut reported: Option<(String, Instant)> = None;
+    let is_news = |reported: &Option<(String, Instant)>, state: &str| {
+        reported
+            .as_ref()
+            .is_none_or(|(last, at)| last != state || at.elapsed() >= WAIT_HEARTBEAT)
+    };
     loop {
         if expired() {
             return Ok(Waited::TimedOut(last));
@@ -778,15 +794,12 @@ fn wait_reporting(
                 if matches!(state.as_str(), "answered" | "withdrawn" | "expired") {
                     return Ok(Waited::Closed(value));
                 }
-                if reported.as_deref() != Some(state.as_str())
-                    || reported_at.is_none_or(|at| at.elapsed() >= WAIT_HEARTBEAT)
-                {
+                if is_news(&reported, &state) {
                     report(format!(
                         "Waiting for decision {id}: {state} ({} s elapsed). The wait is active. Do not poll decision show.",
                         started.elapsed().as_secs()
                     ));
-                    reported_at = Some(Instant::now());
-                    reported = Some(state);
+                    reported = Some((state, Instant::now()));
                 }
                 last = Some(value);
                 interval
@@ -805,10 +818,13 @@ fn wait_reporting(
                     return Err(error.message);
                 }
                 failures = failures.saturating_add(1);
-                report(format!(
-                    "Waiting for decision {id}: daemon unreachable ({}). Still waiting; decisions survive daemon restarts.",
-                    one_line(&error.message)
-                ));
+                if is_news(&reported, UNREACHABLE) {
+                    report(format!(
+                        "Waiting for decision {id}: {UNREACHABLE} ({}). Still waiting; decisions survive daemon restarts.",
+                        one_line(&error.message)
+                    ));
+                    reported = Some((UNREACHABLE.to_owned(), Instant::now()));
+                }
                 if let Some(Ok(reloaded)) = endpoint.reload()
                     && (reloaded.url != endpoint.url || reloaded.token != endpoint.token)
                 {

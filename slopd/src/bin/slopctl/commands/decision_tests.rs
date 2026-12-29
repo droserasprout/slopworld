@@ -637,6 +637,38 @@ fn an_outage_before_any_read_never_reports_the_decision_open() {
 }
 
 #[test]
+fn an_outage_is_reported_once_and_so_is_its_end() {
+    let down = || {
+        let body = r#"{"error":"restarting"}"#.to_owned();
+        ("503 Service Unavailable", body)
+    };
+    let open = || ("200 OK", OPEN.to_owned());
+    let (endpoint, server) = serve_sequence(vec![
+        open(),
+        down(),
+        down(),
+        open(),
+        open(),
+        ("200 OK", ANSWERED.to_owned()),
+    ]);
+    let mut lines = Vec::new();
+    let pause = Duration::from_millis(1);
+    wait_reporting(&endpoint, "worker-1", "d1", pause, None, &mut |line| {
+        lines.push(line);
+    })
+    .unwrap();
+    server.join().unwrap().unwrap();
+    let states: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            let line = line.strip_prefix("Waiting for decision d1: ").unwrap();
+            line.split_once(" (").unwrap().0
+        })
+        .collect();
+    assert_eq!(states, ["open", "daemon unreachable", "open"], "{lines:?}");
+}
+
+#[test]
 fn an_expired_decision_answered_by_its_default_ends_the_wait_with_success() {
     let expired = r#"{"id":"d1","project":"p-1","asker":"worker-1","title":"Land?","state":"expired",
       "default_choice":"land","deadline_ms":1,

@@ -2,24 +2,31 @@
 
 use super::super::format::print_json;
 use super::super::http::{Endpoint, request};
+use super::board::{Fetch, fetch};
 use super::common::encode_component;
 use crate::shared::protocol::routes;
+use crate::shared::wire::BoardCatalog;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::fmt::Write;
 
 #[derive(Debug, PartialEq, Eq, clap::Subcommand)]
 pub(crate) enum WorktreeArgs {
     /// List registered worktrees
     List {
+        /// Project name
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: String,
     },
     /// Allocate a worktree or register an existing checkout
     Create {
+        /// Project name
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: String,
+        /// Name of the worktree and its new branch; generated when omitted
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         name: Option<String>,
+        /// Branch or commit to start from; the main checkout's HEAD when omitted
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         base: Option<String>,
         /// Existing checkout to register; absolute, or starting with ~ or $VAR
@@ -28,9 +35,12 @@ pub(crate) enum WorktreeArgs {
     },
     /// Rename a registered worktree (requires worktree management permission)
     Rename {
+        /// Project name
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: String,
+        /// Worktree ID
         id: String,
+        /// New name
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         name: String,
     },
@@ -39,6 +49,7 @@ pub(crate) enum WorktreeArgs {
         after_help = "A managed worktree always loses its checkout; an external checkout is only unregistered unless --delete-files is given.\nQuote globs such as 'agent-*'; they match worktree names in the project, never main.\nEvery target is attempted; the command fails if any removal is refused.\n--delete-files and --force require the root token or SlopWorld control."
     )]
     Remove {
+        /// Project name
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: String,
         /// Worktree IDs, names, or name globs
@@ -52,6 +63,7 @@ pub(crate) enum WorktreeArgs {
         after_help = "Land checks readiness first and lists every blocker: uncommitted files in either checkout, a branch that is not a fast-forward (rebase first), open checklist items or a branch that moved since review on linked cards, unfinished tasks, attached sessions, project checks without a passed run on this exact tree (`slopctl check run`), and unsigned commits when the project requires signatures.\nIt never merges, rebases, stashes or pushes. After the fast-forward it comments on each linked card and moves it to the board's done column, deletes ignored files in the worktree, then removes the worktree and its branch. A failed step after the fast-forward keeps the merge; run land again to finish.\nLanding needs the Land permission; --force-checklist, --force-review and --skip-checks need the root token or SlopWorld control."
     )]
     Land {
+        /// Project name
         #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
         project: String,
         /// Worktree ID or name
@@ -131,7 +143,22 @@ pub(super) fn run(
             target,
             options,
         } => return land(endpoint, session, json_output, &project, &target, &options),
-        WorktreeArgs::List { project } => ("GET", collection(&project), None),
+        WorktreeArgs::List { project } => {
+            let url = format!("{}&changes=true", collection(&project));
+            let value = request(endpoint, session, "GET", &url, None)?;
+            if json_output {
+                print_json(&value);
+            } else {
+                // The cards only annotate the list, so an agent without the board still gets it.
+                let boards = fetch(endpoint, session, &Fetch::summaries()).ok();
+                let own = value
+                    .pointer("/worktrees/0/project_id")
+                    .and_then(Value::as_str);
+                let cards = cards_by_worktree(boards, own.unwrap_or_default());
+                out!("{}", render_worktrees(&value, &cards));
+            }
+            return Ok(());
+        }
         WorktreeArgs::Create {
             project,
             name,
@@ -159,7 +186,7 @@ pub(super) fn run(
     if json_output {
         print_json(&value);
     } else {
-        out!("{}", render_worktrees(&value));
+        out!("{}", render_worktrees(&value, &HashMap::new()));
     }
     Ok(())
 }
@@ -549,7 +576,7 @@ fn render_removed(removed: &[&str], options: RemoveOptions) -> String {
 }
 
 #[expect(clippy::expect_used, reason = "formatting into a String cannot fail")]
-fn render_worktrees(value: &Value) -> String {
+fn render_worktrees(value: &Value, cards: &HashMap<String, Vec<String>>) -> String {
     let mut out = String::new();
     let rows: Vec<&Value> = value
         .get("worktrees")
@@ -573,6 +600,13 @@ fn render_worktrees(value: &Value) -> String {
         {
             writeln!(out, "  {error}").expect("writing to a String cannot fail");
         }
+        if let Some(changes) = w.get("changes").and_then(shown_changes) {
+            writeln!(out, "  {changes}").expect("writing to a String cannot fail");
+        }
+        let linked = w["id"].as_str().and_then(|id| cards.get(id));
+        if let Some(keys) = linked {
+            writeln!(out, "  cards: {}", keys.join(", ")).expect("writing to a String cannot fail");
+        }
         if let Some(attachments) = w
             .get("attachments")
             .and_then(Value::as_array)
@@ -591,6 +625,52 @@ fn render_worktrees(value: &Value) -> String {
         }
     }
     out
+}
+
+/// `clean, 3 ahead and 1 behind main`; `None` where Git could not tell.
+fn shown_changes(changes: &Value) -> Option<String> {
+    let changes = changes.as_object()?;
+    let count = |value: Option<&Value>| value.and_then(Value::as_u64).unwrap_or(0);
+    let more = if changes.get("truncated") == Some(&Value::Bool(true)) {
+        "+"
+    } else {
+        ""
+    };
+    let files = match count(changes.get("files")) {
+        0 => "clean".to_owned(),
+        1 => "1 uncommitted file".to_owned(),
+        files => format!("{files}{more} uncommitted files"),
+    };
+    let Some(drift) = changes.get("drift").filter(|drift| drift.is_object()) else {
+        return Some(files);
+    };
+    Some(format!(
+        "{files}, {} ahead and {} behind {}",
+        count(drift.get("ahead")),
+        count(drift.get("behind")),
+        drift["parent"].as_str().unwrap_or("?")
+    ))
+}
+
+/// The keys of the open cards linked to each worktree ID. Every project's main checkout is
+/// `main`, so those links count only on the board of `project`, which has the project's ID.
+fn cards_by_worktree(boards: Option<BoardCatalog>, project: &str) -> HashMap<String, Vec<String>> {
+    let mut found: HashMap<String, Vec<String>> = HashMap::new();
+    let boards = boards.into_iter().flat_map(|catalog| catalog.boards);
+    for board in boards.filter(|board| !board.archived) {
+        let own = board.id == project;
+        let columns = board.columns.iter().filter(|column| column.role != "done");
+        for card in columns.flat_map(|column| &column.cards) {
+            let links = card.links.iter().filter(|link| link.kind == "worktree");
+            for link in links.filter(|link| own || link.target != "main") {
+                found
+                    .entry(link.target.clone())
+                    .or_default()
+                    .push(card.key.clone());
+            }
+        }
+    }
+    found
 }
 
 /// Mutation replies leave `branch` empty and carry `initial_branch`.

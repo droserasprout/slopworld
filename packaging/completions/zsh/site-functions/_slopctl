@@ -60,7 +60,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (spawn)
 _arguments "${_arguments_options[@]}" : \
-'--card=[]:CARD:_default' \
+'--card=[Link the new task to this card]:KEY:_default' \
 '--name=[Exact worker name; omitted names are generated from the project or caller]:NAME:_default' \
 '--project=[Project that owns the agent]:PROJECT:_default' \
 '--template=[Agent template name]:TEMPLATE:_default' \
@@ -343,9 +343,12 @@ _arguments "${_arguments_options[@]}" : \
 '--assignee=[Only cards assigned to this name; "me" is the calling session]:ASSIGNEE:_default' \
 '--label=[Only cards with this label]:LABEL:_default' \
 '--search=[Only cards whose key, title, description, labels or comments contain this text]:SEARCH:_default' \
+'--column=[Only this column, with all its cards]:COLUMN:_default' \
 '--since=[Only cards archived on or after a date (YYYY-MM-DD) or within a span (7d, 2w)]:SINCE:_default' \
 '--limit=[At most this many archived cards]:LIMIT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
+'--all[Every card of every column; without it, long columns end with a count]' \
+'--full[With --json, include descriptions and checklists]' \
 '--archived[List archived cards instead, most recently archived first]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -356,19 +359,20 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (card)
 _arguments "${_arguments_options[@]}" : \
+'--comments=[How many of the newest comments to print whole, or "all"; older ones are cut to a line]:N|all:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--activity[Include the activity log]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
+':card -- Card key, earlier key or ID:_default' \
 && ret=0
 ;;
 (add-card)
 _arguments "${_arguments_options[@]}" : \
 '--before=[Card to insert before]:BEFORE:_default' \
-'--board=[]:BOARD:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '(--description-file)--description=[The description]:DESCRIPTION:_default' \
 '--description-file=[Read the description from a file, or from stdin with -]:PATH:_files' \
 '*--label=[A label; repeat for more]:NAME:_default' \
@@ -380,78 +384,78 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':column:_default' \
+':column -- Column name or ID:_default' \
 '*::title -- Options may follow the title, which therefore cannot start with a dash:_default' \
 && ret=0
 ;;
 (add-column)
 _arguments "${_arguments_options[@]}" : \
-'--before=[]:BEFORE:_default' \
-'--board=[]:BOARD:_default' \
+'--before=[Column to insert before]:BEFORE:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name:_default' \
+':name -- Column name:_default' \
 && ret=0
 ;;
 (rename-column)
 _arguments "${_arguments_options[@]}" : \
-'--board=[]:BOARD:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':column:_default' \
-':name:_default' \
+':column -- Column name or ID:_default' \
+':name -- Column name:_default' \
 && ret=0
 ;;
 (move-column)
 _arguments "${_arguments_options[@]}" : \
-'--before=[]:BEFORE:_default' \
-'--board=[]:BOARD:_default' \
+'--before=[Column to insert before]:BEFORE:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':column:_default' \
+':column -- Column name or ID:_default' \
 && ret=0
 ;;
 (remove-column)
 _arguments "${_arguments_options[@]}" : \
-'--board=[]:BOARD:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':column:_default' \
+':column -- Column name or ID:_default' \
 && ret=0
 ;;
 (column-role)
 _arguments "${_arguments_options[@]}" : \
-'--board=[]:BOARD:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':column:_default' \
-':role:(backlog ready in_progress review blocked done none)' \
+':column -- Column name or ID:_default' \
+':role -- Role:(backlog ready in_progress review blocked done none)' \
 && ret=0
 ;;
 (set-prefix)
 _arguments "${_arguments_options[@]}" : \
-'--board=[]:BOARD:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':prefix:_default' \
+':prefix -- New key prefix, such as SW:_default' \
 && ret=0
 ;;
 (move-card)
@@ -463,8 +467,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'::column:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'::column -- Column name or ID:_default' \
 && ret=0
 ;;
 (remove-card)
@@ -474,7 +478,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
+':card -- Card key, earlier key or ID:_default' \
 && ret=0
 ;;
 (title)
@@ -485,8 +489,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'*::text:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'*::text -- Text; takes the rest of the line:_default' \
 && ret=0
 ;;
 (describe)
@@ -497,8 +501,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'*::text:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'*::text -- Text; takes the rest of the line:_default' \
 && ret=0
 ;;
 (assign)
@@ -508,8 +512,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'::name:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'::name -- Session or person; the calling session when omitted:_default' \
 && ret=0
 ;;
 (unassign)
@@ -519,7 +523,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
+':card -- Card key, earlier key or ID:_default' \
 && ret=0
 ;;
 (link)
@@ -529,9 +533,9 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':kind:_default' \
-':target:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':kind -- task, worktree, card, or a kind of your own:_default' \
+':target -- ID, or for a card its key and for a worktree its name or path:_default' \
 && ret=0
 ;;
 (unlink)
@@ -541,9 +545,9 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':kind:_default' \
-':target:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':kind -- task, worktree, card, or a kind of your own:_default' \
+':target -- ID, or for a card its key and for a worktree its name or path:_default' \
 && ret=0
 ;;
 (comment)
@@ -553,8 +557,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'*::text:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'*::text -- Text; takes the rest of the line:_default' \
 && ret=0
 ;;
 (edit-comment)
@@ -564,9 +568,9 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':entry:_default' \
-'*::text:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':entry -- Entry ID, from `board card`:_default' \
+'*::text -- Text; takes the rest of the line:_default' \
 && ret=0
 ;;
 (remove-comment)
@@ -576,8 +580,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':entry:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':entry -- Entry ID, from `board card`:_default' \
 && ret=0
 ;;
 (remove-activity)
@@ -587,8 +591,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':entry:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':entry -- Entry ID, from `board card`:_default' \
 && ret=0
 ;;
 (priority)
@@ -598,8 +602,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'::level:(low medium high urgent)' \
+':card -- Card key, earlier key or ID:_default' \
+'::level -- Priority:(low medium high urgent)' \
 && ret=0
 ;;
 (label)
@@ -609,8 +613,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'*::names:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'*::names -- Label names:_default' \
 && ret=0
 ;;
 (unlabel)
@@ -620,8 +624,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'*::names:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'*::names -- Label names:_default' \
 && ret=0
 ;;
 (check-add)
@@ -631,8 +635,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-'*::text:_default' \
+':card -- Card key, earlier key or ID:_default' \
+'*::text -- Text; takes the rest of the line:_default' \
 && ret=0
 ;;
 (check)
@@ -642,8 +646,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':item:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':item -- Checklist item ID, from `board card`:_default' \
 && ret=0
 ;;
 (uncheck)
@@ -653,8 +657,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':item:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':item -- Checklist item ID, from `board card`:_default' \
 && ret=0
 ;;
 (check-edit)
@@ -664,9 +668,9 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':item:_default' \
-'*::text:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':item -- Checklist item ID, from `board card`:_default' \
+'*::text -- Text; takes the rest of the line:_default' \
 && ret=0
 ;;
 (check-remove)
@@ -676,8 +680,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':item:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':item -- Checklist item ID, from `board card`:_default' \
 && ret=0
 ;;
 (attach)
@@ -687,8 +691,8 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':file:_files' \
+':card -- Card key, earlier key or ID:_default' \
+':file -- Picture file:_files' \
 && ret=0
 ;;
 (detach)
@@ -698,32 +702,32 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
-':attachment:_default' \
+':card -- Card key, earlier key or ID:_default' \
+':attachment -- Attachment ID, from `board card`:_default' \
 && ret=0
 ;;
 (archive)
 _arguments "${_arguments_options[@]}" : \
 '()--column=[Archive every card of this column]:COLUMN:_default' \
 '()--older-than=[Archive the cards last updated before a date (YYYY-MM-DD) or a span ago (7d, 2w), on the whole board or in --column. Cards with no known update time stay]:OLDER_THAN:_default' \
-'--board=[]:BOARD:_default' \
+'--board=[Board name, key prefix or ID]:BOARD:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'*::cards:_default' \
+'*::cards -- Card keys or IDs:_default' \
 && ret=0
 ;;
 (restore)
 _arguments "${_arguments_options[@]}" : \
-'--column=[]:COLUMN:_default' \
+'--column=[Column name or ID]:COLUMN:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':card:_default' \
+':card -- Card key, earlier key or ID:_default' \
 && ret=0
 ;;
 (attachment)
@@ -733,19 +737,19 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':id:_default' \
-':output:_files' \
+':id -- Attachment ID, from `board card`:_default' \
+':output -- File to write:_files' \
 && ret=0
 ;;
 (delete-archive)
 _arguments "${_arguments_options[@]}" : \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
-'--confirm[]' \
+'--confirm[Required\: the deletion cannot be undone]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':board:_default' \
+':board -- Board name, key prefix or ID:_default' \
 && ret=0
 ;;
 (help)
@@ -935,7 +939,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
+'--project=[Project to list templates for]:PROJECT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -945,13 +949,13 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (show)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
+'--project=[Project to look the template up for]:PROJECT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':name:_default' \
+':name -- Template name:_default' \
 && ret=0
 ;;
 (help)
@@ -1005,7 +1009,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (list)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
+'--project=[Project name]:PROJECT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
@@ -1015,9 +1019,9 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (create)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
-'--name=[]:NAME:_default' \
-'--base=[]:BASE:_default' \
+'--project=[Project name]:PROJECT:_default' \
+'--name=[Name of the worktree and its new branch; generated when omitted]:NAME:_default' \
+'--base=[Branch or commit to start from; the main checkout'\''s HEAD when omitted]:BASE:_default' \
 '--path=[Existing checkout to register; absolute, or starting with ~ or \$VAR]:PATH:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
@@ -1028,19 +1032,19 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (rename)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
-'--name=[]:NAME:_default' \
+'--project=[Project name]:PROJECT:_default' \
+'--name=[New name]:NAME:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':id:_default' \
+':id -- Worktree ID:_default' \
 && ret=0
 ;;
 (remove)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
+'--project=[Project name]:PROJECT:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--delete-files[Also delete an external checkout'\''s files and Git registration]' \
 '--delete-branch[Also delete the branch each checkout has checked out]' \
@@ -1054,7 +1058,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (land)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
+'--project=[Project name]:PROJECT:_default' \
 '--skip-checks=[Land without passed checks on this tree, recording why on the cards (root only)]:REASON:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--dry-run[Show blockers, commits and planned steps without changing anything]' \
@@ -1145,7 +1149,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (list)
 _arguments "${_arguments_options[@]}" : \
-'--project=[]:PROJECT:_default' \
+'--project=[Project name; an agent'\''s own project by default]:PROJECT:_default' \
 '--worktree=[Only this worktree'\''s runs]:WORKTREE:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
@@ -1219,24 +1223,24 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (delegate)
 _arguments "${_arguments_options[@]}" : \
-'--card=[]:CARD:_default' \
+'--card=[Link the new task to this card]:KEY:_default' \
 '*--result=[Declare a structured result field the recipient finishes with --field; KIND is text, int, bool or a|b|c (repeatable)]:NAME=KIND:_default' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':agent:_default' \
-'*::task:_default' \
+':agent -- Recipient, as `slopctl peers` lists it:_default' \
+'*::task -- Task text, including all following words and flags:_default' \
 && ret=0
 ;;
 (list)
 _arguments "${_arguments_options[@]}" : \
-'--status=[]:STATUS:(queued accepted working done failed canceled)' \
+'--status=[Only tasks with this status]:STATUS:(queued accepted working done failed canceled)' \
 '--endpoint=[Select endpoints/NAME.toml]:ENDPOINT:_default' \
-'--all[]' \
-'--sent[]' \
-'--received[]' \
+'--all[Also finished tasks]' \
+'--sent[Only tasks you sent]' \
+'--received[Only tasks you received]' \
 '--json[Print JSON instead of human-readable output]' \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
@@ -1250,7 +1254,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::id:_default' \
+'::id -- Task ID:_default' \
 && ret=0
 ;;
 (wait)
@@ -1260,7 +1264,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::id:_default' \
+'::id -- Task ID:_default' \
 && ret=0
 ;;
 (accept)
@@ -1327,7 +1331,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::id:_default' \
+'::id -- Task ID:_default' \
 && ret=0
 ;;
 (remove)
@@ -1337,7 +1341,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-'::id:_default' \
+'::id -- Task ID:_default' \
 && ret=0
 ;;
 (prune)
@@ -1842,7 +1846,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':id:_default' \
+':id -- Decision ID:_default' \
 && ret=0
 ;;
 (answer)
@@ -1856,7 +1860,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':id:_default' \
+':id -- Decision ID:_default' \
 '::choice -- The chosen choice'\''s key:_default' \
 && ret=0
 ;;
@@ -1886,7 +1890,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':id:_default' \
+':id -- Decision ID:_default' \
 && ret=0
 ;;
 (withdraw)
@@ -1896,7 +1900,7 @@ _arguments "${_arguments_options[@]}" : \
 '--sidecar[Select the sidecar endpoint and log sources]' \
 '-h[Print help]' \
 '--help[Print help]' \
-':id:_default' \
+':id -- Decision ID:_default' \
 && ret=0
 ;;
 (help)
@@ -4685,7 +4689,7 @@ _slopctl__subcmd__help__subcmd__task_commands() {
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
 'show:Show one task by its exact ID; without one, your one open task' \
-'wait:Wait for a terminal result; report changes and a 30-second heartbeat to stderr' \
+'wait:Wait for a terminal result; print status changes to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result. When the project'\''s finish gate is on, the checks run first and a failure comes back as your next input' \
@@ -4963,7 +4967,7 @@ _slopctl__subcmd__task_commands() {
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
 'show:Show one task by its exact ID; without one, your one open task' \
-'wait:Wait for a terminal result; report changes and a 30-second heartbeat to stderr' \
+'wait:Wait for a terminal result; print status changes to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result. When the project'\''s finish gate is on, the checks run first and a failure comes back as your next input' \
@@ -5012,7 +5016,7 @@ _slopctl__subcmd__task__subcmd__help_commands() {
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
 'show:Show one task by its exact ID; without one, your one open task' \
-'wait:Wait for a terminal result; report changes and a 30-second heartbeat to stderr' \
+'wait:Wait for a terminal result; print status changes to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result. When the project'\''s finish gate is on, the checks run first and a failure comes back as your next input' \

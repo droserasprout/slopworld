@@ -3,6 +3,25 @@
 use super::*;
 
 #[test]
+fn a_wait_prints_changes_and_not_the_state_it_already_printed() {
+    let mut progress = WaitProgress::new("t-1");
+    assert_eq!(
+        progress.report("queued", None).unwrap(),
+        "Waiting for task t-1: queued. Changes print here; do not poll."
+    );
+    assert_eq!(progress.report("queued", None), None);
+    assert_eq!(
+        progress.report("working", None).unwrap(),
+        "Task t-1: working (0 s elapsed)"
+    );
+    let outage = progress
+        .report("daemon unreachable", Some("refused"))
+        .unwrap();
+    assert!(outage.contains("daemon unreachable (refused; "), "{outage}");
+    assert_eq!(progress.report("daemon unreachable", Some("refused")), None);
+}
+
+#[test]
 fn accept_explains_how_to_report_on_a_task_without_result_fields() {
     assert_eq!(
         reporting(&json!({"id": "t-7", "status": "accepted", "body": "Fix it."})),

@@ -1617,12 +1617,16 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__board__subcmd__card)
-            opts="-h --activity --json --sidecar --endpoint --help"
+            opts="-h --activity --comments --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
             fi
             case "${prev}" in
+                --comments)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
                 --endpoint)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
@@ -2621,7 +2625,7 @@ _slopctl() {
             return 0
             ;;
         slopctl__subcmd__board__subcmd__show)
-            opts="-h --assignee --label --search --archived --since --limit --json --sidecar --endpoint --help"
+            opts="-h --assignee --label --search --column --all --full --archived --since --limit --json --sidecar --endpoint --help"
             if [[ ${cur} == -* || ${COMP_CWORD} -eq 3 ]] ; then
                 COMPREPLY=( $(compgen -W "${opts}" -- "${cur}") )
                 return 0
@@ -2636,6 +2640,10 @@ _slopctl() {
                     return 0
                     ;;
                 --search)
+                    COMPREPLY=($(compgen -f "${cur}"))
+                    return 0
+                    ;;
+                --column)
                     COMPREPLY=($(compgen -f "${cur}"))
                     return 0
                     ;;

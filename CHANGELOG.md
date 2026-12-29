@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Function keys follow the top bar: **F2** Queue, **F3** Board, **F4** Flows, **F5** Code, **F6** Library. **F7** opens Tasks and **F8** searches files.
 - What a flow tells you stays in the Inbox until you dismiss it, with links to its run.
 - Agent names can no longer contain `#` or `\`, which tmux rewrites.
+- The agent briefing says where the agent works and how to finish, with a new **Finishing** rule in Settings. It no longer lists flows.
+- `slopctl` prints less: long board columns, old comments and `task wait` are shortened. `board show --json` needs `--full` for descriptions.
+- `slopctl worktree list` shows uncommitted files, distance from main and cards.
 
 ### Fixed
 
