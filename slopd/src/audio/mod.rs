@@ -53,8 +53,6 @@ const RETRY_POLL: Duration = Duration::from_millis(50);
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct AudioState {
     pub selection: Option<crate::shared::wire::AudioSelection>,
-    pub stop_ack: Option<String>,
-    pub request_id: Option<String>,
     #[serde(skip)]
     pub output_device: Option<String>,
     pub active: bool,

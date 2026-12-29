@@ -96,8 +96,8 @@ it sends `command_failed` on that socket and the pane shows it.
 - `audio_playback` comes from a cached probe of the host's output, so a newly attached
   device takes a moment to appear. It is separate from the relay, which works without a host
   output.
-- `stop_ack` and an echoed `request_id` answer one socket and never appear in snapshots. If
-  such a reply cannot be sent, the socket closes so that the client can try again.
+- A rejected command answers only its own socket, with the current state and `error` set. If
+  that reply cannot be sent, the socket closes so that the client can try again.
 
 The radio and Spotify relays use root-only media endpoints outside the Protobuf dispatcher,
 documented in the [HTTP contract](../docs/src/reference/api.md#radio-relay). Every station

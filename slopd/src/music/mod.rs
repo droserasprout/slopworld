@@ -9,7 +9,7 @@ mod navigation;
 mod ncspot;
 mod request;
 pub(crate) use request::AudioReq;
-use request::{Change, Reply, Source};
+use request::{Change, Source};
 
 /// Session lifecycle operations needed by the managed Spotify player.
 /// Implementations retain their normal lifecycle guards and rollback behavior,
@@ -141,6 +141,8 @@ impl Music {
         Ok(session)
     }
 
+    /// Applies one command. `Some` is a rejection, meant only for its requester: the current
+    /// state with `error` set.
     pub(crate) async fn select(
         &self,
         sessions: &impl HostSessions,
@@ -152,25 +154,10 @@ impl Music {
             Err(error) => Err(error),
         };
         self.changed.notify_one();
-        if let Err(error) = result {
-            let mut reply = self.snapshot(&shared, false).await;
-            reply.error = Some(format!("{error:#}"));
-            if let Reply::Spotify(request_id) = req.reply {
-                reply.request_id = request_id;
-                reply.source = Some("ncspot".into());
-                reply.session = None;
-            }
-            return Some(reply);
-        }
-        let (stop_ack, request_id) = match req.reply {
-            Reply::None => return None,
-            Reply::Stop(token) => (Some(token), None),
-            Reply::Spotify(id) => (None, id),
-        };
-        let mut reply = self.snapshot(&shared, false).await;
-        reply.stop_ack = stop_ack;
-        reply.request_id = request_id;
-        Some(reply)
+        let error = result.err()?;
+        let mut rejection = self.snapshot(&shared, false).await;
+        rejection.error = Some(format!("{error:#}"));
+        Some(rejection)
     }
 
     async fn apply(

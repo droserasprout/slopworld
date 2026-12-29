@@ -19,13 +19,12 @@ fn transport(action: &str, volume: Option<f32>) -> AudioReq {
     request(Some(WireChange::Transport(action.into())), volume)
 }
 
-fn spotify_request(id: &str, volume: Option<f32>) -> AudioReq {
+fn spotify_request(volume: Option<f32>) -> AudioReq {
     AudioRequest {
         change: Some(WireChange::Selection(AudioSelection {
             ncspot: true,
             ..Default::default()
         })),
-        request_id: Some(id.into()),
         volume,
         ..Default::default()
     }
@@ -113,13 +112,8 @@ fn serve_playlist_fixture() -> String {
     base
 }
 
-fn stop(token: Option<&str>) -> AudioReq {
-    AudioRequest {
-        change: Some(WireChange::Stop(Default::default())),
-        stop_token: token.map(str::to_owned),
-        ..Default::default()
-    }
-    .into()
+fn stop() -> AudioReq {
+    request(Some(WireChange::Stop(Default::default())), None)
 }
 
 /// Exercise service decisions against real tmux markers without running Spotify.
@@ -210,24 +204,17 @@ async fn failed_stop_retains_player_for_retry_and_repeated_stop_is_harmless() {
     let root = crate::test_support::fixture("music-stop");
     music.recover_ncspot(&sessions, &root).await;
     sessions.fail_stop.store(true, Ordering::SeqCst);
-    let reply = music
-        .select(&sessions, stop(Some("failed-stop")))
-        .await
-        .unwrap();
-    assert!(reply.stop_ack.is_none());
+    let rejection = music.select(&sessions, stop()).await.unwrap();
+    assert!(rejection.error.is_some());
     assert_eq!(music.state().await.session.as_deref(), Some("player"));
     assert!(tmux.exists("player").await);
     sessions.fail_stop.store(false, Ordering::SeqCst);
-    for token in ["retry", "repeated"] {
-        let reply = music.select(&sessions, stop(Some(token))).await.unwrap();
-        assert_eq!(reply.stop_ack.as_deref(), Some(token));
-        assert!(!reply.playing);
-        assert!(reply.source.is_none());
-        assert!(reply.error.is_none());
-        assert!(
-            music.state().await.stop_ack.is_none(),
-            "acknowledgments are not persistent state"
-        );
+    for attempt in ["retry", "repeated"] {
+        assert!(music.select(&sessions, stop()).await.is_none(), "{attempt}");
+        let state = music.state().await;
+        assert!(!state.playing);
+        assert!(state.source.is_none());
+        assert!(state.error.is_none());
     }
     assert_eq!(sessions.stops.load(Ordering::SeqCst), 2);
     assert!(!tmux.exists("player").await);
@@ -306,7 +293,7 @@ fn player_runtime(with_output: bool) -> Option<std::path::PathBuf> {
 }
 
 #[tokio::test]
-async fn spotify_open_reuses_player_replies_updates_volume_and_recovers_after_exit() {
+async fn spotify_open_reuses_player_updates_volume_and_recovers_after_exit() {
     let Some(_) = player_runtime(true) else {
         return;
     };
@@ -323,12 +310,11 @@ async fn spotify_open_reuses_player_replies_updates_volume_and_recovers_after_ex
         music.open_spotify(&sessions, None, None).await.unwrap(),
         first
     );
-    let opening = || spotify_request("opening-one", Some(0.42));
-    let reply = music.select(&sessions, opening()).await.unwrap();
-    assert_eq!(reply.session.as_deref(), Some(first.as_str()));
-    assert_eq!(reply.request_id.as_deref(), Some("opening-one"));
-    assert!(music.state().await.request_id.is_none());
-    assert_eq!(reply.volume.to_bits(), 0.42_f32.to_bits());
+    let opening = || spotify_request(Some(0.42));
+    assert!(music.select(&sessions, opening()).await.is_none());
+    let opened = music.state().await;
+    assert_eq!(opened.session.as_deref(), Some(first.as_str()));
+    assert_eq!(opened.volume.to_bits(), 0.42_f32.to_bits());
     assert_eq!(sessions.launches.load(Ordering::SeqCst), 1);
     assert!(
         music
@@ -339,11 +325,12 @@ async fn spotify_open_reuses_player_replies_updates_volume_and_recovers_after_ex
     assert_eq!(music.state().await.volume.to_bits(), 1.0_f32.to_bits());
     tmux.kill(&first).await.unwrap();
     assert!(music.state().await.error.unwrap().contains("exited"));
-    let second = music.select(&sessions, opening()).await.unwrap();
+    assert!(music.select(&sessions, opening()).await.is_none());
+    let second = music.state().await;
     assert!(second.error.is_none());
     assert_ne!(second.session.as_deref(), Some(first.as_str()));
     assert_eq!(sessions.launches.load(Ordering::SeqCst), 2);
-    music.select(&sessions, stop(None)).await;
+    music.select(&sessions, stop()).await;
     assert!(music.state().await.session.is_none());
 }
 
@@ -385,7 +372,7 @@ async fn polling_holds_player_ownership_until_ipc_and_volume_persistence_finish(
         accepted = listener.accept() => accepted.unwrap().0,
         _ = &mut poll => panic!("poll completed before the server accepted IPC"),
     };
-    let stop = music.select(&sessions, stop(None));
+    let stop = music.select(&sessions, stop());
     tokio::pin!(stop);
     assert!(futures::poll!(stop.as_mut()).is_pending());
     assert_eq!(sessions.stops.load(Ordering::SeqCst), 0);
@@ -569,10 +556,9 @@ async fn spotify_without_output_leaves_the_resumable_selection_and_gain_intact()
     music.select(&sessions, transport("pause", None)).await;
     let paused = music.state().await;
     let rejected = music
-        .select(&sessions, spotify_request("opening-unavailable", None))
+        .select(&sessions, spotify_request(None))
         .await
         .unwrap();
-    assert_eq!(rejected.request_id.as_deref(), Some("opening-unavailable"));
     assert!(rejected.error.unwrap().contains("No host audio output"));
     assert_eq!(sessions.launches.load(Ordering::SeqCst), 0);
     assert_eq!(music.state().await, paused);

@@ -148,8 +148,8 @@ pub(super) async fn dispatch_client_msg(
         Box::pin(operation).await
     };
     if let Some(audio) = audio_reply {
-        // Acknowledgments and validation errors belong to the requesting client.
-        // A lost acknowledgement requires a fresh connection and handoff.
+        // Only a rejection gets a reply, and only its requester sees it. When it cannot be
+        // sent, end intake so the socket closes and the client can try again.
         return send(tx, cap, &EventMessage::new(Event::Audio { audio }))
             .await
             .is_ok();

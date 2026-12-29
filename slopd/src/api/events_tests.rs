@@ -153,7 +153,7 @@ async fn every_event_encodes_its_protobuf_payload() {
                 "inbox"
             }
             Payload::Capabilities(caps) => {
-                assert!(caps.shared_audio_transport);
+                assert!(caps.radio_relay);
                 "capabilities"
             }
             Payload::Sessions(_) => "sessions",

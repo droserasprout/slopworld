@@ -156,10 +156,9 @@ Fields: `playing`, `source`, `volume`, `error`, `title`, optional `session`.
 `active` is true while the daemon owns playback, including a pending decoder, output
 recovery or Spotify login. Station titles come from ICY; stream URLs are never sent.
 
-A volume-only write or selection without `volume` means zero gain. With
-`shared_audio_transport`, `keep_volume` keeps the current gain on a selection, and
-relative transport and correlated Spotify replies work. Stop and transport keep gain.
-Browser server controls need `shared_audio_transport` and `audio_playback`.
+A volume-only write or selection without `volume` means zero gain. `keep_volume` keeps the
+current gain on a selection. Stop and transport keep gain. A rejected command answers only
+its own socket, with `error` set. Browser server controls need `audio_playback`.
 
 ### Clipboard
 

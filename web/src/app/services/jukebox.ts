@@ -248,9 +248,7 @@ export class JukeboxService {
       }
       this.#publish();
     });
-    hub.on("audio", (state) => {
-      if (!state.requestId && !state.stopAck) this.shared.publish(state);
-    });
+    hub.on("audio", (state) => this.shared.publish(state));
     this.shared.value.subscribe((state) => {
       this.#followShared(state);
       this.#publish();

@@ -53,8 +53,6 @@ async fn socket_prompts_require_target_access_and_global_commands_require_root()
                 }),
                 C::Audio(wire::AudioRequest {
                     hidden_sources: Default::default(),
-                    request_id: None,
-                    stop_token: None,
                     volume: Some(0.23),
                     ..Default::default()
                 }),
@@ -183,7 +181,7 @@ async fn rejected_spotify_selection_replies_without_waiting_for_a_state_change()
         format!("slop-audio-reply-{}", uuid::Uuid::new_v4()),
     );
     // Invalid source combinations fail before any external player is launched.
-    // Each attempt still needs a reply so the terminal-open UI can release its latch.
+    // Each attempt still needs a reply, because a rejection broadcasts nothing.
     for _ in 0..2 {
         let reply = handle_audio(
             AudioRequest {
@@ -200,7 +198,6 @@ async fn rejected_spotify_selection_replies_without_waiting_for_a_state_change()
         )
         .await
         .unwrap();
-        assert_eq!(reply.source.as_deref(), Some("ncspot"));
         assert!(
             reply
                 .error
@@ -594,14 +591,13 @@ async fn socket_pair_for(manager: &App) -> SocketPair {
 }
 
 #[tokio::test]
-async fn failed_stop_ack_ends_command_intake_after_stop_commits() {
+async fn undeliverable_audio_rejection_ends_command_intake() {
     use futures::SinkExt;
     let manager = crate::application::test_application(crate::config::Config::default());
     let socket = socket_pair_for(&manager).await;
     socket.tx.lock().await.close().await.unwrap();
     let request = AudioRequest {
-        change: Some(AudioChange::Stop(Default::default())),
-        stop_token: Some("handoff".into()),
+        change: Some(AudioChange::Transport("rewind".into())),
         ..Default::default()
     }
     .into();

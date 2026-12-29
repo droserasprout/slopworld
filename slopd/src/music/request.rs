@@ -3,17 +3,10 @@ use crate::shared::wire::{AudioRequest, AudioSelection, audio_request::Change as
 use anyhow::{Result, bail};
 
 // Keep invalid commands in the admission path so only their authorized requester
-// receives the rejection (including the correlation ID for a failed Spotify open).
+// receives the rejection.
 pub(crate) struct AudioReq {
     pub(super) change: Result<Change>,
     pub(super) volume: Option<f32>,
-    pub(super) reply: Reply,
-}
-
-pub(super) enum Reply {
-    None,
-    Stop(String),
-    Spotify(Option<String>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,41 +70,23 @@ impl From<AudioRequest> for AudioReq {
     fn from(request: AudioRequest) -> Self {
         // Desktop v2 writers with an implicit scalar omit field 3 for zero gain.
         let gain = request.volume.unwrap_or_default().clamp(0.0, 1.0);
-        let (change, volume, reply) = match request.change {
-            None => (Ok(Change::Volume), Some(gain), Reply::None),
-            Some(WireChange::Stop(_)) => (
-                Ok(Change::Stop),
-                None,
-                request.stop_token.map_or(Reply::None, Reply::Stop),
+        let (change, volume) = match request.change {
+            None => (Ok(Change::Volume), Some(gain)),
+            Some(WireChange::Stop(_)) => (Ok(Change::Stop), None),
+            Some(WireChange::Selection(selection)) => (
+                Source::try_from(selection).map(Change::Select),
+                (!request.keep_volume).then_some(gain),
             ),
-            Some(WireChange::Selection(selection)) => {
-                let reply = if selection.ncspot {
-                    Reply::Spotify(request.request_id)
-                } else {
-                    Reply::None
-                };
-                (
-                    Source::try_from(selection).map(Change::Select),
-                    (!request.keep_volume).then_some(gain),
-                    reply,
-                )
+            Some(WireChange::Transport(action)) => {
+                (Change::transport(&action, request.hidden_sources), None)
             }
-            Some(WireChange::Transport(action)) => (
-                Change::transport(&action, request.hidden_sources),
-                None,
-                Reply::None,
-            ),
         };
         let change = if request.volume.is_some_and(|volume| !volume.is_finite()) {
             Err(anyhow::anyhow!("Expected a finite audio volume."))
         } else {
             change
         };
-        Self {
-            change,
-            volume,
-            reply,
-        }
+        Self { change, volume }
     }
 }
 
