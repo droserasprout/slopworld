@@ -2,7 +2,7 @@
 use super::{ApiResult, App, err};
 use crate::api::protobuf::{Proto, domain};
 use crate::application::workers::Workers;
-use crate::application::worktrees::Worktrees;
+use crate::application::worktrees::{Admission, Worktrees};
 use crate::config::ProjectScope;
 use crate::credentials::Cap;
 use crate::shared::wire;
@@ -14,6 +14,7 @@ use axum::{
 };
 use futures::StreamExt;
 use serde::Deserialize;
+use std::sync::Arc;
 
 #[derive(Deserialize)]
 pub(crate) struct WorktreeQuery {
@@ -305,10 +306,10 @@ fn manage_admission(
     generation: Option<u64>,
     caller: &str,
     project: &str,
-) -> impl Fn() -> futures::future::BoxFuture<'static, anyhow::Result<()>> + Send + Sync + 'static {
+) -> Admission {
     let (m, cap) = (m.clone(), cap.clone());
     let (caller, project) = (caller.to_owned(), project.to_owned());
-    move || {
+    Arc::new(move || {
         let (m, cap) = (m.clone(), cap.clone());
         let (caller, project) = (caller.clone(), project.clone());
         Box::pin(async move {
@@ -322,7 +323,7 @@ fn manage_admission(
                 .await?;
             Ok(())
         })
-    }
+    })
 }
 
 /// [`manage_admission`] with the Land permission: a land may wait for its turn, and what
@@ -333,11 +334,11 @@ fn land_admission(
     generation: Option<u64>,
     caller: &str,
     project: &str,
-) -> impl Fn() -> futures::future::BoxFuture<'static, anyhow::Result<()>> + Send + Sync + 'static {
+) -> Admission {
     let manage = manage_admission(m, cap, generation, caller, project);
     let (m, cap) = (m.clone(), cap.clone());
     let (caller, project) = (caller.to_owned(), project.to_owned());
-    move || {
+    Arc::new(move || {
         let (manage, m, cap) = (manage(), m.clone(), cap.clone());
         let (caller, project) = (caller.clone(), project.clone());
         Box::pin(async move {
@@ -352,7 +353,7 @@ fn land_admission(
                 .await?;
             Ok(())
         })
-    }
+    })
 }
 
 /// Whose worktrees the caller may manage; the project it names is then resolved within that.

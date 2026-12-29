@@ -12,8 +12,20 @@ use crate::worktrees::land::{GitCall, GitLog, sweep_ignored};
 use crate::worktrees::{Store, Worktree, WorktreePhase, git};
 use anyhow::{Context, Result, anyhow, bail};
 use futures::StreamExt;
+use futures::future::BoxFuture;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Rechecks the requester of a staged worktree change, right before it commits: what admitted
+/// the request may be gone by then. An `Err` refuses the change.
+pub(crate) type Admission = Arc<dyn Fn() -> BoxFuture<'static, Result<()>> + Send + Sync>;
+
+/// The admission of a caller that needs no recheck.
+pub(crate) fn always() -> Admission {
+    Arc::new(|| Box::pin(async { Ok(()) }))
+}
+
 #[derive(Clone, Deserialize)]
 pub(crate) struct WorktreeRequest {
     pub project: String,
@@ -808,21 +820,17 @@ impl Worktrees {
     }
 
     pub(crate) async fn create_worktree(&self, q: WorktreeRequest) -> Result<Worktree> {
-        self.create_admitted_worktree(q, || async { Ok(()) }).await
+        self.create_admitted_worktree(q, always()).await
     }
 
     /// Inspect and allocate with no session boundary; record and publish briefly under the
     /// shared boundary and catalog guard. `admit` rechecks the requester before recording.
     /// Owned: once recorded, cancellation cannot strand an `Allocating` record.
-    pub(crate) async fn create_admitted_worktree<A, F>(
+    pub(crate) async fn create_admitted_worktree(
         &self,
         q: WorktreeRequest,
-        admit: A,
-    ) -> Result<Worktree>
-    where
-        A: Fn() -> F + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+        admit: Admission,
+    ) -> Result<Worktree> {
         self.configuration().reload_if_changed().await;
         let manager = self.clone();
         Box::pin(self.app.sessions.owned_staged_operation(async move {
@@ -874,10 +882,8 @@ impl Worktrees {
         id: String,
         actor: Actor,
     ) -> Result<()> {
-        self.remove_selected_worktree(project, id, RemovalOptions::default(), actor, || async {
-            Ok(())
-        })
-        .await
+        self.remove_selected_worktree(project, id, RemovalOptions::default(), actor, always())
+            .await
     }
 
     /// Removes a checkout its creator gives up. The project comes from the record, since it may
@@ -904,18 +910,14 @@ impl Worktrees {
     /// and the recursive delete with no session boundary, then retire the record briefly
     /// under the shared boundary. `admit` rechecks the requester before the claim.
     /// Owned: once claimed, cancellation cannot strand a `Removing` record.
-    pub(crate) async fn remove_selected_worktree<A, F>(
+    pub(crate) async fn remove_selected_worktree(
         &self,
         project: String,
         selector: String,
         options: RemovalOptions,
         actor: Actor,
-        admit: A,
-    ) -> Result<()>
-    where
-        A: Fn() -> F + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+        admit: Admission,
+    ) -> Result<()> {
         self.remove_claimed(project, selector, options, actor, admit, None)
             .await
             .1
@@ -924,17 +926,13 @@ impl Worktrees {
     /// Land's removal: with the branch, after deleting the ignored files, which a removal
     /// refuses. The claim comes first, so no session can start among files being deleted.
     /// The sweep is `None` when the claim was refused; a failed one restores the record.
-    pub(crate) async fn sweep_and_remove<A, F>(
+    pub(crate) async fn sweep_and_remove(
         &self,
         project: String,
         id: String,
         actor: Actor,
-        admit: A,
-    ) -> (Option<Swept>, Result<()>)
-    where
-        A: Fn() -> F + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+        admit: Admission,
+    ) -> (Option<Swept>, Result<()>) {
         let options = RemovalOptions {
             delete_branch: true,
             ..RemovalOptions::default()
@@ -945,19 +943,15 @@ impl Worktrees {
 
     /// The stages of both removals; `sweep` deletes the ignored files, recording its Git
     /// calls there.
-    async fn remove_claimed<A, F>(
+    async fn remove_claimed(
         &self,
         project: String,
         selector: String,
         options: RemovalOptions,
         actor: Actor,
-        admit: A,
+        admit: Admission,
         sweep: Option<GitLog>,
-    ) -> (Option<Swept>, Result<()>)
-    where
-        A: Fn() -> F + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+    ) -> (Option<Swept>, Result<()>) {
         self.configuration().reload_if_changed().await;
         let manager = self.clone();
         Box::pin(self.app.sessions.owned_staged_operation(async move {

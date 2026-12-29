@@ -96,7 +96,7 @@ mod teardown {
                     selector.into(),
                     options,
                     crate::flows::events::Actor::Host,
-                    || async { Ok(()) },
+                    crate::application::worktrees::always(),
                 )
                 .await
         }

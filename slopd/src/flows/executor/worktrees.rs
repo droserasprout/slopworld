@@ -6,6 +6,7 @@
 //! blockers or a refused selection (`LandResult`), a refused removal (`OpResult`). An
 //! unknown worktree in a rebase, or a project without checks, are errors of the script.
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Result, anyhow, bail};
 use serde::Deserialize;
@@ -18,7 +19,7 @@ use super::{deadline, done, dry, project, require};
 use crate::application::Application;
 use crate::application::checks::{Checks, StartRequest};
 use crate::application::landing::{LandOptions, LandRequest, Lander, Landing};
-use crate::application::worktrees::{WorktreeRequest, Worktrees};
+use crate::application::worktrees::{Admission, WorktreeRequest, Worktrees};
 use crate::checks::{CheckRun, RunStatus, Trigger};
 use crate::config::{BoardAccess, ProjectCfg};
 use crate::flows::api::call::Call;
@@ -170,9 +171,7 @@ async fn create(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
         actor: ctx.actor.clone(),
         ..WorktreeRequest::default()
     };
-    let worktree = Worktrees::new(app)
-        .create_admitted_worktree(request, || async { Ok(()) })
-        .await?;
+    let worktree = Worktrees::new(app).create_worktree(request).await?;
     if let Some((boards, places)) = linked {
         let edits = places
             .iter()
@@ -246,13 +245,10 @@ async fn land(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
 
 /// The run may still act: a land may wait for its turn, and the step's guard is long past
 /// by then. Only the engine runs calls, so without one (tests) nothing can end the run.
-fn still_granted(
-    app: &Application,
-    ctx: &RunContext,
-) -> impl Fn() -> futures::future::BoxFuture<'static, Result<()>> + Send + Sync + 'static {
+fn still_granted(app: &Application, ctx: &RunContext) -> Admission {
     let engine = app.services.flow_engine.get().cloned();
     let run = ctx.run.clone();
-    move || {
+    Arc::new(move || {
         let (engine, run) = (engine.clone(), run.clone());
         Box::pin(async move {
             match engine {
@@ -260,7 +256,7 @@ fn still_granted(
                 None => Ok(()),
             }
         })
-    }
+    })
 }
 
 /// Why a land did not happen, or what failed after it: its blockers, else failed steps.

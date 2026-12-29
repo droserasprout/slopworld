@@ -1,6 +1,6 @@
 use super::*;
 use crate::application::projects::Projects;
-use crate::application::worktrees::Worktrees;
+use crate::application::worktrees::{Worktrees, always};
 use crate::flows::events::Actor;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
@@ -1710,9 +1710,7 @@ async fn a_removal_that_stops_mid_delete_leaves_no_ready_partial_checkout_and_ca
         ..Default::default()
     };
     let error = worktrees
-        .remove_selected_worktree("repo".into(), w.id.clone(), force, Actor::Host, || async {
-            Ok(())
-        })
+        .remove_selected_worktree("repo".into(), w.id.clone(), force, Actor::Host, always())
         .await
         .unwrap_err();
     assert!(
@@ -1822,9 +1820,7 @@ async fn recovery_settles_relocations_with_one_tree_and_forced_removal_forgets_t
         ..Default::default()
     };
     worktrees
-        .remove_selected_worktree("repo".into(), w.id.clone(), force, Actor::Host, || async {
-            Ok(())
-        })
+        .remove_selected_worktree("repo".into(), w.id.clone(), force, Actor::Host, always())
         .await
         .unwrap();
     assert!(manager.worktree_records().worktrees.is_empty());

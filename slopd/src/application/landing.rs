@@ -12,6 +12,7 @@
 //! records, `worktrees.rs` the removal.
 use crate::application::Application;
 use crate::application::boards::LandingCard;
+use crate::application::worktrees::Admission;
 use crate::config::{ProjectCfg, expand};
 use crate::worktrees::land::{self, GitCall, GitLog, LandCommit, Observation, PATH_LIMIT};
 use crate::worktrees::{LandedTip, Worktree, WorktreePhase};
@@ -476,11 +477,7 @@ impl Landing {
     /// Owned: a dropped request cannot stop the merge or the removal half-way.
     /// `admit` rechecks the requester: once this land has its turn, as the last thing before
     /// the merge, and before the removal claims its record. A land may wait long for its turn.
-    pub(crate) async fn land<A, F>(&self, request: LandRequest, admit: A) -> Result<LandReport>
-    where
-        A: Fn() -> F + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+    pub(crate) async fn land(&self, request: LandRequest, admit: Admission) -> Result<LandReport> {
         let landing = Self {
             app: self.app.clone(),
         };
@@ -492,11 +489,7 @@ impl Landing {
         .await
     }
 
-    async fn run<A, F>(&self, request: LandRequest, admit: A) -> Result<LandReport>
-    where
-        A: Fn() -> F + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+    async fn run(&self, request: LandRequest, admit: Admission) -> Result<LandReport> {
         let state = &self.app.workspace.worktrees;
         let _landing = state.landing.lock().await;
         let options = request.options;
@@ -706,18 +699,14 @@ impl Landing {
     /// The fast-forward step: `Some(true)` when it moved the target, `Some(false)` when an
     /// earlier land already had, `None` when it failed. An `Err` is `admit`'s refusal: asked
     /// after the last Git reads, so nothing but the merge itself follows its answer.
-    async fn merge<A, F>(
+    async fn merge(
         &self,
         report: &mut LandReport,
         log: &mut GitLog,
         readiness: &Readiness,
         selected: &Selected,
-        admit: &A,
-    ) -> Result<Option<bool>>
-    where
-        A: Fn() -> F + Send + Sync,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+        admit: &Admission,
+    ) -> Result<Option<bool>> {
         let git = &readiness.git;
         let Some(target) = &git.target else {
             report.step("fast_forward", StepState::Failed, "no target branch");
@@ -779,17 +768,14 @@ impl Landing {
     }
 
     /// Sweeps ignored files, then removes the worktree and its branch.
-    async fn clean_up<A, F>(
+    async fn clean_up(
         &self,
         report: &mut LandReport,
         readiness: &Readiness,
         selected: Selected,
         lander: crate::flows::events::Actor,
-        admit: A,
-    ) where
-        A: Fn() -> F + Send + Sync + 'static,
-        F: std::future::Future<Output = Result<()>> + Send,
-    {
+        admit: Admission,
+    ) {
         // Stopped sessions stay attached, and one may have attached since the check.
         let users = self
             .app

@@ -2,6 +2,7 @@
 //! board record, cleanup, and a rerun after a crash.
 use super::*;
 use crate::application::boards::{Editor, ReviewHead, WorktreeTarget};
+use crate::application::worktrees::always;
 use crate::config::{Config, ProjectCfg, SessionCfg};
 use crate::shared::wire::{BoardEdit, ProjectBoard};
 use crate::test_support::run_git;
@@ -161,7 +162,7 @@ impl Fixture {
             ..request(lander, options)
         };
         Landing::new(&self.app)
-            .land(request, || async { Ok(()) })
+            .land(request, always())
             .await
             .unwrap()
     }
@@ -192,17 +193,15 @@ fn request(lander: Lander, options: LandOptions) -> LandRequest {
 }
 
 /// An admission that `revoked` turns down, as a revoked credential or permission would.
-fn admission(
-    revoked: &Arc<AtomicBool>,
-) -> impl Fn() -> futures::future::BoxFuture<'static, Result<()>> + Send + Sync + 'static {
+fn admission(revoked: &Arc<AtomicBool>) -> Admission {
     let revoked = Arc::clone(revoked);
-    move || {
+    Arc::new(move || {
         let revoked = Arc::clone(&revoked);
         Box::pin(async move {
             ensure!(!revoked.load(Ordering::SeqCst), "Landing is denied.");
             Ok(())
         })
-    }
+    })
 }
 
 fn host() -> Lander {
@@ -492,16 +491,16 @@ async fn nothing_reads_git_between_the_last_admission_and_the_merge() {
     let fixture = Fixture::new(Vec::new()).await;
     let checked = run_git(&fixture.path, &["rev-parse", "HEAD"]);
     let (asked, path) = (Arc::new(AtomicUsize::new(0)), fixture.path.clone());
-    let admit = move || {
+    let admit: Admission = Arc::new(move || {
         let last = asked.fetch_add(1, Ordering::SeqCst) == 1;
         let path = path.clone();
-        async move {
+        Box::pin(async move {
             if last {
                 run_git(&path, &["commit", "--allow-empty", "-qm", "Afterwards"]);
             }
             Ok(())
-        }
-    };
+        })
+    });
     let kept = LandOptions {
         keep_worktree: true,
         ..Default::default()
@@ -893,9 +892,8 @@ async fn a_rerun_after_a_crash_past_the_fast_forward_finishes_board_and_cleanup(
     let mut log = GitLog::default();
     let readiness = landing.observe(&selected, &host(), &mut log).await.unwrap();
     let mut report = LandReport::default();
-    let admit = || async { Ok(()) };
     let merged = landing
-        .merge(&mut report, &mut log, &readiness, &selected, &admit)
+        .merge(&mut report, &mut log, &readiness, &selected, &always())
         .await;
     assert_eq!(merged.unwrap(), Some(true));
     // Even a real fast-forward alone doesn't prove that land completed its commit.
