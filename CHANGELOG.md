@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Shell errands and explicit commands no longer get the template's arguments.
 - An agent that turns on a flow waiting for approval now asks you.
 - Usage shows each account's own plan.
+- The desktop app finds a daemon whose endpoint file was moved with `SLOPD_ENDPOINT`.
 - Saving in the file editor could overwrite a change an agent made at the same moment.
 
 ### Fixed

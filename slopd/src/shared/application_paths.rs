@@ -1,4 +1,4 @@
-//! Application roots and mode-specific host paths shared by the daemon and CLIs.
+//! Application roots and mode-specific host paths shared by the daemon, CLIs and desktop shell.
 //! Container mount targets stay fixed; docker/compose.yaml maps these host paths into them.
 
 use std::ffi::OsString;
@@ -123,7 +123,10 @@ impl Mode {
 
 /// Expand home-relative overrides before handing paths to any consumer.
 /// Other relative paths retain their interpretation against the caller's cwd.
-fn expand_home(path: PathBuf, lookup: impl Fn(&'static str) -> Option<OsString>) -> PathBuf {
+pub(crate) fn expand_home(
+    path: PathBuf,
+    lookup: impl Fn(&'static str) -> Option<OsString>,
+) -> PathBuf {
     let Ok(suffix) = path.strip_prefix("~") else {
         return path;
     };

@@ -1,12 +1,46 @@
 import type { IncomingMessage } from "node:http";
-import { describe, expect, it } from "vitest";
-import config, { daemonProxy, isLoopback, refuseProxied, refuseUpgrade } from "../vite.config";
+import { userInfo } from "node:os";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import config, { daemonProxy, endpointPath, isLoopback, refuseProxied, refuseUpgrade } from "../vite.config";
 
 function request(url: string, headers: Record<string, string>): IncomingMessage {
   return { url, headers: { host: "127.0.0.1:1420", ...headers } } as unknown as IncomingMessage;
 }
 
 const fetchHeaders = { "sec-fetch-site": "same-origin", "sec-fetch-dest": "empty", "sec-fetch-mode": "cors" };
+
+describe("dev proxy endpoint", () => {
+  it("prefers the client's variable, then follows slopctl's rules", () => {
+    const local = "/home/test/.config/slopworld/endpoints/local.toml";
+    for (const [env, path] of [
+      [{}, local],
+      [{ XDG_CONFIG_HOME: "/xdg" }, "/xdg/slopworld/endpoints/local.toml"],
+      // An empty or relative XDG directory must not select a file in the working directory.
+      [{ XDG_CONFIG_HOME: "" }, local],
+      [{ XDG_CONFIG_HOME: "xdg" }, local],
+      [{ SLOPD_CONFIG_ROOT: "~/cfg", XDG_CONFIG_HOME: "/xdg" }, "/home/test/cfg/endpoints/local.toml"],
+      [{ SLOPD_ENDPOINT: "/moved.toml", SLOPD_CONFIG_ROOT: "/cfg" }, "/moved.toml"],
+      [{ SLOPWORLD_ENDPOINT: "~/other.toml", SLOPD_ENDPOINT: "/moved.toml" }, "/home/test/other.toml"],
+      // `link/..` is the parent of the link's target, so it must reach the file system as written.
+      [{ SLOPD_CONFIG_ROOT: "/link/.." }, "/link/../endpoints/local.toml"],
+      [{ SLOPD_CONFIG_ROOT: "~/link/.." }, "/home/test/link/../endpoints/local.toml"],
+      [{ XDG_CONFIG_HOME: "/link/.." }, "/link/../slopworld/endpoints/local.toml"],
+    ] as const) {
+      expect(endpointPath({ HOME: "/home/test", ...env }), JSON.stringify(env)).toBe(path);
+    }
+  });
+});
+
+describe("dev proxy endpoint without a usable HOME", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["", undefined])("falls back to the account's home for HOME=%j", (home) => {
+    vi.stubEnv("HOME", home);
+    const account = userInfo().homedir;
+    expect(endpointPath({ HOME: home })).toBe(`${account}/.config/slopworld/endpoints/local.toml`);
+    expect(endpointPath({ HOME: home, SLOPD_ENDPOINT: "~/moved.toml" })).toBe(`${account}/moved.toml`);
+  });
+});
 
 describe("dev proxy admission", () => {
   it("keeps Vite's CORS off so other localhost pages cannot read proxied replies", () => {

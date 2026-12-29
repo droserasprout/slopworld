@@ -99,8 +99,8 @@ just client-tauri      # desktop shell (needs webkit2gtk-4.1)
 just desktop-lint desktop-test  # shell's Rustfmt, Clippy and tests (needs web/dist)
 ```
 
-`client-dev` reads `$SLOPWORLD_ENDPOINT`, else
-`~/.config/slopworld/endpoints/local.toml`.
+`client-dev` and the desktop shell read `$SLOPWORLD_ENDPOINT`, else the endpoint file
+`slopctl` uses (`slopctl paths endpoint`).
 
 The proxy adds that endpoint's root token to every `/api`, `/media` and `/ws`
 request. CORS is off, and the proxy applies the daemon's cookie rule: it refuses

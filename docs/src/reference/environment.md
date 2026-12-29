@@ -39,6 +39,14 @@ Build recipe variables are in [Build from source](../development/build.md).
 | `SLOPWORLD_DAEMON_UNIT` | `slopd.service` | Systemd user unit `slopctl logs` reads. |
 | `SLOPD_CONTAINER` | `slopd` | Sidecar container for `slopctl --sidecar logs` and compose. |
 
+## Desktop app
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `SLOPWORLD_ENDPOINT` | The descriptor `slopctl` uses | Descriptor of the daemon the app connects to. |
+
+The app also follows `SLOPD_ENDPOINT` and `SLOPD_CONFIG_ROOT`, but not `SLOPD_URL`.
+
 The sidecar's `.env` has its own variables (`PUID`, `PGID`, `SLOPD_PORT`, `SLOPD_MEMORY`,
 `SLOPD_CPUS`, `SLOPD_PIDS_LIMIT`, `SLOPD_VERSION`); see
 [Sidecar mode](../installation/sidecar.md#lifecycle).

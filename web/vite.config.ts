@@ -7,8 +7,8 @@
 // The token is root: any non-browser client that reaches the port gets root (README.md).
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { userInfo } from "node:os";
+import { isAbsolute } from "node:path";
 import solid from "@solidjs/vite-plugin";
 import type { Plugin, ProxyOptions } from "vite";
 import { defineConfig } from "vitest/config";
@@ -19,12 +19,26 @@ export interface Endpoint {
   token: string;
 }
 
+/** Append without normalizing: `join` would drop the `..` after a symlink, which slopctl keeps. */
+function under(base: string, path: string): string {
+  return base === "" || base.endsWith("/") ? base + path : `${base}/${path}`;
+}
+
+/** The desktop shell's rule (`descriptor_path`, src-tauri/src/daemon.rs): the client's own variable, else slopctl's. */
+export function endpointPath(env: NodeJS.ProcessEnv): string {
+  // `homedir()` returns an empty HOME as it is; the account's own directory is what slopctl uses.
+  const home = () => env.HOME || userInfo().homedir;
+  const expand = (path: string) => (/^~(\/|$)/.test(path) ? under(home(), path.replace(/^~\/*/, "")) : path);
+  const explicit = env.SLOPWORLD_ENDPOINT ?? env.SLOPD_ENDPOINT;
+  if (explicit !== undefined) return expand(explicit);
+  const xdg = env.XDG_CONFIG_HOME ?? "";
+  const root = env.SLOPD_CONFIG_ROOT ?? under(isAbsolute(xdg) ? xdg : under(home(), ".config"), "slopworld");
+  return under(expand(root), "endpoints/local.toml");
+}
+
 function endpoint(): Endpoint | null {
-  const path =
-    process.env.SLOPWORLD_ENDPOINT ??
-    join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "slopworld/endpoints/local.toml");
   try {
-    const text = readFileSync(path, "utf8");
+    const text = readFileSync(endpointPath(process.env), "utf8");
     const url = /^\s*url\s*=\s*"([^"]+)"/m.exec(text)?.[1];
     const token = /^\s*token\s*=\s*"([^"]+)"/m.exec(text)?.[1];
     return url && token ? { url: url.replace(/\/+$/, ""), token } : null;

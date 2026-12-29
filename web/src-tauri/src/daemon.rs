@@ -7,6 +7,7 @@
 //! complete, inflated `Event` payloads in wire order.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -20,6 +21,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest, http::HeaderValue};
 use url::Url;
 
+#[expect(dead_code, reason = "the shell only needs the endpoint path")]
+#[path = "../../../slopd/src/shared/application_paths.rs"]
+mod application_paths;
 #[expect(dead_code, reason = "the shell only inflates; the daemon deflates")]
 #[path = "../../../slopd/src/shared/socket_deflate.rs"]
 mod socket_deflate;
@@ -46,25 +50,17 @@ struct Descriptor {
     token: String,
 }
 
-/// `SLOPWORLD_ENDPOINT`, else the daemon's default `endpoints/local.toml`.
-fn descriptor_path() -> PathBuf {
-    if let Some(path) = std::env::var_os("SLOPWORLD_ENDPOINT") {
-        return PathBuf::from(path);
+/// `SLOPWORLD_ENDPOINT` picks a daemon for the client alone; otherwise the descriptor is
+/// where slopctl finds it.
+fn descriptor_path(lookup: impl Fn(&'static str) -> Option<OsString>) -> PathBuf {
+    match lookup("SLOPWORLD_ENDPOINT") {
+        Some(path) => application_paths::expand_home(PathBuf::from(path), lookup),
+        None => application_paths::Mode::Native.endpoint_path_with(lookup),
     }
-    let config = std::env::var_os("SLOPD_CONFIG_ROOT")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("XDG_CONFIG_HOME").map(|base| PathBuf::from(base).join("slopworld"))
-        })
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/slopworld"))
-        })
-        .unwrap_or_else(|| PathBuf::from("slopworld"));
-    config.join("endpoints/local.toml")
 }
 
 async fn endpoint() -> Result<Endpoint> {
-    let path = descriptor_path();
+    let path = descriptor_path(std::env::var_os);
     let text = tokio::fs::read_to_string(&path)
         .await
         .with_context(|| format!("read endpoint descriptor {}", path.display()))?;
@@ -560,6 +556,44 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+
+    #[test]
+    fn the_client_variable_overrides_the_descriptor_slopctl_uses() {
+        let path = |set: &[(&str, &str)]| {
+            descriptor_path(|key| {
+                set.iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| OsString::from(value))
+            })
+        };
+        let home = ("HOME", "/home/test");
+        for (set, expected) in [
+            (
+                vec![home],
+                "/home/test/.config/slopworld/endpoints/local.toml",
+            ),
+            // An empty or relative XDG directory must not select a file in the working directory.
+            (
+                vec![home, ("XDG_CONFIG_HOME", "")],
+                "/home/test/.config/slopworld/endpoints/local.toml",
+            ),
+            (
+                vec![home, ("SLOPD_CONFIG_ROOT", "~/cfg")],
+                "/home/test/cfg/endpoints/local.toml",
+            ),
+            (vec![home, ("SLOPD_ENDPOINT", "/moved.toml")], "/moved.toml"),
+            (
+                vec![
+                    home,
+                    ("SLOPD_ENDPOINT", "/moved.toml"),
+                    ("SLOPWORLD_ENDPOINT", "~/other.toml"),
+                ],
+                "/home/test/other.toml",
+            ),
+        ] {
+            assert_eq!(path(&set), PathBuf::from(expected), "{set:?}");
+        }
+    }
 
     /// The paused clock jumps straight to the daemon's late reply, so any total timeout
     /// shorter than it would fire first.
