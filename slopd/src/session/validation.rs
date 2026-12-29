@@ -6,15 +6,33 @@ use super::*;
 /// after the exact-match `=`).
 const TARGET_SIGILS: &[char] = &['$', '@', '%', '=', '!', '~', '+', '-', '{'];
 
+const NAME_CHARACTERS: &str = "Enter a session name without whitespace, colon, or period.";
+
 /// Characters tmux rewrites in a name it is given: it expands `#` as a format and stores `\`
 /// escaped, so the session would not have the name the daemon addresses.
 const REWRITTEN: &[char] = &['#', '\\'];
 
+/// Longest name of a new session, in characters. Every session list carries the names, and tmux
+/// refuses a command of about 16 KiB.
+const MAX_NAME: usize = 100;
+
+/// Longest generated name: it leaves room for `-worker` and a number.
+const MAX_SLUG: usize = 80;
+
+/// JavaScript, and so the client's copy of this rule, counts it as whitespace; Rust does not.
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
 /// A new session's name: an exact tmux target ([`check_target`]) that tmux keeps as it is.
 pub(crate) fn check_name(name: &str) -> Result<()> {
     check_target(name)?;
+    if name.contains(BYTE_ORDER_MARK) {
+        bail!("{NAME_CHARACTERS}");
+    }
     if name.contains(REWRITTEN) {
         bail!("Do not use # or \\ in the session name.");
+    }
+    if name.chars().count() > MAX_NAME {
+        bail!("Use at most {MAX_NAME} characters in the session name.");
     }
     Ok(())
 }
@@ -26,7 +44,7 @@ pub(crate) fn check_target(name: &str) -> Result<()> {
     if name.is_empty()
         || name.contains(|c: char| c.is_whitespace() || c.is_control() || c == ':' || c == '.')
     {
-        bail!("Enter a session name without whitespace, colon, or period.");
+        bail!("{NAME_CHARACTERS}");
     }
     if name.starts_with(TARGET_SIGILS) || name.contains(['*', '?', '[']) || name.ends_with(';') {
         bail!(
@@ -46,6 +64,7 @@ pub(crate) fn name_slug(name: &str, fallback: &str) -> String {
     for ch in name.chars() {
         if ch.is_whitespace()
             || ch.is_control()
+            || ch == BYTE_ORDER_MARK
             || matches!(ch, ':' | '.' | '/' | '*' | '?' | '[' | ';')
             || REWRITTEN.contains(&ch)
         {
@@ -58,6 +77,9 @@ pub(crate) fn name_slug(name: &str, fallback: &str) -> String {
     }
     let out = out
         .trim_start_matches(TARGET_SIGILS)
+        .chars()
+        .take(MAX_SLUG)
+        .collect::<String>()
         .trim_end_matches('-')
         .to_string();
     if out.is_empty() { fallback.into() } else { out }

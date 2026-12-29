@@ -164,6 +164,8 @@ fn slugs_are_names_tmux_accepts() {
         "x;",
         "[*]",
         "tab\tname",
+        "bom\u{feff}name",
+        &"long ".repeat(100),
     ] {
         assert!(check_name(&slug(name)).is_ok(), "slug of {name:?}");
     }
@@ -243,9 +245,14 @@ fn rejects_names_tmux_would_read_as_targets() {
         "C#",
         r"a\b",
         "bell\u{7}",
+        "bom\u{feff}",
     ] {
         assert!(check_name(name).is_err(), "{name:?}");
     }
+    check_name(&"é".repeat(100)).unwrap();
+    assert!(check_name(&"é".repeat(101)).is_err());
+    // A name saved before the limit still addresses its session.
+    super::validation::check_target(&"é".repeat(101)).unwrap();
 }
 
 #[test]

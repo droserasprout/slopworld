@@ -55,13 +55,15 @@ describe("Agent actions and row labels", () => {
 
   it("checks session names with the daemon's tmux-target rule", () => {
     for (const ok of ["BotOne", "bot-1", "7up", "a;b", "", "ünï"]) expect(sessionNameError(ok)).toBeNull();
-    for (const bad of ["Bot One", "a:b", "a.b", "tab\there", "bell\u0007"]) {
+    for (const bad of ["Bot One", "a:b", "a.b", "tab\there", "bell\u0007", "bom\ufeff"]) {
       expect(sessionNameError(bad)).toContain("without whitespace");
     }
     for (const bad of ["-flag", "$1", "@w", "%p", "=x", "!x", "~x", "+x", "{x", "a*", "a?", "a[b", "end;"]) {
       expect(sessionNameError(bad)).toContain("letter or digit");
     }
     for (const bad of ["C#", "a#Hb", "a\\b"]) expect(sessionNameError(bad)).toContain("Do not use #");
+    expect(sessionNameError("é".repeat(100))).toBeNull();
+    expect(sessionNameError("é".repeat(101))).toContain("at most 100");
     // Saved before the rule: it may stay, but not be given to another agent.
     expect(sessionNameError("C#", "C#")).toBeNull();
     expect(sessionNameError("D#", "C#")).toContain("Do not use #");

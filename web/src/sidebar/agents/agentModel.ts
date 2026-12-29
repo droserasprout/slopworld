@@ -66,6 +66,7 @@ export function sessionNameError(name: string, current?: string): string | null 
     return "Start the session name with a letter or digit, and do not use * ? [ or a trailing semicolon.";
   }
   if (/[#\\]/.test(name)) return "Do not use # or \\ in the session name.";
+  if ([...name].length > 100) return "Use at most 100 characters in the session name.";
   return null;
 }
 
