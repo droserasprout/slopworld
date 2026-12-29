@@ -134,7 +134,7 @@ class WireContractTests(unittest.TestCase):
                 continue
             self.assertIn(route.handler, signatures, f'missing handler signature: {route.handler}')
             body, response = signatures[route.handler]
-            request = re.search(r'Proto<wire::(\w+)>', body)
+            request = re.search(r'(?:Proto|Readmitted)<wire::(\w+)>', body)
             self.assertEqual(
                 declared[(route.method, route.path)], [request[1] if request else 'Empty', response], route.handler
             )
