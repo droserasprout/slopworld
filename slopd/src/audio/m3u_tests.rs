@@ -51,6 +51,16 @@ fn empty_playlists_are_refused() {
 }
 
 #[test]
+fn hls_playlists_are_refused_by_name() {
+    let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=128000\nchunklist.m3u8\n";
+    let media = "\u{feff}#EXTM3U\r\n#EXT-X-TARGETDURATION:10\r\n#EXTINF:10,\r\nseg1.aac\r\n";
+    for text in [master, media] {
+        let error = parse("https://host/live.m3u8", text).unwrap_err();
+        assert!(error.to_string().contains("HLS"), "{error}");
+    }
+}
+
+#[test]
 fn playlist_urls_are_recognized_by_path() {
     assert!(is_playlist_url(BASE));
     assert!(is_playlist_url("https://host/list.M3U8?token=1"));

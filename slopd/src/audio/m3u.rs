@@ -56,6 +56,12 @@ pub(crate) fn parse(base: &str, text: &str) -> Result<Vec<RemoteEntry>> {
     // `.m3u8` files often start with a byte order mark, which would make the header an entry.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for line in text.lines().map(str::trim) {
+        // Only HLS uses these tags. Its entries are stream variants or short segments of a
+        // moving window, which would fail to decode or play once and go stale.
+        ensure!(
+            !line.starts_with("#EXT-X-"),
+            "HLS streams are not supported; use the station's MP3, AAC or Ogg address"
+        );
         if let Some(info) = line.strip_prefix("#EXTINF:") {
             // `#EXTINF:<seconds>,<title>`: the title is everything after the first comma.
             title = info
