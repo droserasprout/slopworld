@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
-use starlark::values::{AllocValue, Value};
+use starlark::values::Value;
 
 use super::decl::FlowDecl;
 use super::values::from_json;
@@ -146,13 +146,4 @@ fn answer(eval: &mut Evaluator, name: &str, args: Json) -> starlark::Result<Json
             Err(starlark::Error::new_other(anyhow::anyhow!(SUSPEND)))
         }
     }
-}
-
-/// Allocates a typed result; kept beside `invoke_as` so API functions read alike.
-#[expect(
-    dead_code,
-    reason = "no API function allocates its result through it yet"
-)]
-pub(crate) fn alloc<'v, T: AllocValue<'v>>(eval: &Evaluator<'v, '_, '_>, value: T) -> Value<'v> {
-    eval.heap().alloc(value)
 }

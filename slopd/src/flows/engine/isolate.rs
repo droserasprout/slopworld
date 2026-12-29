@@ -359,29 +359,8 @@ async fn parts_with(runner: &Runner<'_>, request: &CheckRequest<'_>) -> CheckPar
     }
 }
 
-/// The flow `entry`'s test file in a child; a child that did not reply is a test-file error.
-#[expect(
-    dead_code,
-    reason = "the flow store's test route (M2 wave 2a) runs saved tests"
-)]
-pub(crate) async fn run_tests_isolated(
-    sources: &Sources,
-    entry: &str,
-    test_text: &str,
-) -> Result<Vec<TestResult>, TestFileError> {
-    tests_with(&Runner::shared(), sources, entry, test_text).await
-}
-
-async fn tests_with(
-    runner: &Runner<'_>,
-    sources: &Sources,
-    entry: &str,
-    test_text: &str,
-) -> Result<Vec<TestResult>, TestFileError> {
-    test_parts(runner, sources, entry, test_text).await.0
-}
-
-/// The tests' results, and why their child gave none.
+/// The flow `entry`'s test file in a child: the tests' results, and why the child gave none. A
+/// child that did not reply is a test-file error.
 async fn test_parts(
     runner: &Runner<'_>,
     sources: &Sources,
