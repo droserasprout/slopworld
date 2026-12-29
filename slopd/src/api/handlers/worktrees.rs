@@ -117,10 +117,7 @@ pub(crate) async fn create_worktree(
             if !q.path.is_empty() {
                 super::guard_admin(&m, &cap, "register an external checkout").await?;
             }
-            let project = Workers::new(&m)
-                .project_in_scope(&caller, &q.project, scope)
-                .await
-                .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+            let project = requested_project(&m, &caller, &q.project, scope).await?;
             let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
             Ok((project, actor))
         })
@@ -165,10 +162,7 @@ pub(crate) async fn remove_worktree(
                 )
                 .await?;
             }
-            let project = Workers::new(&m)
-                .project_in_scope(&caller, &q.project, scope)
-                .await
-                .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+            let project = requested_project(&m, &caller, &q.project, scope).await?;
             let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
             Ok((project, actor))
         })
@@ -217,10 +211,7 @@ pub(crate) async fn land_worktree(
                 )
                 .await?;
             }
-            let project = Workers::new(&m)
-                .project_in_scope(&caller, &q.project, scope)
-                .await
-                .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+            let project = requested_project(&m, &caller, &q.project, scope).await?;
             // The lander's identity as admitted: board edits and the receipt record it.
             let actor = crate::application::flow_events::admitted(&m.sessions, &cap, &caller).await;
             Ok((project, actor))
@@ -264,10 +255,7 @@ pub(crate) async fn rename_worktree(
 ) -> ApiResult<wire::Worktree> {
     let scope = require_manage(&m, &cap).await?;
     let caller = worktree_principal(&cap, &headers)?;
-    let project = Workers::new(&m)
-        .project_in_scope(&caller, &q.project, scope)
-        .await
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let project = requested_project(&m, &caller, &q.project, scope).await?;
 
     let req: crate::application::worktrees::WorktreeRequest = domain(req)?;
     let worktree = Worktrees::new(&m)
@@ -295,7 +283,7 @@ pub(crate) async fn preview_worktree(
 
 /// Worktrees belong to projects, so root requests need no agent or worker owner.
 /// Scoped requests act as the grantor, within its permissions, regardless of the session header.
-fn worktree_principal(
+pub(super) fn worktree_principal(
     cap: &Cap,
     headers: &HeaderMap,
 ) -> Result<String, crate::api::protobuf::ApiError> {
@@ -380,8 +368,9 @@ async fn require_manage(
     }
 }
 
-/// Every agent reads its own project's worktrees; one that manages every project's reads those.
-async fn readable_project(
+/// Every agent reads its own project's worktrees and checks; one that manages every project's
+/// worktrees reads those too.
+pub(super) async fn readable_project(
     m: &App,
     cap: &Cap,
     caller: &str,
@@ -392,6 +381,16 @@ async fn readable_project(
         .worktree_scope(cap)
         .await
         .max(ProjectScope::Project);
+    requested_project(m, caller, requested, scope).await
+}
+
+/// The project a request names, or the caller's own when it names none, within `scope`.
+pub(super) async fn requested_project(
+    m: &App,
+    caller: &str,
+    requested: &str,
+    scope: ProjectScope,
+) -> Result<String, crate::api::protobuf::ApiError> {
     Workers::new(m)
         .project_in_scope(caller, requested, scope)
         .await

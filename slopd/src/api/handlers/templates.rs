@@ -71,10 +71,7 @@ pub(crate) async fn list_spawnable_templates(
                 .await
                 .map_or(ProjectScope::Deny, |permissions| permissions.spawn)
         };
-        let project = Workers::new(&m)
-            .project_in_scope(&caller, project, spawn)
-            .await
-            .map_err(|error| err(StatusCode::BAD_REQUEST, error))?;
+        let project = super::worktrees::requested_project(&m, &caller, project, spawn).await?;
         let config = m.sessions.config().await;
         return reply(json!({
             "templates": m.services.templates.list()
