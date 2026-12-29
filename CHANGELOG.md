@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Spotify on **This device** stayed silent for the first track you started.
 - Temporary projects refuse directories in `/tmp` that belong to another user, and errands start in an empty one.
 - Questions of a renamed agent show its new name.
+- Changing one setting no longer applies other edits made in `config.toml` while the daemon runs.
 - Radio stations with an HLS address say that HLS is not supported.
 - Agents could not start in a checkout with `$` in its path.
 - `slopctl` escapes control characters in cards, tasks and logs.

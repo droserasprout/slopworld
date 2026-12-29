@@ -24,21 +24,39 @@ pub(crate) fn replace(old: &Config, text: &str) -> Result<PreparedSettings> {
     prepare(old, document)
 }
 
+/// Apply `patch` to the accepted settings, and to the file on its own: the file may hold
+/// edits made since startup, which stay there and wait for the next start.
 /// JSON-to-TOML conversion remains at the API boundary. Explicit false, zero,
 /// empty strings and arrays are values; only absent keys mean unchanged.
 pub(crate) fn patch(old: &Config, text: &str, patch: toml::Value) -> Result<PreparedSettings> {
-    let toml::Value::Table(patch) = patch else {
+    let toml::Value::Table(mut patch) = patch else {
         bail!("root settings must be a table");
     };
     reject_workspace(patch.keys().map(String::as_str))?;
     let mut document = parse(text)?;
     reject_workspace(document.as_table().iter().map(|(key, _)| key))?;
-    // Startup clamps oversized stored intervals only in memory; persist the clamp so an
-    // unrelated edit is not refused for it.
+    // A redacted token means unchanged, also for a new one that waits in the file.
+    drop_redacted_token(&mut patch);
+
+    let mut accepted = toml::Table::try_from(&old.settings)?;
+    merge_values(&mut accepted, patch.clone());
+    let mut candidate = old.clone();
+    candidate.settings = accepted
+        .try_into()
+        .map_err(|error: toml::de::Error| secret_toml::Error::new(error.message(), None, ""))
+        .context("decoding root settings")?;
+
+    restore_redacted_token(old, &mut document);
+    // Startup clamps oversized stored intervals only in memory; persist the clamp too.
     clamp_stored_usage_intervals(&mut document);
-    let defaults = toml::Value::try_from(&old.settings)?;
+    // What the file leaves out has the value it would start with, not the accepted one.
+    let waiting = decode(&document);
+    let defaults = toml::Value::try_from(waiting.as_ref().unwrap_or(&old.settings))?;
     merge(document.as_table_mut(), patch, defaults.as_table());
-    prepare(old, document)
+    Ok(PreparedSettings {
+        candidate,
+        text: document.to_string(),
+    })
 }
 
 fn parse(text: &str) -> Result<DocumentMut> {
@@ -49,26 +67,44 @@ fn parse(text: &str) -> Result<DocumentMut> {
 
 fn prepare(old: &Config, mut document: DocumentMut) -> Result<PreparedSettings> {
     reject_workspace(document.as_table().iter().map(|(key, _)| key))?;
-    let mut settings: Settings =
-        secret_toml::from_str(&document.to_string()).context("decoding root settings")?;
-    if settings.daemon.token == TOKEN_REDACTED {
-        settings.daemon.token.clone_from(&old.daemon.token);
-        let token = document
-            .get_mut("daemon")
-            .and_then(|daemon| daemon.get_mut("token"))
-            .context("missing daemon token")?;
-        replace_value(token, toml_edit::value(settings.daemon.token.as_str()));
-    }
+    restore_redacted_token(old, &mut document);
     let mut candidate = old.clone();
-    candidate.settings = settings;
+    candidate.settings = decode(&document)?;
     Ok(PreparedSettings {
         candidate,
         text: document.to_string(),
     })
 }
 
-/// Merge `patch` into the user's table. A key the document lacks starts from its accepted
-/// value in `defaults`: a valid sparse root can omit a whole defaulted section (a map with
+fn decode(document: &DocumentMut) -> Result<Settings> {
+    secret_toml::from_str(&document.to_string()).context("decoding root settings")
+}
+
+fn restore_redacted_token(old: &Config, document: &mut DocumentMut) {
+    if let Some(token) = document
+        .get_mut("daemon")
+        .and_then(Item::as_table_like_mut)
+        .and_then(|daemon| daemon.get_mut("token"))
+        .filter(|token| token.as_str() == Some(TOKEN_REDACTED))
+    {
+        replace_value(token, toml_edit::value(old.daemon.token.as_str()));
+    }
+}
+
+fn drop_redacted_token(patch: &mut toml::Table) {
+    let Some(toml::Value::Table(daemon)) = patch.get_mut("daemon") else {
+        return;
+    };
+    if daemon.get("token").and_then(toml::Value::as_str) == Some(TOKEN_REDACTED) {
+        daemon.remove("token");
+        if daemon.is_empty() {
+            patch.remove("daemon");
+        }
+    }
+}
+
+/// Merge `patch` into the user's table. A key the document lacks starts from its value in
+/// `defaults`: a valid sparse root can omit a whole defaulted section (a map with
 /// default entries, say), and a leaf added alone must not drop the rest of that section.
 fn merge(base: &mut dyn TableLike, patch: toml::Table, defaults: Option<&toml::Table>) {
     for (key, value) in patch {

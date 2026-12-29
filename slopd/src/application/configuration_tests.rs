@@ -328,6 +328,43 @@ async fn configuration_entry_points_preserve_notification_scope() {
 }
 
 #[tokio::test]
+async fn a_patch_does_not_apply_edits_that_wait_in_the_file() {
+    let manager = test_manager(Config::default());
+    let accepted = manager.config().await;
+    let saved = std::fs::read_to_string(manager.cfg_path()).unwrap();
+    let mut waiting: toml::Value = toml::from_str(&saved).unwrap();
+    waiting["daemon"]["token"] = "rotated-offline".into();
+    waiting["daemon"]["usage_poll_secs"] = 61.into();
+    std::fs::write(
+        manager.cfg_path(),
+        format!("# mine\n{}", toml::to_string(&waiting).unwrap()),
+    )
+    .unwrap();
+
+    manager
+        .configuration()
+        .patch_config(serde_json::json!({"daemon": {"claude_credentials": "changed"}}))
+        .await
+        .unwrap();
+    let now = manager.config().await;
+    assert_eq!(now.daemon.claude_credentials, "changed");
+    assert_eq!(now.daemon.usage_poll_secs, accepted.daemon.usage_poll_secs);
+    assert_eq!(now.daemon.token, accepted.daemon.token);
+    assert_eq!(manager.config_authority.auth_generation(), 0);
+
+    // The next start takes them all.
+    assert!(
+        std::fs::read_to_string(manager.cfg_path())
+            .unwrap()
+            .starts_with("# mine\n")
+    );
+    let next = Config::load(manager.cfg_path()).await.unwrap();
+    assert_eq!(next.daemon.claude_credentials, "changed");
+    assert_eq!(next.daemon.usage_poll_secs, 61);
+    assert_eq!(next.daemon.token, "rotated-offline");
+}
+
+#[tokio::test]
 async fn document_save_does_not_acknowledge_an_external_library_revision() {
     let manager = test_manager(Config::default());
     let accepted = manager

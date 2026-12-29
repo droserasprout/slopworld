@@ -94,6 +94,10 @@ fn unrelated_patch_persists_the_startup_clamp_but_a_patched_oversized_interval_i
     let max = crate::config::MAX_USAGE_POLL_SECS;
     let mut old = workspace();
     old.daemon.usage_poll_secs = max;
+    old.daemon.usage_items.insert(
+        "claude".into(),
+        toml::from_str(&format!("interval_secs = {max}")).unwrap(),
+    );
     let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 99999999999\n[daemon.usage_items.claude]\ninterval_secs = 99999999999\n";
     let patch = toml::from_str("[daemon]\nclaude_credentials = '/c'\n").unwrap();
     let prepared = document::patch(&old, text, patch).unwrap();
@@ -259,6 +263,77 @@ fn a_leaf_added_to_an_omitted_section_keeps_the_rest_of_its_accepted_value() {
     assert_eq!(items["claude_session"].interval_secs, Some(600));
     assert!(items["codex"].poll);
     assert!(prepared.text.starts_with(text), "{}", prepared.text);
+}
+
+#[test]
+fn a_patch_leaves_waiting_edits_in_the_file_and_out_of_the_candidate() {
+    let mut old = workspace();
+    old.daemon.usage_poll_secs = 60;
+    old.daemon.usage_items.insert(
+        "claude_session".into(),
+        toml::from_str("poll = true\ninterval_secs = 600").unwrap(),
+    );
+    // Edited since startup: a value, a new token, and a section taken out.
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'next' # new\nusage_poll_secs = 9 # faster\n[extension]\nkeep = 'yes'\n";
+    let patch = toml::from_str(
+        "[daemon]\nclaude_credentials = '/c'\n[daemon.usage_items.codex]\npoll = true\n",
+    )
+    .unwrap();
+    let prepared = document::patch(&old, text, patch).unwrap();
+
+    let mut expected = old.settings.clone();
+    expected.daemon.claude_credentials = "/c".into();
+    expected
+        .daemon
+        .usage_items
+        .insert("codex".into(), toml::from_str("poll = true").unwrap());
+    assert_eq!(
+        toml::Value::try_from(&prepared.candidate.settings).unwrap(),
+        toml::Value::try_from(&expected).unwrap()
+    );
+
+    assert!(
+        prepared.text.contains("token = 'next' # new\n"),
+        "{}",
+        prepared.text
+    );
+    assert!(prepared.text.contains("usage_poll_secs = 9 # faster\n"));
+    assert!(prepared.text.contains("keep = 'yes'\n"));
+    let next: Settings = toml::from_str(&prepared.text).unwrap();
+    assert_eq!(next.daemon.claude_credentials, "/c");
+    assert!(next.daemon.usage_items["codex"].poll);
+    assert!(!next.daemon.usage_items.contains_key("claude_session"));
+}
+
+#[test]
+fn a_redacted_token_in_a_patch_changes_neither_the_token_nor_one_that_waits() {
+    let old = workspace();
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'next'\n";
+    let redacted = toml::from_str(&format!(
+        "[daemon]\ntoken = '{}'\n",
+        crate::config::TOKEN_REDACTED
+    ))
+    .unwrap();
+    let prepared = document::patch(&old, text, redacted).unwrap();
+    assert_eq!(prepared.candidate.daemon.token, "secret");
+    assert_eq!(prepared.text, text);
+
+    let rotation = toml::from_str("[daemon]\ntoken = 'rotated'\n").unwrap();
+    let prepared = document::patch(&old, text, rotation).unwrap();
+    assert_eq!(prepared.candidate.daemon.token, "rotated");
+    let saved: Settings = toml::from_str(&prepared.text).unwrap();
+    assert_eq!(saved.daemon.token, "rotated");
+}
+
+#[test]
+fn a_waiting_edit_with_a_wrong_value_does_not_block_a_patch() {
+    let old = workspace();
+    let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 'often'\n";
+    let patch = toml::from_str("[daemon]\nclaude_credentials = '/c'\n").unwrap();
+    let prepared = document::patch(&old, text, patch).unwrap();
+    assert_eq!(prepared.candidate.daemon.claude_credentials, "/c");
+    assert!(prepared.text.contains("usage_poll_secs = 'often'\n"));
+    assert!(prepared.text.contains("claude_credentials = \"/c\"\n"));
 }
 
 #[test]

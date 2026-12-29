@@ -6,7 +6,8 @@ an absent key takes its default. Workspace records live elsewhere ([Paths and fi
 Edit settings in **Settings** (**General > Configuration** shows the whole file) or with
 `slopctl config set KEY VALUE` ([Configuration](slopctl.md#configuration)). Changes apply
 at once; `daemon.bind` needs a daemon restart. Stop the daemon before editing the file
-by hand: it reads it only at startup.
+by hand: it reads it only at startup. Edits made while it runs stay in the file and wait
+for the next start, also when you change another setting meanwhile.
 
 ## `[daemon]`
 
