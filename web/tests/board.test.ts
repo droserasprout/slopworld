@@ -28,6 +28,7 @@ import {
   linkReady,
   linkSuggestions,
   moveChangesNothing,
+  oneLine,
   priorityLabel,
   resolveCard,
   shownBoard,
@@ -353,5 +354,11 @@ describe("archived cards", () => {
     expect(findCard([archived], "mid")?.card.archivedMs).toBe(2000n);
     expect(findCard([archived], "live")?.board.id).toBe("b");
     expect(findCard([archived], "gone")).toBeUndefined();
+  });
+});
+
+describe("oneLine", () => {
+  it("joins what the daemon refuses in a title", () => {
+    expect(oneLine(" Fix the\r\n  board\tnow \n")).toBe("Fix the board now");
   });
 });

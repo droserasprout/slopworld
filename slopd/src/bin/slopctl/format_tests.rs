@@ -115,3 +115,29 @@ fn hostile_text_is_escaped_but_line_breaks_stay_where_allowed() {
     assert_eq!(one_line("a\nb\r"), "a\\nb\\r");
     assert_eq!(terminal_safe("plain é text"), "plain é text");
 }
+
+#[test]
+fn program_output_loses_its_colors_and_carriage_returns() {
+    assert_eq!(
+        plain("\u{1b}[1;31merror\u{1b}[0m: no\r\nnext\rover"),
+        "error: no\nnext\\rover"
+    );
+}
+
+#[test]
+fn an_unterminated_sequence_hides_no_later_line() {
+    for start in ["\u{1b}]0;title", "\u{1b}P", "\u{1b}_"] {
+        assert_eq!(plain(&format!("ok {start}\nFAILED\n")), "ok \nFAILED\n");
+    }
+}
+
+#[test]
+fn json_escapes_what_serde_leaves_raw_and_reads_back_the_same() {
+    let value = json!({ "text": "a\u{9b}31m\u{7f}\u{202e}\u{1b}é\n" });
+    let printed = json_safe(&serde_json::to_string_pretty(&value).unwrap());
+    assert!(
+        !printed.chars().any(|c| c != '\n' && hostile(c)),
+        "{printed}"
+    );
+    assert_eq!(serde_json::from_str::<Value>(&printed).unwrap(), value);
+}

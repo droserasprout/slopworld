@@ -1,7 +1,7 @@
 //! Check run requests: start, list, and print a log. The daemon owns which checks a change
 //! needs, the sandbox and the verdicts; `--wait` polls the run list until they end.
 
-use super::super::format::print_json;
+use super::super::format::{plain, print_json};
 use super::super::http::{Endpoint, request};
 use super::common::encode_component;
 use crate::shared::protocol::routes;
@@ -93,7 +93,7 @@ pub(super) fn run(
             if value.get("truncated").and_then(Value::as_bool) == Some(true) {
                 out!("(earlier output left out)");
             }
-            out!("{}", text(&value, "text").trim_end_matches('\n'));
+            out!("{}", plain(text(&value, "text").trim_end_matches('\n')));
             Ok(())
         }
     }

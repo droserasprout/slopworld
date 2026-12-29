@@ -421,3 +421,8 @@ export function initials(name: string): string {
   const letters = parts.length > 1 ? parts[0]![0]! + parts[1]![0]! : (parts[0] ?? name).slice(0, 2);
   return letters.toUpperCase();
 }
+
+/** A pasted title on one line; the daemon refuses line breaks and tabs in names. */
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}

@@ -95,10 +95,12 @@ async fn card_write(app: &Application, ctx: &RunContext, call: &Call) -> Result<
             let column = Some(text(call, "column"))
                 .filter(|c| !c.is_empty())
                 .unwrap_or("backlog");
+            let title = text(call, "title").trim();
+            crate::application::boards::check_title(title)?;
             let card = values::Card {
                 id: id(ctx),
                 key: format!("DRY-{}", ctx.index),
-                title: text(call, "title").to_owned(),
+                title: title.to_owned(),
                 column: column.to_owned(),
                 column_name: column.to_owned(),
                 assignee: agent_name(&args["assignee"]),

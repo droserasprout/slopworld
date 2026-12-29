@@ -1,6 +1,6 @@
 //! Board output: aligned text for people, the wire shapes with `--json`. `board`
 //! resolves references and edits; this module only renders what it resolved.
-use super::super::format::{age, print_json};
+use super::super::format::{age, one_line, print_json};
 use crate::shared::wire::{
     BoardCard, BoardCatalog, BoardColumn, BoardComment, BoardLink, ProjectBoard,
 };
@@ -24,7 +24,7 @@ pub(super) fn list(catalog: &BoardCatalog, json_output: bool) {
             "{}  {}  {}  {cards} cards{archived}",
             board.id,
             board.prefix,
-            board.name
+            one_line(&board.name)
         );
     }
 }
@@ -84,7 +84,11 @@ fn shorten(card: &mut Value, full: bool) {
 pub(super) fn board_lines(board: &ProjectBoard, view: &BoardView<'_>) -> String {
     let mut out = String::new();
     let archived = if board.archived { "  (archived)" } else { "" };
-    out.push_str(&format!("{}  {}{archived}\n", board.name, board.prefix));
+    out.push_str(&format!(
+        "{}  {}{archived}\n",
+        one_line(&board.name),
+        board.prefix
+    ));
     let width = board
         .columns
         .iter()
@@ -107,7 +111,7 @@ pub(super) fn board_lines(board: &ProjectBoard, view: &BoardView<'_>) -> String 
         };
         out.push_str(&format!(
             "\n{} ({}){role}\n",
-            column.name,
+            one_line(&column.name),
             column.cards.len()
         ));
         let shown = if view.filtered || view.whole {
@@ -123,7 +127,7 @@ pub(super) fn board_lines(board: &ProjectBoard, view: &BoardView<'_>) -> String 
             out.push_str(&format!(
                 "  {} more; `board show --column '{}'` lists all\n",
                 column.cards.len() - shown,
-                column.name
+                one_line(&column.name)
             ));
         }
     }
@@ -207,7 +211,7 @@ fn card_traits(card: &BoardCard) -> String {
         let noun = if count == 1 { "comment" } else { "comments" };
         line.push_str(&format!("  {count} {noun}"));
     }
-    line
+    one_line(&line)
 }
 
 /// Archived cards as `board show --archived` lists them: key, the column each left, when.
@@ -244,7 +248,7 @@ pub(super) fn archived_lines(
 ) -> String {
     let mut out = format!(
         "{}  {}  archived ({})\n",
-        board.name,
+        one_line(&board.name),
         board.prefix,
         cards.len()
     );
@@ -254,7 +258,7 @@ pub(super) fn archived_lines(
         out.push_str(&format!(
             "  {:key$}  {:column$}  {}  {}\n",
             card.key,
-            from.name,
+            one_line(&from.name),
             local_date(card.archived_ms),
             card_traits(card)
         ));
@@ -294,7 +298,12 @@ pub(super) fn card_summary(
     if json_output {
         print_json(&card_json(board, column, card));
     } else {
-        outln!("{}  {}  {}", card.key, column.name, card_traits(card));
+        outln!(
+            "{}  {}  {}",
+            card.key,
+            one_line(&column.name),
+            card_traits(card)
+        );
     }
 }
 
@@ -309,7 +318,7 @@ pub(super) fn new_card(
         print_json(&card_json(board, column, card));
     } else {
         outln!("{}", card.key);
-        outln!("{}  {}", column.name, card_traits(card));
+        outln!("{}  {}", one_line(&column.name), card_traits(card));
     }
 }
 
@@ -362,10 +371,10 @@ pub(super) fn card_lines(
     view: CardView,
 ) -> String {
     let mut out = String::new();
-    out.push_str(&format!("{}  {}\n", card.key, card.title));
+    out.push_str(&format!("{}  {}\n", card.key, one_line(&card.title)));
     let field = |out: &mut String, name: &str, value: &str| {
         if !value.is_empty() {
-            out.push_str(&format!("{name:<10}{value}\n"));
+            out.push_str(&format!("{name:<10}{}\n", one_line(value)));
         }
     };
     field(
@@ -391,16 +400,16 @@ pub(super) fn card_lines(
     }
     section(&mut out, "Checklist", &card.checklist, |item| {
         let mark = if item.done { "x" } else { " " };
-        format!("[{mark}] {}  {}", item.id, item.text)
+        format!("[{mark}] {}  {}", item.id, one_line(&item.text))
     });
     section(&mut out, "Links", &card.links, |link| {
-        format!("{}  {}", link.kind, link_target(catalog, link))
+        one_line(&format!("{}  {}", link.kind, link_target(catalog, link)))
     });
     section(&mut out, "Pictures", &card.attachments, |picture| {
-        format!(
+        one_line(&format!(
             "{}  {}  {} bytes  {}",
             picture.id, picture.name, picture.size, picture.author
-        )
+        ))
     });
     comments(&mut out, &card.comments, view.comments);
     if view.activity {
@@ -471,7 +480,7 @@ fn comments(out: &mut String, comments: &[BoardComment], whole: usize) {
 /// Comment and activity entries: ID, author and age, then the text indented below.
 fn entry(id: i64, author: &str, timestamp_ms: i64, text: &str) -> String {
     let when = age(u64::try_from(timestamp_ms).unwrap_or_default());
-    let mut line = format!("{id}  {author}  {when}");
+    let mut line = one_line(&format!("{id}  {author}  {when}"));
     for text_line in text.trim_end().lines() {
         line.push_str(&format!("\n    {text_line}"));
     }

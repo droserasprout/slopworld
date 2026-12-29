@@ -5,7 +5,7 @@
 //! inputs; `flow_text` formats replies.
 
 use super::super::HOST;
-use super::super::format::{one_line, print_json, terminal_safe};
+use super::super::format::{one_line, print_json};
 use super::super::http::{Endpoint, FailureKind, TIMEOUTS, request, send};
 use super::common::encode_component;
 use super::flow_inputs::{Required, inputs_json, parse_flags};
@@ -401,7 +401,7 @@ impl Flows<'_> {
             decode(value)
         } else {
             let typed = decode(value)?;
-            outln!("{}", terminal_safe(&render(&typed)));
+            outln!("{}", render(&typed));
             Ok(typed)
         }
     }

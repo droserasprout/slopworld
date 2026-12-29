@@ -15,6 +15,22 @@ fn required(value: &str, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// A name shown on one line: a break or an escape in it would forge or garble that line in
+/// lists that people and agents read.
+fn single_line(value: &str, what: &str) -> Result<()> {
+    required(value, what)?;
+    ensure!(
+        !value.chars().any(char::is_control),
+        "{what} cannot contain line breaks or control characters"
+    );
+    Ok(())
+}
+
+/// What a card's title must be, once trimmed; a flow's dry run asks without an edit.
+pub(crate) fn check_title(title: &str) -> Result<()> {
+    single_line(title, "card title")
+}
+
 /// Who makes an edit, and the worktrees of the edited board's project that a worktree
 /// link may name. Boards never read worktree records; the caller hands them in.
 /// `author` is what card activity and comments show, `actor` what flow events record;
@@ -150,6 +166,13 @@ fn perform(
             "destination card is archived"
         );
     }
+    if matches!(
+        action,
+        Action::AddCard | Action::Title | Action::AddColumn | Action::RenameColumn
+    ) {
+        // A name built from command output often ends in a line break.
+        resolved.text = resolved.text.trim().to_owned();
+    }
     let e = &resolved;
     match action {
         Action::SetPrefix => {
@@ -171,7 +194,7 @@ fn perform(
             )?;
         }
         Action::AddColumn => {
-            required(&e.text, "column name")?;
+            single_line(&e.text, "column name")?;
             let position = column_position(tx, e)?;
             tx.execute(
                 "INSERT INTO columns(id,board,position,name) VALUES(?,?,?,?)",
@@ -278,7 +301,7 @@ fn add_card(
 ) -> Result<String> {
     let author = editor.author.as_str();
     ensure_column(tx, e)?;
-    required(&e.text, "card title")?;
+    check_title(&e.text)?;
     let position = card_position(tx, e)?;
     let id = uuid::Uuid::new_v4().to_string();
     let number: i64 = tx.query_row(
@@ -426,7 +449,7 @@ fn edit_column(
     ensure_column(tx, e)?;
     match action {
         Action::RenameColumn => {
-            required(&e.text, "column name")?;
+            single_line(&e.text, "column name")?;
             tx.execute(
                 "UPDATE columns SET name=? WHERE id=?",
                 params![e.text, e.column],
@@ -569,7 +592,7 @@ fn edit_card(
     let mut unlabeled = None;
     match action {
         Action::Title => {
-            required(&e.text, "card title")?;
+            check_title(&e.text)?;
             // Unchanged saves (an editor blur) must not record activity.
             tx.execute(
                 "UPDATE cards SET title=?1 WHERE id=?2 AND title IS NOT ?1",
@@ -1019,7 +1042,7 @@ const LABEL_LIMIT: usize = 40;
 
 fn label(text: &str) -> Result<&str> {
     let label = text.trim();
-    required(label, "label")?;
+    single_line(label, "label")?;
     ensure!(
         label.chars().count() <= LABEL_LIMIT,
         "labels are at most {LABEL_LIMIT} characters"

@@ -760,3 +760,23 @@ fn each_command_reads_only_the_cards_it_needs() {
         "card=SW-1,a%20b&archived=true"
     );
 }
+
+#[test]
+fn a_line_break_in_stored_text_cannot_start_a_line_of_its_own() {
+    let mut catalog = catalog();
+    let card = &mut catalog.boards[0].columns[0].cards[0];
+    card.title = "Fix it\n  SW-99  Forged".into();
+    card.labels = vec!["a\nb".into()];
+    let board = &catalog.boards[0];
+    let text = board_text::board_lines(board, &BoardView::default());
+    assert!(
+        text.contains("Fix it\\n  SW-99  Forged  #a\\nb\n"),
+        "{text}"
+    );
+    let detail = board_text::card_lines(
+        &catalog,
+        (board, &board.columns[0], &board.columns[0].cards[0]),
+        VIEW,
+    );
+    assert!(!detail.contains("\n  SW-99"), "{detail}");
+}

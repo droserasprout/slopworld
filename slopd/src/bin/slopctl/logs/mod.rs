@@ -130,8 +130,8 @@ pub(crate) fn write_log_line<W: Write>(output: &mut W, line: &str, json: bool) -
     if json {
         let value = json!({ "source": SOURCE, "line": line });
         let encoded = serde_json::to_string(&value).map_err(|e| io::Error::other(e.to_string()))?;
-        writeln!(output, "{encoded}")
+        writeln!(output, "{}", crate::format::json_safe(&encoded))
     } else {
-        writeln!(output, "{line}")
+        writeln!(output, "{}", crate::format::plain(line))
     }
 }

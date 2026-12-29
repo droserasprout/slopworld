@@ -38,6 +38,7 @@ import {
   linkLabel,
   linkReady,
   linkSuggestions,
+  oneLine,
   PRIORITIES,
   priorityLabel,
   resolveCard,
@@ -136,7 +137,8 @@ export function CardWindow(props: {
   const [titleUnsaved, setTitleUnsaved] = createSignal(false);
   // The field's text, not `title()`: Escape blurs before the cleared draft is readable.
   const saveTitle = (field: string) => {
-    const text = field.trim();
+    // Leaving an untouched older title that has a line break must not rewrite it.
+    const text = field === props.card.title ? field : oneLine(field);
     const settle = () => {
       setTitleDraft(null);
       setTitleUnsaved(false);

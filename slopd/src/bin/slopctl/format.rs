@@ -10,7 +10,8 @@ pub(crate) fn emit(v: &Value, json: bool) {
 }
 
 pub(crate) fn print_json(v: &Value) {
-    outln!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+    let json = serde_json::to_string_pretty(v).unwrap_or_default();
+    crate::stdout::write_raw(&json_safe(&json), true);
 }
 
 pub(crate) fn print_value(v: &Value) {
@@ -160,9 +161,36 @@ pub(crate) fn age(ms: u64) -> String {
 /// Text from other parties (agents, flows, card authors) made safe to print: control
 /// characters and bidirectional overrides, which could erase or reorder what the terminal
 /// shows, are written as escapes such as `\u{1b}`. Line breaks and tabs stay. JSON output
-/// is printed raw; serde already escapes controls there.
+/// has its own escapes, see [`json_safe`].
 pub(crate) fn terminal_safe(text: &str) -> String {
-    escape(text, |c| c == '\n' || c == '\t')
+    escape(&text.replace("\r\n", "\n"), |c| c == '\n' || c == '\t')
+}
+
+/// Program output for the terminal: without its colors and cursor moves, the rest escaped.
+/// Line by line, because an unterminated sequence swallows the rest of what is stripped.
+pub(crate) fn plain(text: &str) -> String {
+    let lines: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            let line = line.strip_suffix('\r').unwrap_or(line);
+            terminal_safe(&anstream::adapter::strip_str(line).to_string())
+        })
+        .collect();
+    lines.join("\n")
+}
+
+/// Encoded JSON with the characters serde leaves raw (DEL, C1 and bidirectional marks) as
+/// `\uXXXX`. They occur only inside strings, and all fit one such escape.
+pub(crate) fn json_safe(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c != '\n' && hostile(c) {
+            out.push_str(&format!("\\u{:04x}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// [`terminal_safe`] for a field shown on one line: line breaks are escaped too, so a

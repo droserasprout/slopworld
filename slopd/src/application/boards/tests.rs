@@ -1246,3 +1246,54 @@ async fn edit_replies_carry_only_what_the_edit_touched() {
     assert_eq!(cards(&full), ["Elsewhere", "Second"]);
     assert_eq!(full.revision, removed.revision);
 }
+
+#[tokio::test]
+async fn names_shown_on_one_line_refuse_control_characters() {
+    let path = std::env::temp_dir().join(format!("boards-{}.sqlite3", uuid::Uuid::new_v4()));
+    let store = Store::new(path.clone());
+    let projects = vec![("root".into(), "Root".into())];
+    let catalog = enable_project_boards(&store, &projects).await;
+    let column = catalog.boards[0].columns[0].id.clone();
+    let edit = |action: &str, text: &str| BoardEdit {
+        action: action.into(),
+        board: "root".into(),
+        column: column.clone(),
+        text: text.into(),
+        ..Default::default()
+    };
+    for refused in [
+        edit("add-card", "One\n  SW-9  Forged"),
+        edit("add-column", "Late\u{1b}[2K"),
+        edit("rename-column", "Now\rLater"),
+        BoardEdit {
+            labels: vec!["a\nb".into()],
+            ..edit("add-card", "Labelled")
+        },
+    ] {
+        let error = store
+            .run(projects.clone(), Some((refused, "a".into())))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("control characters"), "{error}");
+    }
+    // Command output often ends in a line break, which is no part of the name.
+    let trimmed = store
+        .run(
+            projects.clone(),
+            Some((edit("add-card", " Built \n"), "a".into())),
+        )
+        .await
+        .unwrap();
+    let cards = &trimmed.boards[0].columns[0].cards;
+    assert!(cards.iter().any(|card| card.title == "Built"));
+    // Longer text keeps its lines.
+    let described = BoardEdit {
+        description: "First\nSecond".into(),
+        ..edit("add-card", "Plain")
+    };
+    store
+        .run(projects, Some((described, "a".into())))
+        .await
+        .unwrap();
+    std::fs::remove_file(path).unwrap();
+}

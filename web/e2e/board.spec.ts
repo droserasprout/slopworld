@@ -361,6 +361,10 @@ test("the board adds, drags, searches and edits cards", async ({ page }) => {
   await entry.fill("Second card");
   await entry.press("Enter");
   await expect(card("Second card")).toBeVisible();
+  // A title pasted across a line break becomes one line.
+  await entry.fill("Pasted\ntitle");
+  await entry.press("Enter");
+  await expect(card("Pasted title")).toBeVisible();
   await entry.press("Escape");
   await expect(entry).toBeHidden();
 

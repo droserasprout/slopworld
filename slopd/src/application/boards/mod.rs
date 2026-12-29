@@ -5,7 +5,9 @@
 mod action;
 pub(crate) use action::Action;
 mod edits;
-pub(crate) use edits::{ATTACHMENT_LIMIT, Editor, ReviewHead, ReviewHeads, WorktreeTarget};
+pub(crate) use edits::{
+    ATTACHMENT_LIMIT, Editor, ReviewHead, ReviewHeads, WorktreeTarget, check_title,
+};
 mod landing;
 pub(crate) use landing::LandingCard;
 mod decisions;

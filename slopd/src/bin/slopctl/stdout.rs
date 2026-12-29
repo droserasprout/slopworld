@@ -3,6 +3,9 @@
 //! `print!` panics on a broken pipe (`slopctl task list | head`). SIGPIPE stays
 //! ignored rather than reset to its default, so `logs` still sees the broken
 //! pipe and stops the process it follows.
+//!
+//! Text often comes from other parties, so `out!` and `outln!` escape what could steer the
+//! reader's terminal. Only JSON, which has escapes of its own, is written as it is.
 
 use std::fmt;
 use std::io::{self, Write};
@@ -25,8 +28,13 @@ macro_rules! outln {
 }
 
 pub(crate) fn write(args: fmt::Arguments<'_>, newline: bool) {
+    write_raw(&crate::format::terminal_safe(&args.to_string()), newline);
+}
+
+/// Write text that needs no escaping.
+pub(crate) fn write_raw(text: &str, newline: bool) {
     let mut stdout = io::stdout().lock();
-    let result = stdout.write_fmt(args).and_then(|()| {
+    let result = stdout.write_all(text.as_bytes()).and_then(|()| {
         if newline {
             stdout.write_all(b"\n")
         } else {

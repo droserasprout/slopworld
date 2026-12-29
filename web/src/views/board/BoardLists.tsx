@@ -25,6 +25,7 @@ import {
   columnRoleItems,
   initials,
   labelHue,
+  oneLine,
   priorityLabel,
   roleLabel,
 } from "./boardModel";
@@ -454,8 +455,8 @@ function DragGhost(props: { state: DragState; columns: readonly ColumnView[] }):
 }
 
 /**
- * A one-field editor that saves on Enter (Shift+Enter is a newline when multiline),
- * closes on Escape, and with `keepOpen` clears for the next entry instead of closing.
+ * A one-line editor that saves on Enter (`multiline` only wraps long text), closes on Escape,
+ * and with `keepOpen` clears for the next entry instead of closing.
  */
 export function InlineEntry(props: {
   initial?: string;
@@ -476,7 +477,7 @@ export function InlineEntry(props: {
   // The field stays live while a save runs, so the next title or Escape is never lost.
   const commit = async () => {
     const typed = text();
-    const value = typed.trim();
+    const value = oneLine(typed);
     if (busy()) return;
     if (!value) {
       props.close();
@@ -502,7 +503,7 @@ export function InlineEntry(props: {
       event.stopPropagation();
       closing = true;
       props.close();
-    } else if (event.key === "Enter" && !event.shiftKey) {
+    } else if (event.key === "Enter") {
       event.preventDefault();
       void commit();
     }
