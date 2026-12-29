@@ -68,7 +68,10 @@ composes the task, optional card, project instructions, checkout and result inst
 and links the task and resolved worktree ID after spawn. It never moves or comments.
 
 Session start accepts only a newly queued launch task, including a direct start under the cap. The task
-record keeps that prompt for compaction. A restart never submits it again.
+record keeps the exact prompt and the byte offset of its closing instructions across
+reopens. A restart never submits it again. After compaction, only the recipient of an
+active task gets the prompt. Long prompts reserve room under the briefing limit for
+the closing instructions and a pointer to `slopctl worker-prompt` for the full snapshot.
 
 Other workers get `WORKER_PROMPT`, pointing them to `slopctl task accept`.
 

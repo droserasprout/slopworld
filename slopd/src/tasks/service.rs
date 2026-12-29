@@ -308,7 +308,13 @@ impl Tasks {
     }
     /// Persist acceptance and the exact prompt together. The history also
     /// distinguishes a newly queued spawn from a queued follow-up on restart.
-    pub(crate) fn accept_worker(&mut self, id: &str, who: &str, prompt: String) -> Result<Task> {
+    pub(crate) fn accept_worker(
+        &mut self,
+        id: &str,
+        who: &str,
+        prompt: String,
+        closing_start: usize,
+    ) -> Result<Task> {
         let entry = self.entry(id).context("Worker task disappeared")?;
         let mut task = entry.task;
         ensure!(
@@ -318,6 +324,7 @@ impl Tasks {
         let turn = task.turn.as_mut().context("Worker has no turn hook")?;
         turn.card_text = None;
         turn.prompt = prompt;
+        turn.closing_start = closing_start;
         task.record_update(Writer::DAEMON.into(), Status::Accepted, None);
         self.persist(task, entry.order, &Writer::Daemon)
     }

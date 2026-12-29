@@ -155,8 +155,8 @@ impl Participant {
     }
 }
 
-/// Characters of the one-line body a summary keeps: one more than the host's task list
-/// shows, so the list can still tell that the body goes on and cut it the same way.
+/// Keep one more character of the body and result than the host's list
+/// shows so it can mark rows that continue.
 const SUMMARY_CHARS: usize = 161;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -214,6 +214,9 @@ pub(crate) struct WorkerTurn {
     pub(crate) card_text: Option<String>,
     #[serde(default)]
     pub(crate) prompt: String,
+    /// Byte boundary before the generated closing instructions.
+    #[serde(default)]
+    pub(crate) closing_start: usize,
     pub(crate) id: String,
     pub(crate) reminded: bool,
     #[serde(default)]
@@ -345,6 +348,7 @@ impl Task {
         {
             *turn = WorkerTurn {
                 prompt: std::mem::take(&mut turn.prompt),
+                closing_start: turn.closing_start,
                 ..Default::default()
             };
         }

@@ -765,6 +765,25 @@ pub(crate) fn task_id_from_env() -> Option<String> {
 #[path = "task_tests.rs"]
 mod tests;
 
+pub(super) fn worker_prompt(
+    endpoint: &Endpoint,
+    session: &str,
+    task: Option<&str>,
+) -> Result<(), String> {
+    let task = task.ok_or("No launch task")?;
+    let reply = post_hook(
+        endpoint,
+        session,
+        &json!({"task":task, "event":"WorkerPrompt"}),
+    )?;
+    let text = reply
+        .get("prompt")
+        .and_then(Value::as_str)
+        .ok_or("No open worker prompt")?;
+    outln!("{text}");
+    Ok(())
+}
+
 /// Both apps send JSON on stdin. Stop requires JSON even for a no-op.
 pub(super) fn hook(endpoint: &Endpoint, session: &str, task: Option<&str>) -> Result<(), String> {
     let input: Value =

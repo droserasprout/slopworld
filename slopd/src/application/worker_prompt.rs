@@ -1,6 +1,7 @@
 //! Compose the first worker turn once, including on direct starts of queued workers.
 use crate::config::SessionCfg;
 use crate::session::SessionRuntime;
+use crate::shared::briefing::BRIEFING_LIMIT;
 use crate::tasks::{Status, Task};
 use anyhow::{Context, Result};
 
@@ -41,12 +42,12 @@ pub(crate) async fn initial(
         .await?;
         Some((tree.name, branch))
     };
-    let text = compose(&task, checkout, &project.instructions);
+    let (text, closing_start) = compose(&task, checkout, &project.instructions);
     let prompt = text.clone();
     let identity = session.state_id.clone();
     sessions
         .task_store()
-        .run(move |tasks| tasks.accept_worker(&task.id, &identity, prompt))
+        .run(move |tasks| tasks.accept_worker(&task.id, &identity, prompt, closing_start))
         .await?;
     Ok(Some(text))
 }
@@ -62,7 +63,7 @@ pub(super) fn compose(
     task: &Task,
     checkout: Option<(String, String)>,
     instructions: &str,
-) -> String {
+) -> (String, usize) {
     let mut text = task.body.clone();
     if let Some(card) = task
         .turn
@@ -77,6 +78,7 @@ pub(super) fn compose(
         text.push_str(instructions);
     }
     text.push_str("\n\n");
+    let mut closing_start = text.len();
     if let Some((name, branch)) = checkout {
         text.push_str(&format!("You are in the worktree {name}"));
         if branch != "HEAD" {
@@ -92,8 +94,60 @@ pub(super) fn compose(
     }
     if !task.result.is_empty() {
         text.push_str("\nSupply every required field with `");
-        text.push_str(&super::worker_turn::command(task));
+        let command = super::worker_turn::command(task);
+        // A declaration may have an unlimited number of choices. If they
+        // would crowd out the prompt, list them before the closing block.
+        if command.encode_utf16().count() > BRIEFING_LIMIT / 2 {
+            let mut choices = String::new();
+            for field in task.result.iter().filter(|field| !field.choices.is_empty()) {
+                choices.push_str(&format!(
+                    "Allowed values for {}: {}\n",
+                    field.name,
+                    field.choices.join("|")
+                ));
+            }
+            choices.push('\n');
+            text.insert_str(closing_start, &choices);
+            closing_start += choices.len();
+            text.push_str(&super::worker_turn::field_template(task, false));
+        } else {
+            text.push_str(&command);
+        }
         text.push_str("`.");
     }
-    text
+    (text, closing_start)
+}
+
+/// Return the saved launch snapshot, never a reconstruction from today's card or settings.
+pub(crate) fn reprint(task: Task, identity: &str, full: bool) -> Option<String> {
+    const READ: &str = "\n\n[Prompt shortened. Run `slopctl worker-prompt` to read the full task, card and project instructions.]\n\n";
+    if !task.recipient_is(identity) || task.status.is_terminal() || task.status == Status::Checking
+    {
+        return None;
+    }
+    let turn = task.turn?;
+    let prompt = turn.prompt;
+    if prompt.is_empty() {
+        return None;
+    }
+    if full || prompt.encode_utf16().count() <= BRIEFING_LIMIT {
+        return Some(prompt);
+    }
+    let (body, closing) = prompt.split_at_checked(turn.closing_start)?;
+    let room = BRIEFING_LIMIT.saturating_sub(READ.encode_utf16().count());
+    let Some(mut remaining) = room.checked_sub(closing.encode_utf16().count()) else {
+        // An older snapshot may have no saved closing boundary.
+        return Some(READ.trim().to_owned());
+    };
+    let prefix: String = body
+        .chars()
+        .take_while(|c| {
+            if c.len_utf16() > remaining {
+                return false;
+            }
+            remaining -= c.len_utf16();
+            true
+        })
+        .collect();
+    Some(format!("{prefix}{READ}{closing}"))
 }

@@ -13,16 +13,11 @@ use super::board::fetch;
 use super::common::encode_component;
 use super::flow::list_flows;
 use super::task::open_received;
-use crate::shared::briefing;
+use crate::shared::briefing::{self, BRIEFING_LIMIT};
 use crate::shared::protocol::{enums::task_status, routes};
 use crate::shared::wire::{BoardCatalog, BriefingCheckout, BriefingReply};
 use serde_json::{Value, json};
 use std::fmt::Write;
-
-/// Claude Code replaces hook output over 10,000 characters with a file path and a short
-/// preview (code.claude.com/docs/en/hooks), so the briefing stays below that. Counted in
-/// UTF-16 units, the larger count wherever the two differ.
-const BRIEFING_LIMIT: usize = 9900;
 
 /// Longer task bodies end with a pointer to `task show`; the briefing stays small. Measured
 /// as printed ([`fitting`]).

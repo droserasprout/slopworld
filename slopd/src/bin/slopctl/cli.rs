@@ -406,12 +406,18 @@ pub(crate) fn parse_with_project(
     task_id: Option<&str>,
     project: Option<&str>,
 ) -> Result<Parsed, StyledStr> {
-    // clap_complete includes even hidden subcommands. Only app hooks invoke
-    // this fixed command, with no flags, using the launch environment.
-    if args == ["worker-hook"] {
+    // clap_complete includes even hidden subcommands. These worker-only
+    // commands always use the launch environment.
+    if args == ["worker-hook"] || args == ["worker-prompt"] {
         return Ok(Parsed {
-            command: Command::Remote(RemoteCommand::WorkerHook {
-                task: task_id.map(str::to_owned),
+            command: Command::Remote(if args == ["worker-prompt"] {
+                RemoteCommand::WorkerPrompt {
+                    task: task_id.map(str::to_owned),
+                }
+            } else {
+                RemoteCommand::WorkerHook {
+                    task: task_id.map(str::to_owned),
+                }
             }),
             mode: Mode::Native,
             endpoint: None,

@@ -601,17 +601,20 @@ pub(crate) async fn worker_turn(
     Proto(q): Proto<wire::WorkerTurnReq>,
 ) -> ApiResult<wire::WorkerTurnReply> {
     let who = task_participant(&m, &cap, &headers).await?;
-    if q.event == "SessionStart" {
+    if matches!(q.event.as_str(), "SessionStart" | "WorkerPrompt") {
         let task = m
             .sessions
             .task_store()
             .task_for_async(&who.identity, &q.task)
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
-        let prompt = task
-            .filter(|task| task.recipient_is(&who.identity))
-            .and_then(|task| task.turn)
-            .map(|turn| turn.prompt);
+        let prompt = task.and_then(|task| {
+            crate::application::worker_prompt::reprint(
+                task,
+                &who.identity,
+                q.event == "WorkerPrompt",
+            )
+        });
         return Ok(Proto(wire::WorkerTurnReply {
             prompt,
             retry: None,

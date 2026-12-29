@@ -392,7 +392,10 @@ output whole. A longer briefing counts its cards instead of listing them.
 
 The Claude Code and Codex `briefing` feature runs it for standing agents at session
 start and after compaction. For spawned workers the hook stays silent at launch and
-reprints the task prompt after compaction. Running `slopctl prime` by hand always
+reprints the prompt after compaction while the worker still has work to do.
+A long prompt keeps its opening and closing instructions. Run `slopctl worker-prompt`
+in that worker to read the full launch text, including the card and project instructions.
+Running `slopctl prime` by hand always
 prints the full briefing ([App features](../sandbox/sandbox-presets.md#app-features)).
 An unreadable section, such as the board without permission, becomes one line; the command still
 succeeds.

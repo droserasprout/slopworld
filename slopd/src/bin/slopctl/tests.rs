@@ -2042,3 +2042,16 @@ fn linked_spawn_sends_only_open_card_work_and_links_the_resolved_checkout() {
     assert!(requests.contains(r#""text":"created""#));
     assert!(requests.contains(r#""text":"tree-id""#));
 }
+
+#[test]
+fn worker_prompt_reads_the_launch_snapshot_without_hook_stdin() {
+    let parsed = crate::cli::parse(words("worker-prompt"), Some("launch")).unwrap();
+    let Command::Remote(command) = parsed.command else {
+        panic!("expected remote command")
+    };
+    let (endpoint, server) = serve("200 OK", r#"{"prompt":"task\ncard\nproject"}"#);
+    command.run(&endpoint, "worker", false).unwrap();
+    let request = server.join().unwrap().unwrap();
+    assert!(request.contains(r#""task":"launch""#));
+    assert!(request.contains(r#""event":"WorkerPrompt""#));
+}

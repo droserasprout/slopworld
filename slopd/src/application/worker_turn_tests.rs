@@ -175,7 +175,7 @@ async fn prompt_includes_instructions_checkout_and_only_the_declared_finish_comm
     let (app, id) = setup(true).await;
     let mut task = read(&app, &id).await;
     task.turn.as_mut().unwrap().card_text = Some("card".into());
-    let text = crate::application::worker_prompt::compose(
+    let (text, _) = crate::application::worker_prompt::compose(
         &task,
         Some(("tree".into(), "feature".into())),
         "Project rules",
@@ -187,7 +187,7 @@ async fn prompt_includes_instructions_checkout_and_only_the_declared_finish_comm
     task.worker.as_mut().unwrap().durable = false;
     task.result.clear();
     task.turn.as_mut().unwrap().card_text = None;
-    let short = crate::application::worker_prompt::compose(&task, None, "");
+    let (short, _) = crate::application::worker_prompt::compose(&task, None, "");
     assert!(short.starts_with("task\n\nYour last message"));
     assert!(short.ends_with("choose and say what you assumed."));
     assert!(!short.contains("slopctl"));
@@ -200,7 +200,7 @@ async fn restart_skips_the_accepted_prompt_and_compaction_can_still_read_it() {
     let accepted = app
         .sessions
         .task_store()
-        .run(move |tasks| tasks.accept_worker(&key, "worker", "first prompt".into()))
+        .run(move |tasks| tasks.accept_worker(&key, "worker", "first prompt".into(), 0))
         .await
         .unwrap();
     assert_eq!(accepted.status, Status::Accepted);
@@ -267,7 +267,7 @@ async fn empty_stop_explains_the_missing_message() {
 #[tokio::test]
 async fn detached_checkout_names_only_the_worktree() {
     let (app, id) = setup(false).await;
-    let text = crate::application::worker_prompt::compose(
+    let (text, _) = crate::application::worker_prompt::compose(
         &read(&app, &id).await,
         Some(("tree".into(), "HEAD".into())),
         "",
@@ -293,4 +293,59 @@ async fn replaying_a_lost_stop_reply_repeats_the_reminder_without_failing() {
     stop.delivery = "next".into();
     handle(&app, worker(), stop).await.unwrap();
     assert_eq!(read(&app, &id).await.status, Status::Failed);
+}
+
+#[tokio::test]
+async fn compact_prompt_keeps_the_ending_and_the_full_snapshot_is_available_only_while_open() {
+    use super::super::worker_prompt::{compose, reprint};
+    use crate::shared::briefing::BRIEFING_LIMIT;
+    let (app, id) = setup(true).await;
+    let mut task = read(&app, &id).await;
+    task.body = "🍐".repeat(7000);
+    task.turn.as_mut().unwrap().card_text = Some("card snapshot".into());
+    let (text, closing) = compose(
+        &task,
+        Some(("tree".into(), "feature".into())),
+        "project snapshot",
+    );
+    let key = id.clone();
+    let saved = text.clone();
+    let accepted = app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.accept_worker(&key, "worker", saved, closing))
+        .await
+        .unwrap();
+    let preview = reprint(accepted.clone(), "worker", false).unwrap();
+    assert!(preview.encode_utf16().count() <= BRIEFING_LIMIT);
+    assert!(preview.starts_with("🍐"));
+    assert!(preview.contains("slopctl worker-prompt"));
+    assert!(preview.ends_with(text.get(closing..).unwrap()));
+    assert!(text.contains("card snapshot\n\nproject snapshot"));
+    assert_eq!(reprint(accepted.clone(), "worker", true), Some(text));
+    assert_eq!(reprint(accepted, "host", true), None);
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    send(&app, &id, "a", "Stop", "missing").await;
+    send(&app, &id, "a", "Stop", "still missing").await;
+    let ended = read(&app, &id).await;
+    assert_eq!(ended.status, Status::Failed);
+    assert_eq!(reprint(ended.clone(), "worker", false), None);
+    assert_eq!(reprint(ended, "worker", true), None);
+}
+
+#[tokio::test]
+async fn oversized_choice_lists_leave_the_entire_finish_command_in_the_preview() {
+    use super::super::worker_prompt::{compose, reprint};
+    let (app, id) = setup(true).await;
+    let mut task = read(&app, &id).await;
+    task.result.first_mut().unwrap().choices = (0..3000).map(|i| format!("choice{i}")).collect();
+    let (text, closing) = compose(&task, None, "");
+    assert!(text.contains("choice2999"));
+    let turn = task.turn.as_mut().unwrap();
+    turn.prompt = text.clone();
+    turn.closing_start = closing;
+    let preview = reprint(task, "worker", false).unwrap();
+    assert!(preview.encode_utf16().count() <= crate::shared::briefing::BRIEFING_LIMIT);
+    assert!(preview.ends_with(text.get(closing..).unwrap()));
+    assert!(preview.contains("--field answer='VALUE'"));
 }

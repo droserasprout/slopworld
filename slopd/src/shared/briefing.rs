@@ -6,6 +6,11 @@
     reason = "slopctl itself reads one ID; the daemon and slopctl's tests read the rest"
 )]
 
+/// Claude Code replaces hook output over 10,000 characters with a file path and a short
+/// preview (code.claude.com/docs/en/hooks), so the briefing stays below that. Counted in
+/// UTF-16 units, the larger count wherever the two differ.
+pub(crate) const BRIEFING_LIMIT: usize = 9900;
+
 /// Longest custom text of most rules, in characters.
 pub(crate) const RULE_LIMIT: usize = 1200;
 /// The same for [`FINISHING`]: all rules at their limits must fit in one briefing.

@@ -28,9 +28,13 @@ fn bounded(mut message: String) -> String {
 }
 
 pub(crate) fn command(task: &Task) -> String {
+    field_template(task, true)
+}
+
+pub(super) fn field_template(task: &Task, choices: bool) -> String {
     let mut cmd = format!("slopctl task finish --id {}", task.id);
     for field in &task.result {
-        let value = if field.choices.is_empty() {
+        let value = if !choices || field.choices.is_empty() {
             "VALUE".into()
         } else {
             field.choices.join("|").replace('\'', r"'\''")
