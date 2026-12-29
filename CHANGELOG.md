@@ -30,6 +30,12 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Fixed
 
+- Claude workers started together hang less often at the folder trust question.
+- Renaming an agent template broke the Library items that use it.
+- **Paired devices** marks the browser you are using.
+- Radio stations with an HLS address say that HLS is not supported.
+- Agents could not start in a checkout with `$` in its path.
+- `slopctl` escapes control characters in cards, tasks and logs.
 - With a full scrollback, a scrolled-up terminal could drift and copy the wrong rows.
 - Busy panes delayed typing on slow connections.
 - The root token must be ASCII text without spaces around it, which clients can send. The daemon does not start with any other.
