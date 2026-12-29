@@ -272,8 +272,9 @@ fn access_rules(
         mounts,
     );
     Ok(access::resolve(
-        other_projects
-            .into_iter()
+        // Presets come later, so one that grants a runtime socket still exposes it.
+        std::iter::once(access::user_runtime_dir())
+            .chain(other_projects)
             .map(|path| (path, access::Access::Hide))
             .chain(
                 requested

@@ -105,7 +105,7 @@ The implicit `global` preset always applies:
 | Preset | Hides |
 | --- | --- |
 | `hide-agents` | Claude Code, Codex, OpenCode and pi state |
-| `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets), the system bus and the Docker socket; `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `DOCKER_HOST`, `CONTAINER_HOST` |
+| `hide-sockets` | `$XDG_RUNTIME_DIR` (session bus, agent sockets; `/run/user/<uid>` is hidden even without the variable), the system bus and the Docker socket; `DISPLAY`, `XAUTHORITY`, `WAYLAND_DISPLAY`, `DBUS_SESSION_BUS_ADDRESS`, `DOCKER_HOST`, `CONTAINER_HOST` |
 | `hide-ssh` | `~/.ssh`, `SSH_AUTH_SOCK`, `SSH_AGENT_PID` |
 | `hide-gpg` | `~/.gnupg`, `GPG_AGENT_INFO` |
 

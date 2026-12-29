@@ -62,6 +62,13 @@ pub(super) fn resolve(ordered: impl IntoIterator<Item = (PathBuf, Access)>) -> V
     kept
 }
 
+/// The host user's runtime directory where logind puts it. `hide-sockets` names it by
+/// `$XDG_RUNTIME_DIR`, which hides nothing when slopd starts without that variable (`su`, cron),
+/// and the session bus in it runs commands outside the sandbox.
+pub(super) fn user_runtime_dir() -> PathBuf {
+    PathBuf::from(format!("/run/user/{}", nix::unistd::getuid().as_raw()))
+}
+
 /// Every configured project's checkout and worktrees, except the agent's own directory
 /// and anything inside it. Project mounts apply later and can re-expose one.
 ///
