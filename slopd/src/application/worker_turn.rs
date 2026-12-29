@@ -2,11 +2,13 @@
 //! Session admission serializes the match and finish with a sender's reopen.
 use super::{Application, Configuration, finish_gate::FinishGates};
 use crate::shared::wire::WorkerTurnReq;
-use crate::tasks::{Participant, Status, Task, WorkerTurn, Writer, result::MAX_TEXT};
+use crate::tasks::{Participant, Status, Task, WorkerTurn, Writer};
 use anyhow::{Context, Result, ensure};
 use std::time::Duration;
 
 const IDLE_MS: u64 = 600_000;
+/// Longest last message kept as a result, in bytes: room for a long report, not for pasted logs.
+const MAX_RESULT: usize = 64 * 1024;
 
 fn open(task: &Task) -> bool {
     task.worker.is_some()
@@ -15,16 +17,19 @@ fn open(task: &Task) -> bool {
         && task.status != Status::Checking
 }
 
-fn bounded(mut message: String) -> String {
-    const CUT: &str = "\n[Result truncated at 16 KiB]";
+/// Fit a result into the limit by cutting its middle: long answers end with their conclusion.
+fn bounded(message: String) -> String {
+    const CUT: &str = "\n\n[Middle of the result cut to fit 64 KiB]\n\n";
     if message.trim().is_empty() {
         return "The worker returned no message.".into();
     }
-    if message.len() > MAX_TEXT {
-        message.truncate(message.floor_char_boundary(MAX_TEXT - CUT.len()));
-        message.push_str(CUT);
+    if message.len() <= MAX_RESULT {
+        return message;
     }
-    message
+    let half = (MAX_RESULT - CUT.len()) / 2;
+    let (start, _) = message.split_at(message.floor_char_boundary(half));
+    let (_, end) = message.split_at(message.ceil_char_boundary(message.len() - half));
+    format!("{start}{CUT}{end}")
 }
 
 pub(crate) fn command(task: &Task) -> String {

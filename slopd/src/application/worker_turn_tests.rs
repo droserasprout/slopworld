@@ -164,10 +164,18 @@ async fn an_endless_background_job_returns_the_held_answer_after_idle() {
 }
 
 #[test]
-fn truncation_keeps_the_marker_inside_the_utf8_byte_limit() {
-    let text = bounded("🍐".repeat(MAX_TEXT));
-    assert!(text.ends_with("[Result truncated at 16 KiB]"));
-    assert!(text.len() <= MAX_TEXT && text.len() > MAX_TEXT - 4);
+fn a_long_result_keeps_its_start_and_its_end_inside_the_utf8_byte_limit() {
+    let text = bounded(format!("start {} the answer", "🍐".repeat(MAX_RESULT)));
+    assert!(text.starts_with("start 🍐") && text.ends_with("🍐 the answer"));
+    assert_eq!(
+        text.matches("[Middle of the result cut to fit 64 KiB]")
+            .count(),
+        1
+    );
+    // Each side may lose up to three bytes of a split character, and the halves one to rounding.
+    assert!(text.len() <= MAX_RESULT && text.len() > MAX_RESULT - 8);
+    let fits = "x".repeat(MAX_RESULT);
+    assert_eq!(bounded(fits.clone()), fits);
 }
 
 #[tokio::test]

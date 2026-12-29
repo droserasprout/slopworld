@@ -332,7 +332,7 @@ slopctl worker spawn --project repo --template review --worktree ID "Review the 
 
 With the Claude Code or Codex `briefing` feature, the worker accepts at startup.
 Its last message goes through the [finish gate](#finish-gate). `task show` and
-`task wait` print the full result, with a visible cut at 16 KiB. Lists show the first
+`task wait` print the result; one over 64 KiB loses its middle, marked. Lists show the first
 line. An idle worker without a result triggers a warning after 30 seconds.
 Explicit `task finish` and `task fail` still work. A worker with declared fields must
 use the supplied finish command. After one reminder a second stop without fields
