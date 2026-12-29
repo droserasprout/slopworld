@@ -12,7 +12,7 @@
 //! (`ask.host`, run cancellation) all come through [`Inbox`].
 
 use super::boards::DecisionActivity;
-use super::notifications::{NotificationDraft, NotificationKind, NotificationView};
+use super::notifications::{NotificationDraft, NotificationKind, NotificationView, asks};
 use super::{Application, Event, EventPublisher};
 use crate::clock::unix_ms;
 use crate::flows::decisions::{
@@ -225,7 +225,8 @@ impl<'a> Inbox<'a> {
                 content: None,
             });
         }
-        let decisions = self.store().open().await?;
+        let mut decisions = self.store().open().await?;
+        self.name_askers(&mut decisions).await;
         let mut alerts: Vec<NotificationView> = self
             .app
             .services
@@ -239,6 +240,20 @@ impl<'a> Inbox<'a> {
             revision,
             content: Some(InboxContent { decisions, alerts }),
         })
+    }
+
+    /// A decision stores the name its agent had when it asked. Put the one it has now in its
+    /// place; an agent that is gone keeps the stored one.
+    pub(crate) async fn name_askers(&self, decisions: &mut [Decision]) {
+        let mut rest: Vec<&mut Decision> = decisions.iter_mut().collect();
+        while let Some(decision) = rest.pop() {
+            if let Actor::Agent { id, name } = &mut decision.asker
+                && let Some(agent) = self.app.sessions.session_cfg_by_identity(id).await
+            {
+                *name = agent.name;
+            }
+            rest.extend(&mut decision.earlier);
+        }
     }
 
     // ── Changes ──
@@ -526,6 +541,9 @@ impl<'a> Inbox<'a> {
     // ── Effects ──
 
     async fn raise_notice(&self, decision: &Decision) {
+        // Reconciliation may raise it long after the question, and after a rename.
+        let mut decision = decision.clone();
+        self.name_askers(std::slice::from_mut(&mut decision)).await;
         let settings = self
             .app
             .config_authority
@@ -543,7 +561,7 @@ impl<'a> Inbox<'a> {
             NotificationDraft {
                 kind: NotificationKind::Decision,
                 session,
-                title: format!("{} asks: {}", decision.asker.label(), decision.title),
+                title: asks(&decision.asker.label()) + &decision.title,
                 body: first_line(&decision.body, 160),
                 task_id: String::new(),
                 decision: Some(decision.id.clone()),

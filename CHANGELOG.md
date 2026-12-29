@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - **Paired devices** marks the browser you are using.
 - Spotify on **This device** stayed silent for the first track you started.
 - Temporary projects refuse directories in `/tmp` that belong to another user, and errands start in an empty one.
+- Questions of a renamed agent show its new name.
 - Radio stations with an HLS address say that HLS is not supported.
 - Agents could not start in a checkout with `$` in its path.
 - `slopctl` escapes control characters in cards, tasks and logs.

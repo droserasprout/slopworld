@@ -306,16 +306,24 @@ impl Notifications {
     }
 
     /// A stopped session was renamed: its pending entries follow it, so its restart or
-    /// removal resolves them, and a new session under the old name inherits none.
+    /// removal resolves them, and a new session under the old name inherits none. The Inbox
+    /// changes even without an entry: it shows an open question's asker by name.
     pub(crate) fn rename_session(&self, old: &str, new: &str) {
         let mut state = self.state();
         let mut moved = false;
         for view in state.pending.iter_mut().filter(|view| view.session == old) {
             new.clone_into(&mut view.session);
+            if view.kind == NotificationKind::Decision
+                && let Some(question) = view.title.strip_prefix(&asks(old))
+            {
+                view.title = asks(new) + question;
+            }
             moved = true;
         }
         if moved {
             self.publish_pending(&state);
+        } else {
+            self.0.inbox.changed();
         }
     }
 
@@ -423,6 +431,11 @@ impl Notifications {
     pub(crate) fn delivers_os(&self, connection: ConnectionId) -> bool {
         self.state().os_owner.delivers(connection)
     }
+}
+
+/// How a decision notice's title starts; a rename replaces it.
+pub(super) fn asks(asker: &str) -> String {
+    format!("{asker} asks: ")
 }
 
 #[cfg(test)]

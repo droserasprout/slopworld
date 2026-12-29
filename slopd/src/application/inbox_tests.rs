@@ -690,6 +690,28 @@ async fn questions_of_departed_agents_are_withdrawn_and_others_stay() {
         .await
         .unwrap();
     let host = inbox.ask(question("Host's"), Viewer::Any).await.unwrap();
+    // Each shows the name its agent has now, or had last. So does a notice raised late.
+    let shown = |app: &Application| -> Vec<String> {
+        let mut titles: Vec<String> = app
+            .services
+            .notifications
+            .pending()
+            .into_iter()
+            .map(|view| view.title)
+            .collect();
+        titles.sort();
+        titles
+    };
+    let titles = [
+        "host asks: Host's",
+        "old-name asks: Deploy?",
+        "renamed asks: Deploy?",
+    ];
+    assert_eq!(shown(&app), titles);
+    let content = inbox.read(None).await.unwrap().content.unwrap();
+    let mut askers: Vec<String> = content.decisions.iter().map(|d| d.asker.label()).collect();
+    askers.sort();
+    assert_eq!(askers, ["host", "old-name", "renamed"]);
 
     // The first tick checks; later ticks check only after a departure, a config change
     // or an agent's ask.

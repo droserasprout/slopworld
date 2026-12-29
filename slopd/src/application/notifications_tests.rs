@@ -324,6 +324,20 @@ fn decision_draft(decision: &str, session: &str) -> NotificationDraft {
 }
 
 #[test]
+fn a_rename_changes_the_inbox_even_without_a_notice() {
+    let publisher = EventPublisher::new(8);
+    let mut events = publisher.subscribe();
+    let notifications = Notifications::new(publisher);
+    // The user turned decision notices off; the question itself still names its asker.
+    notifications.rename_session("alice", "carol");
+    assert!(
+        drain(&mut events)
+            .iter()
+            .any(|event| matches!(event, Event::InboxChanged { .. }))
+    );
+}
+
+#[test]
 fn decision_notices_are_one_per_decision_and_leave_only_with_it() {
     let publisher = EventPublisher::new(32);
     let mut events = publisher.subscribe();

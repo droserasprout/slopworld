@@ -46,7 +46,8 @@ Each committed change also appends a [flow event](flows-journal.md) after the co
 The maintenance tick repairs what a crash can leave behind: it reconciles
 `notifications.json` with `flows.sqlite3` and replays answers onto their cards. It also
 withdraws the open questions of an agent whose identity is gone. Stopped and renamed agents
-keep theirs.
+keep theirs. A decision stores its asker's name as it was; `Inbox::name_askers` puts the
+current one in every view, and a rename counts as an Inbox change.
 
 A deadline is enforced inside every write transaction, so a late answer loses to the default
 even before the tick expires the decision.

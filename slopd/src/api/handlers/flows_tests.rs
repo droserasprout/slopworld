@@ -162,6 +162,56 @@ async fn agents_ask_in_their_project_and_see_only_their_own_decisions() {
 }
 
 #[tokio::test]
+async fn a_question_shows_its_agent_under_the_name_it_has_now() {
+    let m = app();
+    m.sessions.sync_from_config().await;
+    let (alice, headers) = scoped("alice");
+    let Proto(asked) = ask(&m, (alice, headers), asking(OWN)).await.unwrap();
+    let before = inbox(State(m.clone()), Query(InboxQuery::default()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!(before.decisions[0].asker, "alice");
+
+    // The agent gets another name, and a new agent takes the old one.
+    let config = m.config_authority.snapshot().await;
+    let edits = crate::application::SessionEdits::new(&m);
+    let mut renamed = config.session("alice").unwrap().clone();
+    renamed.name = "carol".into();
+    edits.update("alice", renamed).await.unwrap();
+    edits
+        .add(SessionCfg {
+            name: "alice".into(),
+            project: "own".into(),
+            command: "bash".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+
+    // A client that already shows the question reads it again.
+    let query = InboxQuery {
+        since: Some(before.revision),
+    };
+    let after = inbox(State(m.clone()), Query(query)).await.unwrap().0;
+    assert!(!after.unchanged);
+    assert_eq!(after.decisions[0].asker, "carol");
+    let Proto(listed) = {
+        let (cap, headers) = host();
+        list_decisions(State(m.clone()), Extension(cap), headers)
+            .await
+            .unwrap()
+    };
+    assert_eq!(listed.decisions[0].asker, "carol");
+    assert_eq!(read(&m, host(), &asked.id).await.unwrap().0.asker, "carol");
+    let notices = m.services.notifications.pending();
+    assert_eq!(notices[0].session, "carol");
+    assert_eq!(notices[0].title, "carol asks: Land it?");
+    let Proto(answered) = answer(&m, &asked.id, "land", "").await.unwrap();
+    assert_eq!(answered.asker, "carol");
+}
+
+#[tokio::test]
 async fn the_user_answers_once_within_the_comment_rules() {
     let m = app();
     m.sessions.sync_from_config().await;

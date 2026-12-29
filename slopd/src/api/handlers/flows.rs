@@ -860,6 +860,15 @@ fn item_answer_view(item: DecisionItemAnswer) -> wire::DecisionItemAnswer {
     }
 }
 
+/// [`decision_view`] with the asker's current name.
+async fn named_decision_view(m: &App, mut decision: Decision) -> wire::Decision {
+    Inbox::new(m)
+        .name_askers(std::slice::from_mut(&mut decision))
+        .await;
+    decision_view(decision)
+}
+
+/// The caller has named the askers ([`Inbox::name_askers`]).
 fn decision_view(decision: Decision) -> wire::Decision {
     wire::Decision {
         asker: decision.asker.label(),
@@ -948,11 +957,12 @@ pub(crate) async fn list_decisions(
 ) -> ApiResult<wire::DecisionsReply> {
     let caller = decision_caller(&m, task_principal(&cap, &headers)?).await?;
     let store = &m.services.decisions;
-    let decisions = match &caller {
+    let mut decisions = match &caller {
         DecisionCaller::Host => store.recent().await,
         DecisionCaller::Agent { identity, .. } => store.asked_by_agent(identity).await,
     }
     .map_err(decision_error)?;
+    Inbox::new(&m).name_askers(&mut decisions).await;
     Ok(Proto(wire::DecisionsReply {
         decisions: decisions.into_iter().map(decision_view).collect(),
     }))
@@ -1055,7 +1065,7 @@ pub(crate) async fn ask_decision(
         .ask(request, viewer)
         .await
         .map_err(decision_error)?;
-    Ok(Proto(decision_view(decision)))
+    Ok(Proto(named_decision_view(&m, decision).await))
 }
 
 /// A decision the caller can see; others answer 404, so agents never learn of them.
@@ -1081,7 +1091,7 @@ pub(crate) async fn one_decision(
 ) -> ApiResult<wire::Decision> {
     let caller = decision_caller(&m, task_principal(&cap, &headers)?).await?;
     let decision = visible_decision(&m, &caller, &id).await?;
-    Ok(Proto(decision_view(decision)))
+    Ok(Proto(named_decision_view(&m, decision).await))
 }
 
 /// The asker takes its question back. A run's question goes when the run is cancelled.
@@ -1129,7 +1139,7 @@ pub(crate) async fn answer_decision(
         .answer(&id, reply)
         .await
         .map_err(decision_error)?;
-    Ok(Proto(decision_view(decision)))
+    Ok(Proto(named_decision_view(&m, decision).await))
 }
 
 #[cfg(test)]
