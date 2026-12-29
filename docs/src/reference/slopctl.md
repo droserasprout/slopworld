@@ -117,9 +117,11 @@ cancels the runs.
 
 ### More task commands
 
-`--card KEY` on `task delegate` or `worker spawn` links the new task to a card. If
-linking fails, the task still exists; the error names it and the `slopctl board link`
-command to retry.
+`--card KEY` on `task delegate` or `worker spawn` links the new task to a card.
+A spawn also links the selected worktree and includes the card key, title, description
+and open checklist items in the worker prompt. Quote any comments that matter in the
+task. The sender handles moves and comments. If linking fails, the task still exists.
+The error names it and gives the `slopctl board link` command to retry.
 
 `slopctl task list` shows unfinished tasks you sent or received, newest first;
 `--sent` or `--received` pick a side by identity, not name. Help lists more filters.
@@ -141,8 +143,8 @@ until it is answered.
 From the sender, the root token (any host shell), SlopWorld control or the client, a follow-up to a
 `done`, `failed` or `checking` task reopens it as `queued`. A worker with a turn hook
 receives your text as written and its next answer replaces the result. Other recipients
-get a reminder to accept and finish again. Use `task wait ID` for the new answer. If delivery fails or the
-worker stops first, the old result stays. Reopening a `checking` task cancels its
+get a reminder to accept and finish again. Use `task wait ID` for the new answer.
+If delivery fails or the worker stops first, the old result stays. Reopening a `checking` task cancels its
 checks: they run again if delivery fails, and the task fails if the worker stops first.
 Other follow-ups change no status or history.
 
@@ -391,8 +393,8 @@ output whole. A longer briefing counts its cards instead of listing them.
 The Claude Code and Codex `briefing` feature runs it for standing agents at session
 start and after compaction. For spawned workers the hook stays silent at launch and
 reprints the task prompt after compaction. Running `slopctl prime` by hand always
-prints the full briefing ([App features](../sandbox/sandbox-presets.md#app-features)). An unreadable
-section, such as the board without permission, becomes one line; the command still
+prints the full briefing ([App features](../sandbox/sandbox-presets.md#app-features)).
+An unreadable section, such as the board without permission, becomes one line; the command still
 succeeds.
 
 ## Diagnostics

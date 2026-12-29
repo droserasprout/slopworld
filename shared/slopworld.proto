@@ -691,6 +691,8 @@ message SpawnWorkerReq {
   optional string worktree_name = 8;
   optional string name = 9;
   repeated TaskResultField result = 11;
+  // Sender-supplied snapshot, separate from the original task body.
+  optional string card_text = 12;
 }
 
 message UpdateTaskReq {
@@ -1022,6 +1024,7 @@ message WorkerResult {
 }
 
 message WorkerIdentity {
+  string worktree = 5;
   string name = 1;
   string session = 2;
   string parent = 3;

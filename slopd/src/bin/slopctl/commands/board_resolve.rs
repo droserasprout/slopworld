@@ -182,6 +182,7 @@ pub(super) fn card_for<'a>(
 }
 
 pub(super) struct LinkTarget<'a> {
+    pub(super) prompt: String,
     board: String,
     /// Resolved ID: the daemon matches exactly, the CLI case-insensitively.
     card: String,
@@ -203,10 +204,24 @@ fn writable_card_target<'a>(
     }
     let (board, card) = writable_card(&catalog, reference)?;
     Ok(LinkTarget {
+        prompt: card_prompt(card),
         board: board.id.clone(),
         card: card.id.clone(),
         reference,
     })
+}
+
+fn card_prompt(card: &BoardCard) -> String {
+    let mut text = format!("{}  {}", card.key, card.title);
+    if !card.description.is_empty() {
+        text.push('\n');
+        text.push_str(&card.description);
+    }
+    for item in card.checklist.iter().filter(|item| !item.done) {
+        text.push_str("\n- [ ] ");
+        text.push_str(&item.text);
+    }
+    text
 }
 
 pub(super) fn attachment_target<'a>(
@@ -228,6 +243,7 @@ pub(super) fn attach_created(
         board,
         card,
         reference,
+        ..
     }) = target
     else {
         return Ok(());
@@ -236,7 +252,25 @@ pub(super) fn attach_created(
         .pointer("/task/id")
         .and_then(Value::as_str)
         .ok_or("missing created task ID")?;
-    request(endpoint, session, "POST", routes::BOARDS, Some(json!({"action":"link","board":board,"card":card,"kind":"task","text":id})))
-        .map(|_| ())
-        .map_err(|e| format!("Created task {id}. Attachment failed: {e}. Retry with slopctl board link {reference} task {id}"))
+    let worktree = result
+        .pointer("/worker/worktree")
+        .and_then(Value::as_str)
+        .filter(|id| !matches!(*id, "" | "main"));
+    let mut failures = Vec::new();
+    for (kind, text) in std::iter::once(("task", id)).chain(worktree.map(|tree| ("worktree", tree)))
+    {
+        let link = json!({"action":"link","board":board,"card":card,"kind":kind,"text":text});
+        if let Err(error) = request(endpoint, session, "POST", routes::BOARDS, Some(link)) {
+            failures.push(format!(
+                "{error}. Retry with slopctl board link {reference} {kind} {text}"
+            ));
+        }
+    }
+    if !failures.is_empty() {
+        return Err(format!(
+            "Created task {id}. Attachment failed: {}",
+            failures.join("\n")
+        ));
+    }
+    Ok(())
 }

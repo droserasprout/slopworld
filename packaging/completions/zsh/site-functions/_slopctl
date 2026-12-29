@@ -60,7 +60,7 @@ _arguments "${_arguments_options[@]}" : \
         case $line[1] in
             (spawn)
 _arguments "${_arguments_options[@]}" : \
-'--card=[Link the new task to this card]:KEY:_default' \
+'--card=[Include the card in the worker prompt and link the task and worktree]:KEY:_default' \
 '--name=[Exact worker name; omitted names are generated from the project or caller]:NAME:_default' \
 '--project=[Project that owns the agent]:PROJECT:_default' \
 '--template=[Agent template name]:TEMPLATE:_default' \

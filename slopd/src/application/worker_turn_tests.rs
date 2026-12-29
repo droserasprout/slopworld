@@ -161,17 +161,19 @@ fn truncation_keeps_the_marker_inside_the_utf8_byte_limit() {
 async fn prompt_includes_instructions_checkout_and_only_the_declared_finish_command() {
     let (app, id) = setup(true).await;
     let mut task = read(&app, &id).await;
+    task.turn.as_mut().unwrap().card_text = Some("card".into());
     let text = crate::application::worker_prompt::compose(
         &task,
         Some(("tree".into(), "feature".into())),
         "Project rules",
     );
-    assert!(text.starts_with("task\n\nProject rules\n\nYou are in the worktree tree on branch feature. Commit your work there."));
+    assert!(text.starts_with("task\n\ncard\n\nProject rules\n\nYou are in the worktree tree on branch feature. Commit your work there."));
     assert!(text.contains("ask for it in that message and stop."));
     assert_eq!(text.matches("slopctl").count(), 1);
     assert!(text.contains(&command(&task)));
     task.worker.as_mut().unwrap().durable = false;
     task.result.clear();
+    task.turn.as_mut().unwrap().card_text = None;
     let short = crate::application::worker_prompt::compose(&task, None, "");
     assert!(short.starts_with("task\n\nYour last message"));
     assert!(short.ends_with("choose and say what you assumed."));

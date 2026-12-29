@@ -63,8 +63,11 @@ owns the new checkout until the start.
 ## First message and briefing
 
 For workers with [turn hooks](agent-tasks.md#worker-turns), `application/worker_prompt.rs`
-composes the task, project instructions, checkout and result instructions. Session start
-accepts only a newly queued launch task, including a direct start under the cap. The task
+composes the task, optional card, project instructions, checkout and result instructions.
+`slopctl worker spawn --card` supplies the card snapshot using the sender's board access
+and links the task and resolved worktree ID after spawn. It never moves or comments.
+
+Session start accepts only a newly queued launch task, including a direct start under the cap. The task
 record keeps that prompt for compaction. A restart never submits it again.
 
 Other workers get `WORKER_PROMPT`, pointing them to `slopctl task accept`.

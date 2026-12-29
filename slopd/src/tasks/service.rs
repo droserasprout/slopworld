@@ -315,10 +315,9 @@ impl Tasks {
             task.recipient_is(who) && task.status == Status::Queued && task.history.is_empty(),
             "Worker task changed before launch"
         );
-        task.turn
-            .as_mut()
-            .context("Worker has no turn hook")?
-            .prompt = prompt;
+        let turn = task.turn.as_mut().context("Worker has no turn hook")?;
+        turn.card_text = None;
+        turn.prompt = prompt;
         task.record_update(Writer::DAEMON.into(), Status::Accepted, None);
         self.persist(task, entry.order, &Writer::Daemon)
     }
@@ -394,7 +393,10 @@ impl Tasks {
                 fields: None,
                 hold_gate: options.hold_gate,
                 project_id: options.projects.task_project(),
-                turn: options.raw.then(super::WorkerTurn::default),
+                turn: options.raw.then(|| super::WorkerTurn {
+                    card_text: options.card_text,
+                    ..Default::default()
+                }),
                 set_aside: None,
             },
             self.next_order,

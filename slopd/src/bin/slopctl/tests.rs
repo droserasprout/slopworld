@@ -2004,3 +2004,41 @@ fn delegate_and_spawn_declare_results_and_finish_carries_fields() {
     // Only a finish takes fields.
     parse_command(&words("task fail --field a=b")).unwrap_err();
 }
+
+#[test]
+fn linked_spawn_sends_only_open_card_work_and_links_the_resolved_checkout() {
+    let (endpoint, server) = http_fixture::serve_sequence(vec![
+        (
+            "200 OK",
+            r#"{"can_write":true,"boards":[{"id":"project","columns":[{"cards":[{
+            "id":"card-1","key":"SW-42","title":"Test","description":"Details",
+            "comments":[{"text":"ignored comment"}],
+            "checklist":[{"text":"remaining"},{"text":"already done","done":true}]
+        }]}]}]}"#
+                .into(),
+        ),
+        (
+            "200 OK",
+            r#"{"task":{"id":"created"},"worker":{"worktree":"tree-id"}}"#.into(),
+        ),
+        ("200 OK", "{}".into()),
+        ("200 OK", "{}".into()),
+    ]);
+    let Command::Remote(cmd) = parse_command(&words(
+        "worker spawn --project repo --template agent --worktree feature --card sw-42 review",
+    ))
+    .unwrap() else {
+        panic!()
+    };
+    cmd.run(&endpoint, "agent", true).unwrap();
+    let requests = server.join().unwrap().unwrap();
+    assert!(requests.contains(r#""body":"review""#), "{requests}");
+    assert!(
+        requests.contains(r#""card_text":"SW-42  Test\nDetails\n- [ ] remaining""#),
+        "{requests}"
+    );
+    assert!(!requests.contains("ignored comment") && !requests.contains("already done"));
+    assert_eq!(requests.matches("POST /api/boards ").count(), 2);
+    assert!(requests.contains(r#""text":"created""#));
+    assert!(requests.contains(r#""text":"tree-id""#));
+}

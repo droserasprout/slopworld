@@ -18,6 +18,7 @@ const WORKER_PROMPT: &str =
 
 #[derive(Debug, Clone)]
 pub struct WorkerSpawn {
+    pub worktree: String,
     pub task: crate::tasks::Task,
     pub session: String,
     /// Set when the worker waits for a slot: queued spawns that start before it.
@@ -759,6 +760,7 @@ impl Workers {
             };
             return Ok((
                 WorkerSpawn {
+                    worktree: session.worktree,
                     task,
                     session: session.name,
                     queued_ahead: Some(ahead),
@@ -770,6 +772,7 @@ impl Workers {
         let task = self.launch(&session, durable).await?.unwrap_or(task);
         Ok((
             WorkerSpawn {
+                worktree: session.worktree,
                 task,
                 session: session.name,
                 queued_ahead: None,

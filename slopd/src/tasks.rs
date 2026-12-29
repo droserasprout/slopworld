@@ -211,6 +211,7 @@ pub struct Task {
 /// Only the task that launched a hook-enabled worker owns its turns.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub(crate) struct WorkerTurn {
+    pub(crate) card_text: Option<String>,
     #[serde(default)]
     pub(crate) prompt: String,
     pub(crate) id: String,
@@ -244,6 +245,7 @@ fn is_zero(count: &u32) -> bool {
 /// What a sender sets on a new task besides its participants and body.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TaskOptions {
+    pub(crate) card_text: Option<String>,
     pub(crate) raw: bool,
     pub(crate) result: Vec<result::ResultField>,
     pub(crate) hold_gate: bool,

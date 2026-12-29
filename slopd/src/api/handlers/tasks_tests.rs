@@ -935,6 +935,7 @@ async fn worker_api_maps_checkouts_and_returns_committed_identity() {
                     } else {
                         String::new()
                     }),
+                    card_text: None,
                     result: Vec::new(),
                 }),
             )

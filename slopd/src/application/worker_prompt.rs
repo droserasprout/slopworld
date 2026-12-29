@@ -64,6 +64,14 @@ pub(super) fn compose(
     instructions: &str,
 ) -> String {
     let mut text = task.body.clone();
+    if let Some(card) = task
+        .turn
+        .as_ref()
+        .and_then(|turn| turn.card_text.as_deref())
+    {
+        text.push_str("\n\n");
+        text.push_str(card);
+    }
     if !instructions.trim().is_empty() {
         text.push_str("\n\n");
         text.push_str(instructions);

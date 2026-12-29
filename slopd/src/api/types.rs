@@ -46,6 +46,7 @@ impl TaskResultField {
 
 #[derive(Deserialize)]
 pub(crate) struct SpawnWorkerReq {
+    pub(crate) card_text: Option<String>,
     /// Optional exact session name; empty selects automatic naming.
     #[serde(default)]
     pub(crate) name: String,

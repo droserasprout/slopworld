@@ -249,6 +249,7 @@ pub(crate) async fn spawn_worker(
                 durable: q.durable,
                 checkout,
                 options: crate::tasks::TaskOptions {
+                    card_text: q.card_text,
                     result,
                     hold_gate: false,
                     ..Default::default()
@@ -270,6 +271,7 @@ pub(crate) async fn spawn_worker(
     Ok(Proto(wire::WorkerResult {
         task: Some(task),
         worker: Some(wire::WorkerIdentity {
+            worktree: worker.worktree,
             name: worker.session.clone(),
             session: worker.session,
             parent: from,

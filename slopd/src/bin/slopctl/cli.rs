@@ -182,7 +182,7 @@ enum WorkerCommand {
 
 #[derive(Debug, Args)]
 struct SpawnOptions {
-    /// Link the new task to this card
+    /// Include the card in the worker prompt and link the task and worktree
     #[arg(long, value_name = "KEY")]
     card: Option<String>,
     /// Exact worker name; omitted names are generated from the project or caller

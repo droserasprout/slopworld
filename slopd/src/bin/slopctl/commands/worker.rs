@@ -33,6 +33,11 @@ pub(crate) fn run_spawn(
         "durable": args.durable,
         "worktree": args.worktree,
     });
+    if let Some(target) = &target
+        && let Some(fields) = message.as_object_mut()
+    {
+        fields.insert("card_text".into(), json!(target.prompt));
+    }
     if !args.result.is_empty()
         && let Some(fields) = message.as_object_mut()
     {
