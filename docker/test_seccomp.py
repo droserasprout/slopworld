@@ -8,7 +8,7 @@ import pytest
 PROFILE = json.loads(Path(__file__).with_name('seccomp.json').read_text())
 
 
-def unconditional_allows():
+def unconditional_allows() -> set[str]:
     return {
         name
         for rule in PROFILE['syscalls']
@@ -21,7 +21,7 @@ def unconditional_allows():
 
 
 @pytest.mark.parametrize('name', ['keyctl', 'add_key', 'request_key'])
-def test_the_kernel_keyring_stays_blocked(name):
+def test_the_kernel_keyring_stays_blocked(name: str) -> None:
     assert name not in unconditional_allows()
 
 
@@ -35,7 +35,7 @@ def test_the_kernel_keyring_stays_blocked(name):
         ('open_by_handle_at', 'CAP_DAC_READ_SEARCH'),
     ],
 )
-def test_privileged_syscalls_need_capabilities_the_container_drops(name, capability):
+def test_privileged_syscalls_need_capabilities_the_container_drops(name: str, capability: str) -> None:
     assert name not in unconditional_allows()
     compose = (Path(__file__).with_name('compose.yaml')).read_text()
     assert 'cap_drop: [ALL]' in compose

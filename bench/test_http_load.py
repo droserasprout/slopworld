@@ -12,13 +12,13 @@ def fixture_daemon() -> http_load.Daemon:
     return http_load.Daemon('http://127.0.0.1:1', 'token', Path('/bench'), checkouts, None, {})  # type: ignore[arg-type]
 
 
-def test_server_timing_reads_durations_and_skips_malformed_metrics():
+def test_server_timing_reads_durations_and_skips_malformed_metrics() -> None:
     header = 'lock;dur=1.500, reload;desc="x";dur=0.25, app;dur=bad, total;dur=3, ;dur=9'
     assert http_load.server_timing(header) == {'lock': 1.5, 'reload': 0.25, 'total': 3.0}
     assert http_load.server_timing(None) == {}
 
 
-def test_percentiles_use_nearest_rank_and_tolerate_empty_lanes():
+def test_percentiles_use_nearest_rank_and_tolerate_empty_lanes() -> None:
     values = [float(value) for value in range(1, 101)]
     assert http_load.percentile(values, 50) == 51.0
     assert http_load.percentile(values, 99) == 99.0
@@ -26,7 +26,7 @@ def test_percentiles_use_nearest_rank_and_tolerate_empty_lanes():
     assert http_load.percentile([], 50) == 0.0
 
 
-def test_polling_schedule_follows_client_intervals_and_alternates_writes():
+def test_polling_schedule_follows_client_intervals_and_alternates_writes() -> None:
     daemon = fixture_daemon()
     with (
         patch.object(http_load, 'encode', side_effect=lambda message, text: text.encode()),
@@ -42,7 +42,9 @@ def test_polling_schedule_follows_client_intervals_and_alternates_writes():
         'GET /api/tasks': 1,
         'GET /api/worktrees': 1,
     }
-    assert [due for due, _ in reads] == sorted(due for due, _ in reads)
+    dues = [due for due, _ in reads if due is not None]
+    assert len(dues) == len(reads)
+    assert dues == sorted(dues)
     mutations = [request.body for _, request in mixed if request.method != 'GET']
     assert mutations[:3] == [
         b'project: "bench-0" stage_all {}',
@@ -52,7 +54,7 @@ def test_polling_schedule_follows_client_intervals_and_alternates_writes():
     assert len(mutations) == 6
 
 
-def test_rows_report_every_lane_per_route_and_overall():
+def test_rows_report_every_lane_per_route_and_overall() -> None:
     result = http_load.Result(
         samples=[
             http_load.Sample('GET /api/git', 200, 0.0, 10.0, {'lock': 0.0, 'app': 9.0, 'total': 9.5}),

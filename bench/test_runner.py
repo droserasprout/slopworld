@@ -1,6 +1,7 @@
 """Protect suite isolation, build failure ordering, and the HTTP suite's daemon binary."""
 
 import subprocess
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -9,7 +10,7 @@ from bench import runner
 from tools import ROOT
 
 
-def test_release_build_preserves_command_flags_and_stops_on_failure(monkeypatch):
+def test_release_build_preserves_command_flags_and_stops_on_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('BUILD', 'release')
     monkeypatch.setenv('CARGOFLAGS', '--release --frozen')
     with (
@@ -28,7 +29,7 @@ def test_release_build_preserves_command_flags_and_stops_on_failure(monkeypatch)
         ]
 
 
-def test_daemon_suite_uses_custom_target_and_skips_other_lanes(tmp_path, monkeypatch):
+def test_daemon_suite_uses_custom_target_and_skips_other_lanes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('BUILD', 'debug')
     monkeypatch.setenv('CARGO_TARGET_DIR', str(tmp_path / 'target with spaces'))
     with patch.object(runner, 'run') as run, patch.object(runner, 'run_http') as http:
@@ -37,7 +38,7 @@ def test_daemon_suite_uses_custom_target_and_skips_other_lanes(tmp_path, monkeyp
     http.assert_not_called()
 
 
-def test_http_suite_drives_the_built_daemon_into_its_output(tmp_path, monkeypatch):
+def test_http_suite_drives_the_built_daemon_into_its_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('BUILD', 'release')
     monkeypatch.setenv('BENCH_HTTP_OUTPUT', str(tmp_path / 'output'))
     monkeypatch.delenv('CARGO_TARGET_DIR', raising=False)
@@ -48,7 +49,7 @@ def test_http_suite_drives_the_built_daemon_into_its_output(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize('suite', ['daemon', 'http', 'all'])
-def test_every_suite_builds_only_the_daemon(monkeypatch, suite):
+def test_every_suite_builds_only_the_daemon(monkeypatch: pytest.MonkeyPatch, suite: str) -> None:
     monkeypatch.setenv('BUILD', 'debug')
     with patch.object(runner, 'run') as run:
         runner.build(suite)

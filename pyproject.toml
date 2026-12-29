@@ -27,7 +27,7 @@ dev = [
 ]
 
 [tool.mypy]
-files = ["tools"]
+files = ["tools", "bench", "docker"]
 python_version = "3.12"
 strict = true
 
@@ -43,6 +43,8 @@ extend-exclude = ["priv"]
 
 [tool.ruff.lint]
 extend-select = ["B", "C4", "FA", "G", "I", "PTH", "RET", "RUF", "TCH", "UP"]
+# The bench report prints a minus and a multiplication sign.
+allowed-confusables = ["−", "×"]
 isort = { force-single-line = true, known-first-party = ["tools"] }
 
 [tool.ruff.format]
