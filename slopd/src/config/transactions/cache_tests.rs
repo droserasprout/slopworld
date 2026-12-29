@@ -78,6 +78,51 @@ async fn failed_reconciliation_restores_removed_links() {
 }
 
 #[tokio::test]
+async fn a_changed_source_moves_the_link_and_a_failure_moves_it_back() {
+    let Some(temp) = crate::test_support::isolated() else {
+        return;
+    };
+    let checkout = temp.join("repo");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let with_source = |from: &str| Config {
+        projects: vec![ProjectCfg {
+            id: "0123456789abcdef".into(),
+            name: "repo".into(),
+            dir: checkout.to_string_lossy().into_owned(),
+            mounts: vec![Mount {
+                from: from.into(),
+                to: "target".into(),
+                mode: MountMode::Cache,
+            }],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let external = |name: &str| with_source(&temp.join(name).to_string_lossy());
+    let managed = with_source("");
+    let link = checkout.join("target");
+    let mut current = Config::default();
+    // One host directory to another, then to managed storage and back.
+    for next in [external("old"), external("new"), managed, external("old")] {
+        reconcile_store_links(&Store::default(), &current, &next, None).unwrap();
+        let project = &next.projects[0];
+        let source = cache::source(project, &project.mounts[0]).unwrap();
+        assert_eq!(std::fs::read_link(&link).unwrap(), source);
+        current = next;
+    }
+
+    let mut failing = external("new");
+    failing.projects[0].mounts.push(Mount {
+        from: temp.join("other").to_string_lossy().into_owned(),
+        to: "occupied".into(),
+        mode: MountMode::Cache,
+    });
+    std::fs::write(checkout.join("occupied"), "keep this file").unwrap();
+    reconcile_store_links(&Store::default(), &current, &failing, None).unwrap_err();
+    assert_eq!(std::fs::read_link(&link).unwrap(), temp.join("old"));
+}
+
+#[tokio::test]
 async fn later_mount_failure_removes_earlier_additions_and_restores_removals() {
     let Some(temp) = crate::test_support::isolated() else {
         return;

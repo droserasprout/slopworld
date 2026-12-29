@@ -63,7 +63,7 @@ pub(super) fn reconcile_store_links(
     Ok(changes)
 }
 
-/// A link survives only while its project directory and destination stay selected.
+/// A link survives only while its project directory, destination and source stay selected.
 fn obsolete_cache_mounts(project: &ProjectCfg, next: Option<&ProjectCfg>) -> Vec<Mount> {
     project
         .mounts
@@ -72,9 +72,11 @@ fn obsolete_cache_mounts(project: &ProjectCfg, next: Option<&ProjectCfg>) -> Vec
             is_relative_cache(mount)
                 && !next.is_some_and(|p| {
                     p.dir == project.dir
-                        && p.mounts
-                            .iter()
-                            .any(|m| is_relative_cache(m) && expand(&m.to) == expand(&mount.to))
+                        && p.mounts.iter().any(|m| {
+                            is_relative_cache(m)
+                                && expand(&m.to) == expand(&mount.to)
+                                && cache::source(p, m).ok() == cache::source(project, mount).ok()
+                        })
                 })
         })
         .cloned()
