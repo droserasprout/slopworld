@@ -1885,12 +1885,6 @@ async fn a_checkout_with_a_dollar_in_its_path_launches_where_it_is() {
             .any(|v| v[0] == "--bind" && v[1] == path && v[2] == path),
         "{args:?}"
     );
-    // Trust covers the project's worktrees, not a folder inside this checkout.
-    assert_eq!(
-        crate::sandbox::worktree_root(&cfg, &selected),
-        Some(root.join(".worktrees"))
-    );
-    assert_eq!(crate::sandbox::worktree_root(&cfg, &cfg.projects[0]), None);
     std::fs::remove_dir_all(root).unwrap();
     std::fs::remove_dir_all(checkout).unwrap();
 }

@@ -415,12 +415,12 @@ fn a_launch_folder_is_trusted_in_the_claude_state_without_losing_other_state() {
         &state,
         r#"{"hasCompletedOnboarding":true,"projects":{"/srv/other":{"allowedTools":["Bash"],"hasTrustDialogAccepted":false}}}"#,
     );
-    trust_folder_in_state(&state, "/tmp/slopworld/errand").unwrap();
+    trust_folder_in_state(&state, &FolderTrust::of("/srv/errand", None)).unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
     assert_eq!(saved["hasCompletedOnboarding"], true);
     assert_eq!(saved["projects"]["/srv/other"]["allowedTools"][0], "Bash");
-    let entry = &saved["projects"]["/tmp/slopworld/errand"];
+    let entry = &saved["projects"]["/srv/errand"];
     assert_eq!(entry["hasTrustDialogAccepted"], true);
     // Claude reads a project entry's lists without defaults.
     assert!(entry["allowedTools"].as_array().unwrap().is_empty());
@@ -431,7 +431,7 @@ fn a_launch_folder_is_trusted_in_the_claude_state_without_losing_other_state() {
         &state,
         r#"{"projects":{"/home/me/git/app":{"hasTrustDialogAccepted":true}}}"#,
     );
-    trust_folder_in_state(&state, "/home/me/git/app/.worktrees/fix").unwrap();
+    trust_folder_in_state(&state, &FolderTrust::of("/home/me/git/app/notes", None)).unwrap();
     assert_eq!(
         std::fs::read_to_string(&state).unwrap(),
         r#"{"projects":{"/home/me/git/app":{"hasTrustDialogAccepted":true}}}"#
@@ -439,7 +439,7 @@ fn a_launch_folder_is_trusted_in_the_claude_state_without_losing_other_state() {
 
     // Never rewrite state it cannot read: the agent may be mid-write.
     write(&state, "{\"projects\":");
-    trust_folder_in_state(&state, "/tmp/x").unwrap_err();
+    trust_folder_in_state(&state, &FolderTrust::of("/srv/x", None)).unwrap_err();
     assert_eq!(std::fs::read_to_string(&state).unwrap(), "{\"projects\":");
 }
 
@@ -451,30 +451,89 @@ fn trust_is_keyed_on_the_physical_folder_and_shared_by_temporary_projects() {
     std::os::unix::fs::symlink(&real, root.join("link")).unwrap();
     let real = std::fs::canonicalize(&real).unwrap();
     let real = real.to_str().unwrap();
-    assert_eq!(trust_key(root.join("link").to_str().unwrap(), None), real);
-    assert_eq!(trust_key(&format!("{real}/"), None), real);
+    let key = |folder: &str| FolderTrust::of(folder, None).key;
+    assert_eq!(key(root.join("link").to_str().unwrap()), real);
+    assert_eq!(key(&format!("{real}/")), real);
+    assert_eq!(key("/srv/missing/"), "/srv/missing");
     // A temporary project is covered by its root, so errands never add entries.
     let temp = crate::paths::temp_dir("errand");
     let temp_root = std::fs::canonicalize(crate::paths::TEMP_ROOT)
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| crate::paths::TEMP_ROOT.to_owned());
-    assert_eq!(trust_key(&temp, None), temp_root);
+    let trust = FolderTrust::of(&temp, None);
+    assert_eq!(trust.key, temp_root);
+    assert!(trust.accepted.contains(&temp_root));
+}
+
+/// Tried with Claude 2.1.358: it accepts exactly these entries for these layouts.
+#[test]
+fn claude_trust_stops_at_the_repository() {
+    let root = std::fs::canonicalize(crate::test_support::fixture("profile-trust-git")).unwrap();
+    let main = root.join("app");
+    let inside = main.join(".worktrees/one");
+    let outside = root.join("trees/two");
+    for dir in [&main.join(".git"), &main.join("web"), &inside, &outside] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    for tree in [&inside, &outside] {
+        write(&tree.join(".git"), "gitdir: elsewhere\n");
+    }
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let of = |folder: &Path, common: Option<&Path>| FolderTrust::of(&text(folder), common);
+
+    // Worktrees share the repository's entry. `.worktrees` and other parents do not count.
+    let common = main.join(".git");
+    for tree in [&inside, &outside] {
+        let trust = of(tree, Some(&common));
+        assert_eq!(trust.key, text(&main));
+        assert_eq!(trust.accepted, [text(tree), text(&main)]);
+    }
+    // A bare repository has no checkout: the entry names the repository itself.
+    let bare = root.join("app.git");
+    std::fs::create_dir(&bare).unwrap();
+    assert_eq!(of(&outside, Some(&bare)).key, text(&bare));
+
+    // Nothing above a repository counts, so a trusted home does not cover it.
+    let trust = of(&main, None);
+    assert_eq!(trust.key, text(&main));
+    assert_eq!(trust.accepted, [text(&main)]);
+    let web = main.join("web");
+    let trust = of(&web, None);
+    assert_eq!(trust.key, text(&web));
+    assert_eq!(trust.accepted, [text(&web), text(&main)]);
 }
 
 #[test]
-fn worktrees_of_a_project_share_one_trust_entry() {
-    let root = crate::test_support::fixture("profile-trust-key");
-    let worktrees = root.join("app/.worktrees");
-    let elsewhere = root.join("elsewhere");
-    for dir in [&worktrees.join("one"), &worktrees.join("two"), &elsewhere] {
-        std::fs::create_dir_all(dir).unwrap();
+fn a_trusted_worktree_folder_does_not_hide_the_missing_repository_entry() {
+    let root = std::fs::canonicalize(crate::test_support::fixture("profile-trust-tree")).unwrap();
+    let main = root.join("app");
+    let tree = main.join(".worktrees/one");
+    std::fs::create_dir_all(&tree).unwrap();
+    std::fs::create_dir(main.join(".git")).unwrap();
+    write(&tree.join(".git"), "gitdir: elsewhere\n");
+    let state = root.join(".claude.json");
+    // As an earlier daemon left it, under a home the user trusts.
+    let mut saved = serde_json::json!({"projects": {}});
+    for path in [&root, &main.join(".worktrees")] {
+        saved["projects"][path.to_str().unwrap()] =
+            serde_json::json!({"hasTrustDialogAccepted": true});
     }
-    let physical = |path: &Path| path.canonicalize().unwrap().to_string_lossy().into_owned();
-    let key = |path: &Path, root| trust_key(&path.to_string_lossy(), root);
-    let shared = physical(&worktrees);
-    assert_eq!(key(&worktrees.join("one"), Some(&worktrees)), shared);
-    assert_eq!(key(&worktrees.join("two"), Some(&worktrees)), shared);
-    // A checkout registered from another place is trusted on its own, as is a main checkout.
-    assert_eq!(key(&elsewhere, Some(&worktrees)), physical(&elsewhere));
-    assert_eq!(key(&root.join("app"), None), physical(&root.join("app")));
+    saved["projects"][main.to_str().unwrap()] =
+        serde_json::json!({"hasTrustDialogAccepted": false});
+    write(&state, &saved.to_string());
+    let trust = FolderTrust::of(tree.to_str().unwrap(), Some(&main.join(".git")));
+    trust_folder_in_state(&state, &trust).unwrap();
+    let text = std::fs::read_to_string(&state).unwrap();
+    let saved: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        saved["projects"][main.to_str().unwrap()]["hasTrustDialogAccepted"],
+        true
+    );
+    // The next worktree finds the entry and leaves the file alone.
+    write(&state, &serde_json::to_string(&saved).unwrap());
+    trust_folder_in_state(&state, &trust).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&state).unwrap(),
+        serde_json::to_string(&saved).unwrap()
+    );
 }

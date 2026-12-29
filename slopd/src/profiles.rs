@@ -329,7 +329,7 @@ pub(crate) fn trust_folder(
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
     folder: &str,
-    worktree_root: Option<&Path>,
+    repository: Option<&Path>,
 ) -> Result<()> {
     let Some(preset) = presets
         .iter()
@@ -344,36 +344,63 @@ pub(crate) fn trust_folder(
         return Ok(());
     };
     let state = path_in(&dir("claude", name_of(s))?, &host)?;
-    trust_folder_in_state(&state, &trust_key(folder, worktree_root))
+    trust_folder_in_state(&state, &FolderTrust::of(folder, repository))
 }
 
-/// The folder Claude checks. It keys trust on its physical working directory, so resolve
-/// links and trailing slashes. Parents count, so temporary projects share one entry for their
-/// root and a project's worktrees one for theirs. Another Claude of the profile can rewrite
-/// the file from an older copy and drop a new entry; a shared one is written once, not at
-/// every launch, and an entry per errand or worktree would grow the file forever.
-fn trust_key(folder: &str, worktree_root: Option<&Path>) -> String {
-    let physical = |path: &str| {
-        std::fs::canonicalize(path)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| path.trim_end_matches('/').to_owned())
-    };
-    let folder = physical(folder);
-    let temp_root = physical(crate::paths::TEMP_ROOT);
-    let worktree_root = worktree_root.map(|root| physical(&root.to_string_lossy()));
-    // A registered checkout can live outside the project's worktree root.
-    [Some(temp_root), worktree_root]
-        .into_iter()
-        .flatten()
-        .find(|root| Path::new(&folder).starts_with(root))
-        .unwrap_or(folder)
+/// Which `projects` entries answer Claude's folder trust question for a launch folder.
+#[derive(Debug, PartialEq)]
+struct FolderTrust {
+    /// The entry to write when none of `accepted` is trusted.
+    key: String,
+    accepted: Vec<String>,
 }
 
-/// Set `projects[folder].hasTrustDialogAccepted` unless the folder or a parent is trusted.
+impl FolderTrust {
+    /// Claude looks at the physical working directory and its parents. In a Git checkout it
+    /// stops at the checkout's top and then asks about the main repository, so nothing above
+    /// or between counts. `repository` is the Git common directory of a linked worktree.
+    ///
+    /// Worktrees share their repository's entry, and temporary projects outside Git share one
+    /// for their root. Another Claude of the profile can rewrite the file from an older copy
+    /// and drop a new entry; a shared one is written once, not at every launch, and an entry
+    /// per errand or worktree would grow the file forever.
+    fn of(folder: &str, repository: Option<&Path>) -> Self {
+        // Components drop a trailing slash.
+        let physical = |path: &Path| {
+            std::fs::canonicalize(path).unwrap_or_else(|_| path.components().collect())
+        };
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let folder = physical(Path::new(folder));
+        // A bare repository is its own common directory.
+        let repository = repository.map(|common| {
+            let common = physical(common);
+            match common.parent() {
+                Some(main) if common.ends_with(".git") => main.to_owned(),
+                _ => common,
+            }
+        });
+        let top = folder.ancestors().find(|path| path.join(".git").exists());
+        let mut accepted: Vec<String> = folder
+            .ancestors()
+            .take_while(|path| top.is_none_or(|top| path.starts_with(top)))
+            .map(text)
+            .collect();
+        let temp_root = physical(Path::new(crate::paths::TEMP_ROOT));
+        let key = match &repository {
+            Some(repository) => text(repository),
+            None if top.is_none() && folder.starts_with(&temp_root) => text(&temp_root),
+            None => text(&folder),
+        };
+        accepted.extend(repository.as_deref().map(text));
+        Self { key, accepted }
+    }
+}
+
+/// Set `hasTrustDialogAccepted` for the launch folder unless Claude already accepts an entry.
 /// A running agent of the same profile may rewrite the file at any time: touch it only
 /// when trust is missing, write in place (its mount keeps this inode), and never replace
 /// state that does not parse.
-fn trust_folder_in_state(state: &Path, folder: &str) -> Result<()> {
+fn trust_folder_in_state(state: &Path, trust: &FolderTrust) -> Result<()> {
     let _writes = STATE_WRITES
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -389,16 +416,17 @@ fn trust_folder_in_state(state: &Path, folder: &str) -> Result<()> {
         .or_insert_with(|| serde_json::json!({}))
         .as_object_mut()
         .with_context(|| format!("{} has malformed projects", state.display()))?;
-    let trusted = |path: &Path| {
-        path.to_str()
-            .and_then(|key| projects.get(key))
+    let trusted = |key: &String| {
+        projects
+            .get(key)
             .and_then(|entry| entry.get("hasTrustDialogAccepted"))
             .and_then(serde_json::Value::as_bool)
             == Some(true)
     };
-    if Path::new(folder).ancestors().any(trusted) {
+    if trust.accepted.iter().any(trusted) {
         return Ok(());
     }
+    let folder = trust.key.as_str();
     let entry = projects
         .entry(folder)
         .or_insert_with(|| serde_json::json!({}))

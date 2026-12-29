@@ -82,7 +82,9 @@ A trust dialog would block an unattended start. For a direct Codex command,
 Claude has no such option, so every sandboxed launch with the Claude profile marks the
 project folder trusted in the profile's `.claude.json` (`profiles::trust_folder`). A running
 Claude can rewrite that file from an older copy and drop a new entry. A project's worktrees
-therefore share one entry for their root, which later launches find and do not write again.
+therefore share their repository's entry, which later launches find and do not write again.
+In a Git checkout Claude accepts no folder above the checkout except the main repository;
+`.worktrees` does not count. Outside Git any trusted parent does.
 
 ## Never type into a dialog
 

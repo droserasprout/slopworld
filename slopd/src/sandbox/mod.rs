@@ -91,14 +91,6 @@ pub(crate) async fn prepare_launch_in(
     .context("launch preparation task failed")?
 }
 
-/// Where the project of a selected worktree keeps its worktrees. Read from the configured
-/// project: the resolved one names the checkout as its directory.
-pub(crate) fn worktree_root(cfg: &Config, selected: &ProjectCfg) -> Option<std::path::PathBuf> {
-    selected.worktree_repository.as_ref()?;
-    cfg.project(&selected.name)
-        .map(crate::worktrees::project_root)
-}
-
 fn prepare_launch_blocking(
     cfg: &Config,
     s: &SessionCfg,
@@ -115,7 +107,7 @@ fn prepare_launch_blocking(
         &presets,
         environment,
         &p.directory(),
-        worktree_root(cfg, p).as_deref(),
+        p.worktree_repository.as_deref(),
     ) {
         tracing::warn!(session = %s.name, "could not record folder trust in the Claude profile: {error:#}");
     }

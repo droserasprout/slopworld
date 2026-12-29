@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Fixed
 
-- Claude workers started together hang less often at the folder trust question.
+- Claude workers in a worktree could hang at the folder trust question.
 - Renaming an agent template broke the Library items that use it.
 - **Paired devices** marks the browser you are using.
 - Radio stations with an HLS address say that HLS is not supported.
