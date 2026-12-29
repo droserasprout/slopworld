@@ -106,6 +106,17 @@ impl SessionRuntime {
         rx
     }
 
+    /// A live temporary agent `agent` in `state`, mirrored by the returned 80x24 emulator.
+    pub(crate) async fn mirrored_agent(&self, state: State) -> Arc<Mutex<SessionEmu>> {
+        let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
+        let mut live = Live::new(SessionCfg::named("agent"));
+        live.role = SessionRole::Agent(AgentLifetime::Temporary);
+        live.set_state(state);
+        live.capture.emu = Some(emu.clone());
+        self.live.write().await.insert("agent".into(), live);
+        emu
+    }
+
     /// A live agent row for `cfg` at a ready prompt, with its queued input.
     pub(crate) async fn agent_input_fixture(
         &self,

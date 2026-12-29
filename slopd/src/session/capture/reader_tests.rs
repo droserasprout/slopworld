@@ -3,25 +3,13 @@ use super::*;
 fn record(line: &[u8]) -> PaneEvent {
     PaneEvent::decode(line).expect("pane event")
 }
-use crate::session::{AgentLifetime, SessionRole};
 
 #[tokio::test]
 async fn due_output_reaches_the_screen_for_watched_and_unwatched_panes() {
     for watched in [false, true] {
         let manager = crate::session::test_manager(Config::default());
         let _watch = watched.then(|| manager.watching("agent"));
-        let mut live = Live::new(SessionCfg::named("agent"));
-        live.role = SessionRole::Agent(AgentLifetime::Temporary);
-        manager.live.write().await.insert("agent".into(), live);
-        let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-        manager
-            .live
-            .write()
-            .await
-            .get_mut("agent")
-            .unwrap()
-            .capture
-            .emu = Some(emu.clone());
+        let emu = manager.mirrored_agent(State::Down).await;
         let mut events = manager.application.subscribe();
         let mut schedule = DrawSchedule::default();
         assert!(matches!(
@@ -60,18 +48,7 @@ async fn due_output_reaches_the_screen_for_watched_and_unwatched_panes() {
 #[tokio::test]
 async fn subscription_during_render_leaves_a_clean_tick_pending_for_each_reader() {
     let manager = crate::session::test_manager(Config::default());
-    let mut live = Live::new(SessionCfg::named("agent"));
-    live.role = SessionRole::Agent(AgentLifetime::Temporary);
-    manager.live.write().await.insert("agent".into(), live);
-    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    manager
-        .live
-        .write()
-        .await
-        .get_mut("agent")
-        .unwrap()
-        .capture
-        .emu = Some(emu.clone());
+    let emu = manager.mirrored_agent(State::Down).await;
     emu.lock().unwrap().feed(b"final output");
     let mut changes = manager.signals.watchers_changed.subscribe();
     let mut other_reader = manager.signals.watchers_changed.subscribe();
@@ -621,11 +598,7 @@ async fn surviving_pane_restores_mouse_reporting_without_new_application_output(
 async fn exit_and_eof_flush_output_received_before_the_last_draw() {
     for exit in [false, true] {
         let manager = crate::session::test_manager(Config::default());
-        let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-        let mut row = Live::new(SessionCfg::named("agent"));
-        row.role = SessionRole::Agent(AgentLifetime::Temporary);
-        row.capture.emu = Some(emu.clone());
-        manager.live.write().await.insert("agent".into(), row);
+        let emu = manager.mirrored_agent(State::Down).await;
         let _watch = manager.watching("agent");
         let (tx, rx) = mpsc::channel(2);
         let mut pending = vec![record(b"%output %1 \\033[H\\033[Jfinal output")];

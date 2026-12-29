@@ -780,12 +780,7 @@ async fn prompt_wording_does_not_override_activity() {
 #[tokio::test]
 async fn resize_during_a_render_keeps_frame_rows_and_the_bell() {
     let manager = crate::session::test_manager(Config::default());
-    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(SessionCfg::named("agent"));
-    row.role = SessionRole::Agent(AgentLifetime::Temporary);
-    row.set_state(State::Working);
-    row.capture.emu = Some(emu.clone());
-    manager.live.write().await.insert("agent".into(), row);
+    let emu = manager.mirrored_agent(State::Working).await;
     let (reached, release) = crate::test_support::pause(&manager.frame_commit_pause);
     emu.lock().unwrap().feed(b"output\x07");
     let capture = manager.render_and_broadcast("agent", &emu);
@@ -867,12 +862,7 @@ async fn resize_publishes_dimensions_without_holding_the_live_lock_on_a_busy_emu
 #[tokio::test]
 async fn a_render_while_the_mirror_is_being_sized_waits_and_keeps_the_bell() {
     let manager = crate::session::test_manager(Config::default());
-    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(SessionCfg::named("agent"));
-    row.role = SessionRole::Agent(AgentLifetime::Temporary);
-    row.set_state(State::Working);
-    row.capture.emu = Some(emu.clone());
-    manager.live.write().await.insert("agent".into(), row);
+    let emu = manager.mirrored_agent(State::Working).await;
     emu.lock().unwrap().feed(b"output\x07");
 
     // The window a resize leaves between publishing dimensions and sizing the mirror.
@@ -907,11 +897,7 @@ async fn a_render_while_the_mirror_is_being_sized_waits_and_keeps_the_bell() {
 async fn capture_cannot_commit_to_a_replacement_with_matching_counters() {
     for replaced_emulator in [false, true] {
         let manager = crate::session::test_manager(Config::default());
-        let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-        let mut row = Live::new(SessionCfg::named("agent"));
-        row.role = SessionRole::Agent(AgentLifetime::Temporary);
-        row.capture.emu = Some(emu.clone());
-        manager.live.write().await.insert("agent".into(), row);
+        let emu = manager.mirrored_agent(State::Down).await;
         let (reached, release) = crate::test_support::pause(&manager.frame_commit_pause);
         emu.lock().unwrap().feed(b"old output");
         let capture = manager.render_and_broadcast("agent", &emu);
@@ -945,11 +931,7 @@ async fn mirror_titles_tmux_cannot_hold_survive_into_the_recovery_capture() {
         .spawn("agent", "/tmp", 80, 24, &["cat".into()], true)
         .await
         .unwrap();
-    let emu = Arc::new(Mutex::new(SessionEmu::new(80, 24)));
-    let mut row = Live::new(SessionCfg::named("agent"));
-    row.role = SessionRole::Agent(AgentLifetime::Temporary);
-    row.capture.emu = Some(emu.clone());
-    manager.live.write().await.insert("agent".into(), row);
+    let emu = manager.mirrored_agent(State::Down).await;
     let query = |args: &'static [&'static str]| {
         let path = socket.path.clone();
         async move {
