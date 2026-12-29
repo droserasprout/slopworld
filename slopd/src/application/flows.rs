@@ -734,15 +734,8 @@ impl Flows {
             .learn(&mut saved_files, &file, &request.text)
             .await?;
         let saved_files = saved_files.saved(name, &request.text, request.test_text.as_deref());
-        self.parts(
-            &project.id,
-            &saved_files,
-            name,
-            &request.text,
-            saved_files.test_text(name),
-            false,
-        )
-        .await;
+        self.saved_parts(&project.id, &saved_files, name, false)
+            .await;
         let live = self.files().live_counts(&project.id).await?;
         // Kept before the commit, so a run can pin the version as soon as it is visible.
         self.files()
@@ -976,19 +969,10 @@ impl Flows {
             let config = self.config().await;
             let project_cfg = resolve(&config, project)?;
             let files = self.files().read(&project_cfg.id).await?;
-            let Some(text) = files.text(name) else {
+            if files.text(name).is_none() {
                 return Err(no_flow(name));
-            };
-            let parts = self
-                .parts(
-                    &project_cfg.id,
-                    &files,
-                    name,
-                    text,
-                    files.test_text(name),
-                    false,
-                )
-                .await;
+            }
+            let parts = self.saved_parts(&project_cfg.id, &files, name, false).await;
             let prepared = SettingsPrepared {
                 project: project_cfg.id.clone(),
                 files,
@@ -1333,6 +1317,19 @@ impl Flows {
         if fresh { parts } else { kept }
     }
 
+    /// [`Self::parts`] of the flow's text and tests as `files` hold them.
+    async fn saved_parts(
+        &self,
+        project: &str,
+        files: &ProjectFiles,
+        name: &str,
+        fresh: bool,
+    ) -> CheckParts {
+        let text = files.text(name).unwrap_or_default();
+        self.parts(project, files, name, text, files.test_text(name), fresh)
+            .await
+    }
+
     /// Keeps a settled check and answers what is kept now: another reader's result, when this
     /// one ran out of time and that one is still good.
     fn keep(&self, key: String, parts: &CheckParts) -> CheckParts {
@@ -1377,28 +1374,9 @@ impl Flows {
     ) -> FlowView {
         let text = files.text(name).unwrap_or_default().to_owned();
         let test_text = files.test_text(name).map(str::to_owned);
-        let parts = self
-            .parts(&project.id, files, name, &text, test_text.as_deref(), fresh)
-            .await;
-        let review_hash = files.review_hash(name, &text);
-        let loaded = files.loaded(name, &text);
-        FlowView {
-            review_hash,
-            loaded,
-            tests_hash: tests_hash(test_text.as_deref()),
-            ..self
-                .finish_view(
-                    config,
-                    project,
-                    files,
-                    name,
-                    parts,
-                    text,
-                    test_text.unwrap_or_default(),
-                    live,
-                )
-                .await
-        }
+        let parts = self.saved_parts(&project.id, files, name, fresh).await;
+        self.finish_view(config, project, files, name, parts, text, test_text, live)
+            .await
     }
 
     /// The pinned text with `files` as its other files: the project's current ones
@@ -1415,24 +1393,8 @@ impl Flows {
         let parts = self
             .parts(&project.id, files, name, &text, None, false)
             .await;
-        let review_hash = files.review_hash(name, &text);
-        let loaded = files.loaded(name, &text);
-        FlowView {
-            review_hash,
-            loaded,
-            ..self
-                .finish_view(
-                    config,
-                    project,
-                    files,
-                    name,
-                    parts,
-                    text,
-                    String::new(),
-                    live,
-                )
-                .await
-        }
+        self.finish_view(config, project, files, name, parts, text, None, live)
+            .await
     }
 
     #[expect(
@@ -1447,12 +1409,12 @@ impl Flows {
         name: &str,
         parts: CheckParts,
         text: String,
-        test_text: String,
+        test_text: Option<String>,
         live: &BTreeMap<String, LiveCount>,
     ) -> FlowView {
         // By the text shown, as its review hash: a pinned version may load other files.
-        let loaded = files.loaded_flows_of(name, &text);
-        let settings = access::effective_settings(&project.flows, name, &loaded);
+        let loaded_flows = files.loaded_flows_of(name, &text);
+        let settings = access::effective_settings(&project.flows, name, &loaded_flows);
         let workspace = self.live_workspace(config, project).await;
         let declaration = parts
             .checked
@@ -1467,14 +1429,13 @@ impl Flows {
             settings,
             live: live.get(name).copied().unwrap_or_default(),
             report,
+            review_hash: files.review_hash(name, &text),
+            loaded: files.loaded(name, &text),
+            tests_hash: tests_hash(test_text.as_deref()),
             text,
-            test_text,
+            test_text: test_text.unwrap_or_default(),
             settled,
             declaration,
-            // Set by the caller, which holds the project's files.
-            review_hash: String::new(),
-            loaded: Sources::new(),
-            tests_hash: String::new(),
         }
     }
 }
@@ -1513,10 +1474,7 @@ impl Flows {
         files: &ProjectFiles,
         name: &str,
     ) -> SavedState {
-        let text = files.text(name).unwrap_or_default();
-        let parts = self
-            .parts(&project.id, files, name, text, files.test_text(name), false)
-            .await;
+        let parts = self.saved_parts(&project.id, files, name, false).await;
         self.saved_state_with(config, project, files, name, parts)
             .await
     }
@@ -1532,22 +1490,12 @@ impl Flows {
         parts: CheckParts,
     ) -> SavedState {
         let text = files.text(name).unwrap_or_default().to_owned();
-        let review_hash = files.review_hash(name, &text);
         let live = BTreeMap::new();
         let view = self
-            .finish_view(
-                config,
-                project,
-                files,
-                name,
-                parts,
-                text,
-                String::new(),
-                &live,
-            )
+            .finish_view(config, project, files, name, parts, text, None, &live)
             .await;
         SavedState {
-            review_hash,
+            review_hash: view.review_hash,
             valid: view.report.summary.valid,
             settled: view.settled,
             loads: files.resolved_loads(name),
@@ -1572,19 +1520,10 @@ impl Flows {
             };
             let project_id = project.id.clone();
             let files = self.files().read(&project_id).await?;
-            let Some(text) = files.text(flow) else {
+            if files.text(flow).is_none() {
                 return Ok(None);
-            };
-            let parts = self
-                .parts(
-                    &project_id,
-                    &files,
-                    flow,
-                    text,
-                    files.test_text(flow),
-                    false,
-                )
-                .await;
+            }
+            let parts = self.saved_parts(&project_id, &files, flow, false).await;
             let _writes = self.runtime().writes.lock().await;
             if !self.unchanged(&project_id, &files).await? {
                 continue;
@@ -1679,20 +1618,11 @@ impl Flows {
             return Ok((Err(Gone::Flow), None));
         }
         let files = self.files().read(&project.id).await?;
-        let Some(text) = files.text(run.flow) else {
+        if files.text(run.flow).is_none() {
             return Ok((Err(Gone::Flow), Some(files)));
-        };
+        }
         // The cached check's declaration: a step reads no other state of the flow.
-        let parts = self
-            .parts(
-                &project.id,
-                &files,
-                run.flow,
-                text,
-                files.test_text(run.flow),
-                false,
-            )
-            .await;
+        let parts = self.saved_parts(&project.id, &files, run.flow, false).await;
         let no_facts = parts.checked.facts.is_none();
         if parts
             .checked
@@ -1719,10 +1649,7 @@ impl Flows {
         files: &ProjectFiles,
         flow: &str,
     ) -> Result<FlowEntry> {
-        let text = files.text(flow).unwrap_or_default();
-        let parts = self
-            .parts(&project.id, files, flow, text, files.test_text(flow), false)
-            .await;
+        let parts = self.saved_parts(&project.id, files, flow, false).await;
         self.saved_flow_with(config, project, files, flow, parts)
             .await
     }
@@ -1739,7 +1666,7 @@ impl Flows {
     ) -> Result<FlowEntry> {
         let live = BTreeMap::new();
         let text = files.text(flow).unwrap_or_default().to_owned();
-        let test_text = files.test_text(flow).unwrap_or_default().to_owned();
+        let test_text = files.test_text(flow).map(str::to_owned);
         let view = self
             .finish_view(config, project, files, flow, parts, text, test_text, &live)
             .await;
