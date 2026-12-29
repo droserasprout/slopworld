@@ -1,6 +1,6 @@
 //! Root-only CRUD for user jukebox station definitions.
 
-use crate::api::protobuf::Proto;
+use crate::api::protobuf::{Proto, Readmitted};
 use crate::shared::wire;
 
 use axum::extract::{Path, State};
@@ -190,7 +190,7 @@ pub(crate) async fn edit_jukebox_likes(
 /// Recognition holds the request open while it records; a client that cancels closes it,
 /// which drops this future and stops the recording and songrec.
 pub(crate) async fn recognize_song(
-    Proto(body): Proto<wire::RecognizeReq>,
+    Readmitted(body): Readmitted<wire::RecognizeReq>,
 ) -> ApiResult<wire::RecognizeResult> {
     use crate::audio::recognize::{RecognizeError, recognize};
     let catalog = crate::jukebox::catalog();

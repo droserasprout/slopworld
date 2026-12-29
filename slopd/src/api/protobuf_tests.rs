@@ -728,10 +728,83 @@ async fn revoked_during_upload(
     response.unwrap().unwrap().status()
 }
 
-#[tokio::test]
-#[expect(clippy::too_many_lines, reason = "one request per route")]
-async fn a_file_or_git_change_whose_credential_ends_during_its_upload_changes_nothing() {
+/// The router as the credential middleware leaves it for `cap`.
+fn admitted(manager: &crate::api::App, cap: crate::credentials::Cap) -> axum::Router {
+    let generation = manager.config_authority.root_generation();
+    crate::api::router(manager.clone())
+        .layer(Extension(cap))
+        .layer(Extension(crate::api::RootGeneration(generation)))
+}
+
+/// [`revoked_during_upload`] by a newly paired browser that is revoked meanwhile.
+async fn browser_revoked_during_upload(
+    manager: &crate::api::App,
+    method: &str,
+    path: &str,
+    body: Vec<u8>,
+) -> StatusCode {
     use crate::application::browser_sessions::ProofCheck;
+    let browsers = &manager.services.browser_sessions;
+    let generation = manager.config_authority.root_generation();
+    let code = browsers.mint(generation).unwrap();
+    let paired = browsers
+        .exchange(generation, "root", &code, "phone")
+        .unwrap();
+    let cookies = [paired.cookie.as_str()];
+    let lease = browsers
+        .admit(generation, cookies, ProofCheck::Exempt, false)
+        .unwrap()
+        .lease;
+    let app = admitted(manager, crate::credentials::Cap::Browser(lease));
+    revoked_during_upload(app, method, path, body, async || {
+        let id = browsers.list(generation).unwrap()[0].id.clone();
+        browsers.revoke(generation, &id);
+    })
+    .await
+}
+
+/// Each body would be answered otherwise with another status, or start a player.
+#[tokio::test]
+async fn an_administrative_upload_whose_credential_ends_meanwhile_answers_401() {
+    use crate::shared::protocol::routes;
+    let manager = crate::application::test_application(crate::config::Config::default());
+    let player = wire::RedrawReq::default().encode_to_vec();
+    for (method, path, body) in [
+        (
+            "POST",
+            routes::PROFILES,
+            wire::CreateProfileReq::default().encode_to_vec(),
+        ),
+        (
+            "PUT",
+            "/api/client/preferences/laptop",
+            wire::ClientPreferencesUpdate::default().encode_to_vec(),
+        ),
+        (
+            "PUT",
+            routes::HOST_AVATAR,
+            wire::HostAvatarUpload::default().encode_to_vec(),
+        ),
+        (
+            "POST",
+            routes::JUKEBOX_RECOGNIZE,
+            wire::RecognizeReq::default().encode_to_vec(),
+        ),
+        ("POST", routes::NCSPOT, player.clone()),
+        ("POST", routes::LIBRESPOT, player),
+        (
+            "POST",
+            routes::FLOW_RUNS_REMOVE,
+            wire::RunsRemove::default().encode_to_vec(),
+        ),
+    ] {
+        let status = browser_revoked_during_upload(&manager, method, path, body).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_or_git_change_whose_credential_ends_during_its_upload_changes_nothing() {
     use wire::git_mutation_req::Operation;
     let dir = crate::test_support::fixture("revoked-upload");
     crate::test_support::run_git(&dir, &["init", "-q"]);
@@ -801,40 +874,15 @@ async fn a_file_or_git_change_whose_credential_ends_during_its_upload_changes_no
     };
 
     // A revoked browser.
-    let browsers = &manager.services.browser_sessions;
-    let generation = manager.config_authority.root_generation();
-    let admitted = |cap| {
-        crate::api::router(manager.clone())
-            .layer(Extension(cap))
-            .layer(Extension(crate::api::RootGeneration(generation)))
-    };
     for (method, path, body) in requests.clone() {
-        let code = browsers.mint(generation).unwrap();
-        let paired = browsers
-            .exchange(generation, "root", &code, "phone")
-            .unwrap();
-        let lease = browsers
-            .admit(
-                generation,
-                [paired.cookie.as_str()],
-                ProofCheck::Exempt,
-                false,
-            )
-            .unwrap()
-            .lease;
-        let app = admitted(crate::credentials::Cap::Browser(lease));
-        let status = revoked_during_upload(app, method, path, body, async || {
-            let id = browsers.list(generation).unwrap()[0].id.clone();
-            browsers.revoke(generation, &id);
-        })
-        .await;
+        let status = browser_revoked_during_upload(&manager, method, path, body).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{method} {path}");
         unchanged(path);
     }
 
     // A rotated root token.
     let (method, path, body) = requests[0].clone();
-    let app = admitted(crate::credentials::Cap::Root);
+    let app = admitted(&manager, crate::credentials::Cap::Root);
     let status = revoked_during_upload(app, method, path, body, async || {
         crate::application::Configuration::new(&manager)
             .patch_config(json!({"daemon": {"token": "rotated-root"}}))

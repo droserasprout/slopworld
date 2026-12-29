@@ -1,5 +1,5 @@
 //! Runtime catalog, host readiness and usage HTTP boundaries.
-use crate::api::protobuf::reply;
+use crate::api::protobuf::{Readmitted, reply};
 use crate::shared::wire;
 
 use axum::extract::State;
@@ -36,7 +36,7 @@ pub(crate) async fn jukebox() -> ApiResult<wire::JukeboxCatalog> {
 /// Open the Spotify terminal owned by the daemon. Playback uses the ordinary audio selection.
 pub(crate) async fn ncspot(
     State(m): State<App>,
-    super::super::protobuf::Proto(q): super::super::protobuf::Proto<wire::RedrawReq>,
+    Readmitted(q): Readmitted<wire::RedrawReq>,
 ) -> ApiResult<wire::SessionResult> {
     let session = m
         .services
@@ -56,7 +56,7 @@ pub(crate) async fn ncspot(
 /// Start or adopt the librespot device. Its terminal shows the one-time sign-in.
 pub(crate) async fn librespot(
     State(m): State<App>,
-    super::super::protobuf::Proto(q): super::super::protobuf::Proto<wire::RedrawReq>,
+    Readmitted(q): Readmitted<wire::RedrawReq>,
 ) -> ApiResult<wire::LibrespotResult> {
     let size = |n: Option<u32>| {
         n.map(|n| u16::try_from(n.clamp(1, u32::from(u16::MAX))).unwrap_or(u16::MAX))

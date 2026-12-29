@@ -1,6 +1,6 @@
 //! App profiles: list, create (empty or imported from this computer), re-import and delete.
 
-use crate::api::protobuf::{Proto, reply};
+use crate::api::protobuf::{Proto, Readmitted, reply};
 use crate::shared::wire;
 
 use axum::extract::{Path, State};
@@ -87,7 +87,7 @@ pub(crate) async fn profiles(State(m): State<App>) -> ApiResult<wire::ProfilesRe
 
 pub(crate) async fn create_profile(
     State(_m): State<App>,
-    Proto(body): Proto<wire::CreateProfileReq>,
+    Readmitted(body): Readmitted<wire::CreateProfileReq>,
 ) -> ApiResult<wire::Ack> {
     let table = crate::presets::table();
     blocking(move || crate::profiles::create(&table, &body.app, body.name.trim(), body.from_host))

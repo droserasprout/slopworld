@@ -4,6 +4,7 @@
 use axum::http::StatusCode;
 
 use super::super::{ApiError, ApiResult, Proto, err};
+use crate::api::protobuf::Readmitted;
 use crate::host_avatar::{Avatar, HostAvatar};
 use crate::shared::wire;
 
@@ -28,7 +29,7 @@ pub(crate) async fn get_host_avatar() -> ApiResult<wire::HostAvatar> {
 }
 
 pub(crate) async fn put_host_avatar(
-    Proto(upload): Proto<wire::HostAvatarUpload>,
+    Readmitted(upload): Readmitted<wire::HostAvatarUpload>,
 ) -> ApiResult<wire::HostAvatar> {
     blocking(move |avatar| {
         avatar

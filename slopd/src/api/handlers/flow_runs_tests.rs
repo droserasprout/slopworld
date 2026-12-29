@@ -1,5 +1,5 @@
 use super::*;
-use crate::api::protobuf::Proto;
+use crate::api::protobuf::{Proto, Readmitted};
 use crate::config::{Config, ProjectCfg};
 use crate::credentials::Cap;
 use crate::flows::access::AgentCaller;
@@ -660,13 +660,7 @@ async fn the_run_list_revision_tells_every_project_from_nothing_to_list() {
 }
 
 async fn remove(m: &App, ids: Vec<String>) -> crate::api::ApiResult<wire::RunsRemoved> {
-    super::super::flows::remove_runs(
-        State(m.clone()),
-        Extension(Cap::Root),
-        None,
-        Proto(wire::RunsRemove { ids }),
-    )
-    .await
+    super::super::flows::remove_runs(State(m.clone()), Readmitted(wire::RunsRemove { ids })).await
 }
 
 #[tokio::test]

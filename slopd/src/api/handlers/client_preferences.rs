@@ -4,6 +4,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
 use super::super::{ApiError, ApiResult, App, Proto, err};
+use crate::api::protobuf::Readmitted;
 use crate::application::client_preferences::SaveError;
 use crate::shared::wire;
 
@@ -20,7 +21,7 @@ pub(crate) async fn get_client_preferences(
 pub(crate) async fn put_client_preferences(
     State(app): State<App>,
     Path(device): Path<String>,
-    Proto(update): Proto<wire::ClientPreferencesUpdate>,
+    Readmitted(update): Readmitted<wire::ClientPreferencesUpdate>,
 ) -> ApiResult<wire::ClientPreferences> {
     // The blocking worker either publishes the accepted record or keeps the previous revision,
     // including when the requesting client disconnects during the disk write.

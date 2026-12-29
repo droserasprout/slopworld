@@ -9,7 +9,7 @@ use super::flow_runs;
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
 use crate::api::events;
-use crate::api::protobuf::{ApiError, Proto};
+use crate::api::protobuf::{ApiError, Proto, Readmitted};
 use crate::application::flows::{FlowError, FlowView, Flows, SaveRequest, StillAdmitted};
 use crate::application::inbox::{Inbox, Viewer};
 use crate::config::{ProjectCfg, valid_flow_name};
@@ -697,9 +697,7 @@ pub(crate) async fn act_on_run(
 /// stay are named with the reason; unknown IDs are ignored, so a repeated request succeeds.
 pub(crate) async fn remove_runs(
     State(m): State<App>,
-    Extension(cap): Extension<Cap>,
-    generation: Option<Extension<crate::api::RootGeneration>>,
-    Proto(q): Proto<wire::RunsRemove>,
+    Readmitted(q): Readmitted<wire::RunsRemove>,
 ) -> ApiResult<wire::RunsRemoved> {
     if q.ids.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Name the runs to remove."));
@@ -711,10 +709,6 @@ pub(crate) async fn remove_runs(
         ));
     }
     let engine = flow_runs::engine(&m)?;
-    // Admitted before the upload was read, and no session boundary checks again after it.
-    if !still_admitted(&m, &cap, generation)() {
-        return Err(err(StatusCode::UNAUTHORIZED, "capability revoked"));
-    }
     // Owned: a dropped request must not commit the removal without its revision and push.
     let removal = tokio::spawn(async move { engine.remove_runs(q.ids).await })
         .await
