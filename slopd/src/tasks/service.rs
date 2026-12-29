@@ -323,7 +323,7 @@ impl Tasks {
     }
 
     /// Hook requests and follow-ups hold exclusive session admission. Keep the
-    /// binding across daemon adoption without adding synthetic task updates.
+    /// first bound submit and acceptance atomic so exit can restore only untaken work.
     pub(crate) fn bind_turn(&mut self, id: &str, turn: super::WorkerTurn) -> Result<()> {
         let entry = self.entry(id).context("Task disappeared")?;
         let mut task = entry.task;
@@ -331,8 +331,17 @@ impl Tasks {
             task.turn.is_some() && task.worker.is_some(),
             "Not a raw worker"
         );
+        let writer = if !turn.id.is_empty() && untaken_reopen(&task).is_some() {
+            task.record_update(task.to.clone(), Status::Accepted, None);
+            Writer::Participant {
+                identity: task.to_id.clone(),
+                name: task.to.clone(),
+            }
+        } else {
+            Writer::Daemon
+        };
         task.turn = Some(turn);
-        self.persist(task, entry.order, &Writer::Daemon).map(drop)
+        self.persist(task, entry.order, &writer).map(drop)
     }
 
     pub(crate) fn reserve_references(&mut self, ids: impl IntoIterator<Item = String>) {

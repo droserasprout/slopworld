@@ -16,6 +16,9 @@ fn open(task: &Task) -> bool {
 
 fn bounded(mut message: String) -> String {
     const CUT: &str = "\n[Result truncated at 16 KiB]";
+    if message.trim().is_empty() {
+        return "The worker returned no message.".into();
+    }
     if message.len() > MAX_TEXT {
         message.truncate(message.floor_char_boundary(MAX_TEXT - CUT.len()));
         message.push_str(CUT);

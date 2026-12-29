@@ -204,3 +204,60 @@ async fn restart_skips_the_accepted_prompt_and_compaction_can_still_read_it() {
     send(&app, &id, "a", "UserPromptSubmit", "").await;
     assert_eq!(read(&app, &id).await.turn.unwrap().prompt, "first prompt");
 }
+
+#[tokio::test]
+async fn exit_restores_the_previous_answer_only_before_the_followup_submit() {
+    for submitted in [false, true] {
+        let (app, id) = setup(false).await;
+        send(&app, &id, "a", "UserPromptSubmit", "").await;
+        send(&app, &id, "a", "Stop", "previous").await;
+        let key = id.clone();
+        app.sessions
+            .task_store()
+            .run(move |tasks| tasks.reopen_for_followup(&key, "worker", "host"))
+            .await
+            .unwrap();
+        if submitted {
+            send(&app, &id, "b", "UserPromptSubmit", "").await;
+            assert_eq!(read(&app, &id).await.status, Status::Accepted);
+        }
+        let task = app
+            .sessions
+            .task_store()
+            .run(move |tasks| tasks.fail_worker(&id, "worker", "exited".into()))
+            .await
+            .unwrap()
+            .unwrap();
+        if submitted {
+            assert_eq!(task.status, Status::Failed);
+            assert_eq!(task.note.as_deref(), Some("exited"));
+        } else {
+            assert_eq!(task.status, Status::Done);
+            assert!(task.note.unwrap().contains("previous"));
+        }
+    }
+}
+
+#[tokio::test]
+async fn empty_stop_explains_the_missing_message() {
+    let (app, id) = setup(false).await;
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    send(&app, &id, "a", "Stop", "").await;
+    let task = read(&app, &id).await;
+    assert_eq!(task.status, Status::Done);
+    assert_eq!(
+        task.note.as_deref(),
+        Some("The worker returned no message.")
+    );
+}
+
+#[tokio::test]
+async fn detached_checkout_names_only_the_worktree() {
+    let (app, id) = setup(false).await;
+    let text = crate::application::worker_prompt::compose(
+        &read(&app, &id).await,
+        Some(("tree".into(), "HEAD".into())),
+        "",
+    );
+    assert!(text.contains("You are in the worktree tree. Commit your work there."));
+}

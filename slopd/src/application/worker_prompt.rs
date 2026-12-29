@@ -78,9 +78,11 @@ pub(super) fn compose(
     }
     text.push_str("\n\n");
     if let Some((name, branch)) = checkout {
-        text.push_str(&format!(
-            "You are in the worktree {name} on branch {branch}. Commit your work there.\n"
-        ));
+        text.push_str(&format!("You are in the worktree {name}"));
+        if branch != "HEAD" {
+            text.push_str(&format!(" on branch {branch}"));
+        }
+        text.push_str(". Commit your work there.\n");
     }
     text.push_str("Your last message is returned to whoever gave you this task, so put the full result in it. ");
     if task.worker.as_ref().is_some_and(|worker| worker.durable) {

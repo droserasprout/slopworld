@@ -342,6 +342,9 @@ fn summary_keeps_short_bodies_whole_and_cuts_long_ones_on_a_character() {
     let long = task(&"é ".repeat(400)).summary();
     assert_eq!(long.body.chars().count(), SUMMARY_CHARS);
     assert!(long.body.starts_with("é é"));
+    let mut finished = task("done");
+    finished.note = Some("🍐".repeat(4096));
+    assert_eq!(finished.summary().note, Some("🍐".repeat(SUMMARY_CHARS)));
     let exact = "x".repeat(SUMMARY_CHARS);
     assert_eq!(task(&exact).summary().body, exact);
 }

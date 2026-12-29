@@ -389,7 +389,7 @@ impl Task {
                 .as_deref()
                 .filter(|_| self.status.is_terminal())
                 .and_then(|note| note.lines().next())
-                .map(str::to_owned),
+                .map(|line| line.chars().take(SUMMARY_CHARS).collect()),
             history: Vec::new(),
             created_ms: self.created_ms,
             updated_ms: self.updated_ms,
