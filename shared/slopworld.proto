@@ -520,7 +520,19 @@ message TerminalCapabilities {
   uint32 max_rows = 5;
 }
 
+message WorkerTurnReq {
+  string task = 1;
+  string turn = 2;
+  string event = 3;
+  string message = 4;
+  bool background = 5;
+}
+message WorkerTurnReply {
+  optional string retry = 1;
+}
+
 message Task {
+  optional string worker_warning = 17;
   string id = 1;
   string from = 2;
   string to = 3;

@@ -147,6 +147,7 @@ impl FinishGates {
             }
         };
         for task in tasks {
+            super::worker_turn::rearm(&self.app, &task);
             let undelivered = task
                 .gate
                 .as_ref()

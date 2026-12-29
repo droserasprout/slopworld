@@ -51,6 +51,7 @@ Routes served without a token are listed under [Public routes](api.md#public-rou
 | `GET` | `/api/web/sessions` | `user` | `Empty` | `BrowserSessions` |
 | `DELETE` | `/api/web/sessions/:id` | `user` | `Empty` | `Ack` |
 | `GET` | `/api/whereis` | `root` | `Empty` | `WhereIsReply` |
+| `POST` | `/api/worker-turn` | `scoped` | `WorkerTurnReq` | `WorkerTurnReply` |
 
 ## Workspace and files
 

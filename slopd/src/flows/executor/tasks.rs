@@ -650,6 +650,7 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
         options: TaskOptions {
             result,
             hold_gate: args.wait,
+            raw: false,
             projects: TaskProjects {
                 sender: ctx.project.clone(),
                 ..TaskProjects::default()

@@ -700,6 +700,7 @@ impl Workers {
         };
         // The worker is not registered yet, so its project comes from the plan's snapshot.
         let mut options = request.options.clone();
+        options.raw = config.command_of(&session).contains("slopctl worker-hook");
         options.projects.recipient = config
             .project(&session.project)
             .map(|project| project.id.clone())

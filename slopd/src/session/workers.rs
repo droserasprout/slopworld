@@ -173,6 +173,19 @@ impl SessionRuntime {
             .map(|row| row.cfg.clone())
     }
 
+    /// The caller may poll once per second while waiting on a worker. Avoid
+    /// projecting the whole session catalog for this one activity timestamp.
+    pub(crate) async fn worker_idle_since(&self, identity: &str, task: &str) -> Option<u64> {
+        self.live
+            .read()
+            .await
+            .values()
+            .find(|row| {
+                row.cfg.state_id == identity && row.cfg.task_id == task && row.state == State::Idle
+            })
+            .map(|row| row.state_since)
+    }
+
     /// Whether the named row holds a process; see [`Self::running_worker_rows`].
     pub(crate) async fn worker_running(&self, name: &str) -> bool {
         self.live.read().await.get(name).is_some_and(worker_running)

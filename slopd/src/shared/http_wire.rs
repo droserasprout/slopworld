@@ -63,6 +63,7 @@ const ROUTES: &[Route] = &[
     route::<wire::Empty, wire::TasksReply>("GET /api/tasks"),
     route::<wire::CreateTaskReq, wire::TaskResult>("POST /api/tasks"),
     route::<wire::Empty, wire::TaskBatchResult>("DELETE /api/tasks"),
+    route::<wire::WorkerTurnReq, wire::WorkerTurnReply>("POST /api/worker-turn"),
     route::<wire::RemoveTasksReq, wire::TaskBatchResult>("POST /api/tasks/cancel"),
     route::<wire::RemoveTasksReq, wire::TaskBatchResult>("POST /api/tasks/remove"),
     route::<wire::Empty, wire::Capabilities>("GET /api/capabilities"),

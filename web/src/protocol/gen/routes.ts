@@ -113,6 +113,8 @@ import {
   WorkerFollowupReqSchema,
   WorkerQueueReplySchema,
   WorkerResultSchema,
+  WorkerTurnReplySchema,
+  WorkerTurnReqSchema,
   WorktreeSchema,
   WorktreeBaseSchema,
   WorktreesReplySchema,
@@ -252,6 +254,12 @@ export const routes = {
     path: "/api/sessions/:name/permissions",
     scope: "root",
     PUT: [AgentPermissionsReqSchema, AckSchema],
+  },
+  workerTurn: {
+    path: "/api/worker-turn",
+    scope: "scoped",
+    caller: true,
+    POST: [WorkerTurnReqSchema, WorkerTurnReplySchema],
   },
   taskFollowup: {
     path: "/api/tasks/:id/followup",

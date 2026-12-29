@@ -73,3 +73,22 @@ fn an_update_prints_only_the_tasks_header_and_that_checks_run() {
         ["Checks are running; a failure comes back as your next message."]
     );
 }
+
+#[test]
+fn both_apps_send_the_turn_id_and_claude_reports_background_work() {
+    for key in ["session_crons", "background_tasks"] {
+        let body = hook_request(
+            &json!({"prompt_id":"p",key:[{}],"hook_event_name":"Stop","last_assistant_message":"paused"}),
+            "task",
+        );
+        assert_eq!(body["turn"], "p");
+        assert_eq!(body["background"], true);
+    }
+    let body = hook_request(
+        &json!({"turn_id":"t","hook_event_name":"Stop","last_assistant_message":"done"}),
+        "task",
+    );
+    assert_eq!(body["turn"], "t");
+    assert_eq!(body["message"], "done");
+    assert_eq!(body["background"], false);
+}

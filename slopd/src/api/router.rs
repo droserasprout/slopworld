@@ -47,6 +47,8 @@ fn followup_routes() -> Router<App> {
 fn scoped_routes(m: App) -> Router<App> {
     // Scoped routes revalidate credentials and hold the session boundary through each request.
     Router::new()
+        // A hook can report only its own spawned task, checked by recipient identity.
+        .route(routes::WORKER_TURN, post(worker_turn))
         .route(routes::SESSION, delete(destroy))
         .route(routes::WORKTREE, put(rename_worktree))
         .route(routes::SESSION_START, post(start))

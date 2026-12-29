@@ -41,6 +41,7 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
             durable: worker.durable,
         }),
         worker_slot_ahead: None,
+        worker_warning: None,
         recipient_held: None,
         gate: task.gate.map(|gate| wire::TaskGate {
             attempts: gate.attempts,
@@ -399,8 +400,10 @@ pub(crate) async fn one_task(
                 format!("Task {id} was not found or is not available to this caller."),
             )
         })?;
+    let warning = crate::application::worker_turn::warning(&m, &task).await;
     let held = recipient_held(&m, &task).await;
     let mut view = task_view_queued(&m, task);
+    view.worker_warning = warning;
     view.recipient_held = held;
     Ok(Proto(wire::TaskResult { task: Some(view) }))
 }
@@ -586,4 +589,26 @@ fn batch_view(result: crate::tasks::BatchResult, removal: bool) -> wire::TaskBat
         unattempted: result.unattempted,
         tasks: result.tasks.into_iter().map(task_view).collect(),
     }
+}
+
+/// Exclusive admission serializes hooks with follow-up delivery and explicit finishes.
+pub(crate) async fn worker_turn(
+    State(m): State<App>,
+    Extension(cap): Extension<Cap>,
+    headers: HeaderMap,
+    Proto(q): Proto<wire::WorkerTurnReq>,
+) -> ApiResult<wire::WorkerTurnReply> {
+    let who = task_participant(&m, &cap, &headers).await?;
+    let retry = crate::application::worker_turn::handle(
+        &m,
+        who,
+        &q.task,
+        q.turn,
+        &q.event,
+        q.message,
+        q.background,
+    )
+    .await
+    .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    Ok(Proto(wire::WorkerTurnReply { retry }))
 }

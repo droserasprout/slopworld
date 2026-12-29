@@ -306,6 +306,19 @@ impl Tasks {
         }
         Ok(())
     }
+    /// Hook requests and follow-ups hold exclusive session admission. Keep the
+    /// binding across daemon adoption without adding synthetic task updates.
+    pub(crate) fn bind_turn(&mut self, id: &str, turn: super::WorkerTurn) -> Result<()> {
+        let entry = self.entry(id).context("Task disappeared")?;
+        let mut task = entry.task;
+        ensure!(
+            task.turn.is_some() && task.worker.is_some(),
+            "Not a raw worker"
+        );
+        task.turn = Some(turn);
+        self.persist(task, entry.order, &Writer::Daemon).map(drop)
+    }
+
     pub(crate) fn reserve_references(&mut self, ids: impl IntoIterator<Item = String>) {
         self.reserved
             .extend(ids.into_iter().filter(|id| !id.is_empty()));
@@ -364,6 +377,7 @@ impl Tasks {
                 fields: None,
                 hold_gate: options.hold_gate,
                 project_id: options.projects.task_project(),
+                turn: options.raw.then(super::WorkerTurn::default),
                 set_aside: None,
             },
             self.next_order,

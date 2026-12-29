@@ -406,6 +406,18 @@ pub(crate) fn parse_with_project(
     task_id: Option<&str>,
     project: Option<&str>,
 ) -> Result<Parsed, StyledStr> {
+    // clap_complete includes even hidden subcommands. Only app hooks invoke
+    // this fixed command, with no flags, using the launch environment.
+    if args == ["worker-hook"] {
+        return Ok(Parsed {
+            command: Command::Remote(RemoteCommand::WorkerHook {
+                task: task_id.map(str::to_owned),
+            }),
+            mode: Mode::Native,
+            endpoint: None,
+            json: false,
+        });
+    }
     let no_args = args.is_empty();
     let mut schema = Cli::command();
     if let Some(project) = project.filter(|value| !value.is_empty()) {

@@ -32,6 +32,7 @@ pub(crate) mod routes {
     pub(crate) const TEMPLATE_CREATE: &str = "/api/templates/:name/create";
     pub(crate) const TASKS: &str = "/api/tasks";
     pub(crate) const AGENT_PERMISSIONS: &str = "/api/sessions/:name/permissions";
+    pub(crate) const WORKER_TURN: &str = "/api/worker-turn";
     pub(crate) const TASK_FOLLOWUP: &str = "/api/tasks/:id/followup";
     pub(crate) const TASKS_CANCEL: &str = "/api/tasks/cancel";
     pub(crate) const TASKS_REMOVE: &str = "/api/tasks/remove";

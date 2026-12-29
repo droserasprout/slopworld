@@ -122,6 +122,10 @@ passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failure
 to the agent within the gate's retries first. A task that ends any other way (failed,
 cancelled, or its checks still failing after the retries) returns with `ok` false.
 
+A Claude or Codex worker can end a turn with a question or give up. Its last message
+still counts as a result, so `wait=True` can return `ok` in either case. Declare
+`result={"verdict": ["approve", "changes"]}` and check the verdict when a decision matters.
+
 A `Task` has `id`, `status`, `sender`, `recipient`, `note`, `fields`, `ok` and `error`.
 `error` is empty when `ok` is true. Otherwise it is one line saying why: `failed: NOTE`,
 `cancelled`, `checks failed after N attempts`, `gate skipped: REASON`,

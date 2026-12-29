@@ -19,6 +19,7 @@ pub(crate) mod finish_gate;
 pub(crate) mod landing;
 pub(crate) mod worker_queue;
 pub(crate) mod worker_tasks;
+pub(crate) mod worker_turn;
 pub(crate) mod workers;
 pub(crate) mod worktrees;
 pub(crate) use agent_templates::{AgentTemplates, TemplateCatalog, TemplatePersistence};

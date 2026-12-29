@@ -130,6 +130,9 @@ pub(crate) enum RemoteCommand {
         check: bool,
     },
     Doctor,
+    WorkerHook {
+        task: Option<String>,
+    },
     Prime {
         task: Option<String>,
     },
@@ -257,6 +260,7 @@ impl RemoteCommand {
                 diagnostics::run_status(endpoint, session, json_output, scope)
             }
             Self::Doctor => doctor::run_doctor(endpoint, session, json_output),
+            Self::WorkerHook { task } => task::hook(endpoint, session, task.as_deref()),
             Self::Prime { task } => {
                 prime::run_prime(endpoint, session, json_output, task.as_deref())
             }

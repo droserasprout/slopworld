@@ -163,6 +163,13 @@ http:
       path: "/api/sessions/:name/permissions"
       methods: [PUT]
       scope: root
+    worker_turn:
+      protobuf:
+        POST: [WorkerTurnReq, WorkerTurnReply]
+      path: "/api/worker-turn"
+      methods: [POST]
+      scope: scoped
+      caller: true
     task_followup:
       protobuf:
         POST: [WorkerFollowupReq, Ack]

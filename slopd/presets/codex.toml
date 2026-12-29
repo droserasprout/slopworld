@@ -55,4 +55,4 @@ args = "-c tui.animations=true -c tui.effects.starfield=false -c tui.effects.shi
 [[command.features]]
 name = "briefing"
 description = "Brief the agent with `slopctl prime` at session start and after compaction"
-args = "-c 'hooks.SessionStart=[{hooks=[{type=\"command\",command=\"slopctl prime\"}]}]' --dangerously-bypass-hook-trust"
+args = "-c 'hooks.SessionStart=[{hooks=[{type=\"command\",command=\"slopctl prime\"}]}]' -c 'hooks.UserPromptSubmit=[{hooks=[{type=\"command\",command=\"slopctl worker-hook\"}]}]' -c 'hooks.Stop=[{hooks=[{type=\"command\",command=\"slopctl worker-hook\"}]}]' --dangerously-bypass-hook-trust"

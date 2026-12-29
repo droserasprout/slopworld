@@ -103,6 +103,7 @@ impl Records {
                 "fields",
                 "hold_gate",
                 "project_id",
+                "turn",
                 "set_aside",
                 "storage_order",
             ],

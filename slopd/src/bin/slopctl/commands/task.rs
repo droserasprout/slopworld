@@ -2,7 +2,7 @@
 //! `cli` owns task subcommands and task-ID resolution.
 
 use super::super::TASK_WAIT_INTERVAL;
-use super::super::format::{emit, one_line, print_json, print_task, task_header};
+use super::super::format::{emit, one_line, print_json, task_header};
 use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, request, send};
 use super::common::encode_component;
 use crate::shared::protocol::{enums::task_status, routes};
@@ -201,7 +201,18 @@ pub(super) fn run_inbox(
         // Use stderr so an empty inbox produces no stdout content.
         eprintln!("no tasks");
     } else {
-        tasks.iter().for_each(|t| print_task(t));
+        for task in tasks {
+            outln!("{}", task_header(task));
+            for key in ["body", "note"] {
+                if let Some(line) = task
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .and_then(|text| text.lines().next())
+                {
+                    outln!("  {}", one_line(line));
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -292,7 +303,13 @@ pub(crate) fn wait_state(v: &Value, status: &str) -> String {
         .and_then(Value::as_str)
     {
         Some(held) => format!("{status}, held: {held}; ask the user to answer it in that terminal"),
-        None => status.to_owned(),
+        None => v
+            .pointer("/task/worker_warning")
+            .and_then(Value::as_str)
+            .map_or_else(
+                || status.to_owned(),
+                |warning| format!("{status}, {warning}"),
+            ),
     }
 }
 
@@ -747,3 +764,38 @@ pub(crate) fn task_id_from_env() -> Option<String> {
 #[cfg(test)]
 #[path = "task_tests.rs"]
 mod tests;
+
+/// Both apps send JSON on stdin. Stop requires JSON even for a no-op.
+pub(super) fn hook(endpoint: &Endpoint, session: &str, task: Option<&str>) -> Result<(), String> {
+    let input: Value =
+        serde_json::from_reader(std::io::stdin().lock()).map_err(|e| e.to_string())?;
+    let stop = input.get("hook_event_name").and_then(Value::as_str) == Some("Stop");
+    let mut output = json!({});
+    if let Some(task) = task {
+        let reply = request(
+            endpoint,
+            session,
+            "POST",
+            routes::WORKER_TURN,
+            Some(hook_request(&input, task)),
+        )?;
+        if let Some(reason) = reply.get("retry").and_then(Value::as_str) {
+            output = json!({"decision":"block","reason":reason});
+        }
+    }
+    if stop {
+        outln!("{output}");
+    }
+    Ok(())
+}
+
+fn hook_request(input: &Value, task: &str) -> Value {
+    let pending = |key: &str| input[key].as_array().is_some_and(|items| !items.is_empty());
+    json!({
+        "task":task,
+        "turn":input["prompt_id"].as_str().or_else(||input["turn_id"].as_str()).unwrap_or_default(),
+        "event":input["hook_event_name"],
+        "message":input["last_assistant_message"].as_str().unwrap_or_default(),
+        "background":pending("background_tasks") || pending("session_crons"),
+    })
+}

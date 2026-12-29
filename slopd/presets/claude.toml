@@ -73,4 +73,4 @@ settings = '{"autoMemoryDirectory":"~/.claude/memory"}'
 [[command.features]]
 name = "briefing"
 description = "Brief the agent with `slopctl prime` at session start and after compaction"
-settings = '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"slopctl prime"}]}]}}'
+settings = '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}],"Stop":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"slopctl prime"}]}]}}'

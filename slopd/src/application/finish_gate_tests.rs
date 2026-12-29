@@ -70,11 +70,15 @@ impl Fixture {
     }
 
     async fn task(&self) -> Task {
+        self.worker_task(false).await
+    }
+
+    async fn worker_task(&self, raw: bool) -> Task {
         self.app
             .sessions
             .task_store()
-            .run(|tasks| {
-                tasks.create_owned(
+            .run(move |tasks| {
+                tasks.create_with(
                     Participant::named("host".into()),
                     worker(),
                     "Build it".into(),
@@ -83,6 +87,10 @@ impl Fixture {
                         parent: "host".into(),
                         durable: true,
                     }),
+                    crate::tasks::TaskOptions {
+                        raw,
+                        ..Default::default()
+                    },
                 )
             })
             .await
@@ -288,6 +296,29 @@ async fn rearm_checks_the_recorded_worktree_after_the_recipient_disappears() {
     let runs = Checks::new(&fixture.app).worktree_runs(PROJECT, TREE).await;
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].status, RunStatus::Failed);
+}
+
+#[tokio::test]
+async fn raw_worker_turn_uses_the_failed_check_round() {
+    let fixture = Fixture::new("exit 3", 0, true, TREE).await;
+    let task = fixture.worker_task(true).await;
+    for event in ["UserPromptSubmit", "Stop"] {
+        Configuration::new(&fixture.app)
+            .session_request(crate::application::worker_turn::handle(
+                &fixture.app,
+                worker(),
+                &task.id,
+                "turn".into(),
+                event,
+                "Built it.".into(),
+                false,
+            ))
+            .await
+            .unwrap();
+    }
+    let done = fixture.settled(&task.id).await;
+    assert!(done.note.unwrap().starts_with("Built it.\n\nChecks failed"));
+    assert!(!done.gate.unwrap().passed);
 }
 
 #[tokio::test]

@@ -161,6 +161,8 @@ const SUMMARY_CHARS: usize = 161;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) turn: Option<WorkerTurn>,
     pub id: String,
     pub from: String,
     pub to: String,
@@ -206,6 +208,16 @@ pub struct Task {
     pub(crate) set_aside: Option<SetAside>,
 }
 
+/// Only the task that launched a hook-enabled worker owns its turns.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub(crate) struct WorkerTurn {
+    pub(crate) id: String,
+    pub(crate) reminded: bool,
+    pub(crate) mailbox: bool,
+    pub(crate) pending: Option<String>,
+    pub(crate) stopped_ms: u64,
+}
+
 /// A reopened task's previous finish, beyond the status and note its history keeps.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SetAside {
@@ -230,6 +242,7 @@ fn is_zero(count: &u32) -> bool {
 /// What a sender sets on a new task besides its participants and body.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TaskOptions {
+    pub(crate) raw: bool,
     pub(crate) result: Vec<result::ResultField>,
     pub(crate) hold_gate: bool,
     /// The participants' project IDs. The session runtime fills an empty one from the
@@ -321,6 +334,11 @@ impl Task {
     }
 
     fn record_update(&mut self, sender: String, status: Status, note: Option<String>) {
+        if (status.is_terminal() || matches!(status, Status::Checking | Status::Queued))
+            && let Some(turn) = &mut self.turn
+        {
+            *turn = WorkerTurn::default();
+        }
         self.set_aside = None;
         self.status = status;
         self.note.clone_from(&note);
@@ -335,7 +353,7 @@ impl Task {
         });
     }
 
-    /// The task as a list row: the body on one line and cut, without the note or history.
+    /// The task as a list row: the body on one line and cut, with only the first line of a result.
     /// Readers that show a task's text read it whole by ID.
     pub(crate) fn summary(&self) -> Task {
         let mut body = String::new();
@@ -359,7 +377,12 @@ impl Task {
             to_id: self.to_id.clone(),
             body,
             status: self.status,
-            note: None,
+            note: self
+                .note
+                .as_deref()
+                .filter(|_| self.status.is_terminal())
+                .and_then(|note| note.lines().next())
+                .map(str::to_owned),
             history: Vec::new(),
             created_ms: self.created_ms,
             updated_ms: self.updated_ms,
@@ -369,6 +392,7 @@ impl Task {
             fields: self.fields.clone(),
             hold_gate: self.hold_gate,
             project_id: self.project_id.clone(),
+            turn: None,
             set_aside: None,
         }
     }

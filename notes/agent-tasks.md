@@ -100,3 +100,15 @@ never finish.
 `web/src/app/services/tasks.ts` polls the mailbox only while something shows it, since task
 records have no push. Removing a task entry from a card's feed only hides it, through the
 shared preference `taskFeedDismissals`; the daemon keeps the history.
+
+## Worker turns
+
+Only a spawned task with a turn hook owns a persisted turn binding. The hidden
+`slopctl worker-hook` reports UserPromptSubmit and Stop under exclusive session admission.
+`application/worker_turn.rs` checks the recipient and prompt or turn ID, so a late Stop
+cannot answer a reopened task. A mailbox follow-up excludes its turn. A manual finish,
+failure or check round drops the binding. A check failure goes back through the usual gate.
+
+Claude background stops keep the message on the task until a matching final Stop or ten
+minutes of idle. Gate recovery also rearms these timers. A missing Stop leaves work open.
+The single-task view warns after 30 seconds idle so a waiter can investigate.

@@ -229,7 +229,14 @@ pub(crate) async fn followup(
             let (id, body) = (id.clone(), body.clone());
             // Failed delivery undoes the reopen unless the task changed meanwhile.
             m.sessions
-                .owned_session_operation(async move {
+                .owned_session_operation(Box::pin(async move {
+                    let launch = match launch_task.as_deref().filter(|id| !id.is_empty()) {
+                        Some(id) => sessions.task_store().task_any_async(id).await?,
+                        None => None,
+                    };
+                    let raw = launch
+                        .as_ref()
+                        .is_some_and(|t| t.turn.is_some() && t.to_id == destination.recipient);
                     let reopened = if destination.may_reopen {
                         let (task_id, recipient) = (id.clone(), destination.recipient);
                         sessions
@@ -240,6 +247,7 @@ pub(crate) async fn followup(
                         None
                     };
                     let body = match &reopened {
+                        _ if raw && launch_task.as_deref() == Some(&id) => body,
                         Some(_) => reopened_followup_text(&body, &id),
                         None if launch_task.as_deref() != Some(id.as_str()) => {
                             other_task_followup_text(&body, &id)
@@ -247,13 +255,30 @@ pub(crate) async fn followup(
                         None => body,
                     };
                     let delivered = sessions.submit_followup(&target, &body).await;
+                    // The new submit hook waits for this boundary. Invalidate the old
+                    // turn even on an open task, which did not go through reopen.
+                    if delivered.is_ok()
+                        && raw
+                        && let Some(task) = launch
+                        && !task.status.is_terminal()
+                        && task.status != crate::tasks::Status::Checking
+                        && let Some(mut turn) = task.turn
+                    {
+                        turn.id.clear();
+                        turn.pending = None;
+                        turn.mailbox = task.id != id;
+                        sessions
+                            .task_store()
+                            .run(move |tasks| tasks.bind_turn(&task.id, turn))
+                            .await?;
+                    }
                     if delivered.is_err()
                         && let Some(reopened) = reopened
                     {
                         undo_reopen(&app, &id, reopened).await;
                     }
                     delivered
-                })
+                }))
                 .await
                 .map_err(|e| err(Failure::Invalid, e))
         })
