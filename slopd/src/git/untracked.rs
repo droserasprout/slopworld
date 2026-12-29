@@ -95,13 +95,7 @@ async fn attributed(root: &Path, paths: &[String]) -> std::io::Result<HashSet<St
     for path in paths {
         command.arg(path);
     }
-    let out = command.env("GIT_OPTIONAL_LOCKS", "0").output().await?;
-    if !out.status.success() {
-        return Err(std::io::Error::other(
-            String::from_utf8_lossy(&out.stderr).trim().to_string(),
-        ));
-    }
-    Ok(parse_check_attr(super::git_text(&out.stdout)?))
+    Ok(parse_check_attr(&super::read(&mut command).await?))
 }
 
 /// `check-attr -z` writes `path NUL attribute NUL value NUL` per path and attribute.

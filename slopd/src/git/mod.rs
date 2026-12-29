@@ -606,11 +606,12 @@ async fn no_index_numstat(root: &Path, path: &str) -> Option<(Option<u32>, Optio
 /// `git` in the repository, with its own environment kept out of the way. A pager here would wait
 /// for a terminal nobody has, and a locale would translate the words this parses.
 async fn run(root: &Path, args: &[&str]) -> std::io::Result<String> {
-    let out = inspection_command(root)
-        .args(args)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .output()
-        .await?;
+    read(inspection_command(root).args(args)).await
+}
+
+/// The output of an inspection command, or Git's own message when it fails.
+async fn read(command: &mut Command) -> std::io::Result<String> {
+    let out = command.env("GIT_OPTIONAL_LOCKS", "0").output().await?;
     if !out.status.success() {
         return Err(std::io::Error::other(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
@@ -633,13 +634,7 @@ where
     for path in paths {
         command.arg(path);
     }
-    let out = command.env("GIT_OPTIONAL_LOCKS", "0").output().await?;
-    if !out.status.success() {
-        return Err(std::io::Error::other(
-            String::from_utf8_lossy(&out.stderr).trim().to_string(),
-        ));
-    }
-    Ok(git_text(&out.stdout)?.to_owned())
+    read(&mut command).await
 }
 
 /// Parse one status field and say whether it consumes the following source-path field.
