@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- Claude and Codex workers receive the task at launch without waiting for terminal input.
+
 - Claude and Codex workers start with the task and project instructions and accept automatically.
 
 - Claude and Codex workers return their last message as the task result.

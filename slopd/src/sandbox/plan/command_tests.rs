@@ -5,6 +5,7 @@ fn plan(command: &str, environment: &[&str], descriptor: Option<&[&str]>) -> Lau
     let strings = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
     LaunchPlan {
         secrets: descriptor.map(|args| LaunchSecrets {
+            prompt: None,
             path: "/nonexistent/launch-args".into(),
             args: strings(args),
         }),

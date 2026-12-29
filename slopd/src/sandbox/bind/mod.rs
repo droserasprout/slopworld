@@ -217,6 +217,7 @@ pub(super) fn assemble_plan(args: BuildArgs<'_>) -> Result<LaunchPlan> {
 
     // The environment always passes `--args`, so every sandbox launch has a descriptor.
     let secrets = Some(LaunchSecrets {
+        prompt: None,
         path: super::plan::launch_args_path(s)?,
         args: descriptor,
     });

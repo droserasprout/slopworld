@@ -69,6 +69,9 @@ const SECRET_LAUNCHER: &str = r#"exec 3<"$1" || exit 126; rm -f -- "$1"; shift; 
 /// bwrap reads them from [`SECRET_ARGS_FD`] at `--args`, keeping their precedence.
 #[derive(Clone)]
 pub(crate) struct LaunchSecrets {
+    /// Read after tmux starts the launcher. Like the descriptor this never
+    /// appears in pane metadata, logs or the saved launch plan.
+    pub(crate) prompt: Option<String>,
     /// Host-only file in the session's private state directory; the guest never mounts it.
     pub(crate) path: std::path::PathBuf,
     pub(crate) args: Vec<String>,
@@ -83,12 +86,25 @@ impl std::fmt::Debug for LaunchSecrets {
     }
 }
 
+// The prompt always ends in the fixed worker instructions, so command
+// substitution cannot trim trailing newlines belonging to the task.
+const PROMPT_LAUNCHER: &str = r#"exec 3<"$1" 4<"$1.prompt" || exit 126; rm -f -- "$1" "$1.prompt"; shift; prompt=$(cat <&4) || exit 126; exec 4<&-; exec "$@" "$prompt""#;
+const FILE_LAUNCHER: &str =
+    r#"exec 3<"$1" 4<"$1.prompt" || exit 126; rm -f -- "$1" "$1.prompt"; shift; exec "$@""#;
+const GUEST_PROMPT: &str = "/tmp/.slopworld-worker-prompt";
+const ARG_LIMIT: usize = 128 * 1024;
+
 impl LaunchSecrets {
     fn launcher(&self) -> Vec<String> {
         vec![
             "/bin/sh".into(),
             "-c".into(),
-            SECRET_LAUNCHER.into(),
+            match &self.prompt {
+                Some(text) if text.len() >= ARG_LIMIT => FILE_LAUNCHER,
+                Some(_) => PROMPT_LAUNCHER,
+                None => SECRET_LAUNCHER,
+            }
+            .into(),
             "slopd-launch".into(),
             self.path.to_string_lossy().into_owned(),
         ]
@@ -106,6 +122,10 @@ impl LaunchSecrets {
             text.push_str(arg);
             text.push('\0');
         }
+        if let Some(prompt) = &self.prompt {
+            crate::paths::write_unsynced(self.path.with_extension("prompt"), prompt.clone())
+                .await?;
+        }
         crate::paths::write_unsynced(self.path.clone(), text)
             .await
             .with_context(|| format!("writing {}", self.path.display()))
@@ -113,6 +133,7 @@ impl LaunchSecrets {
 
     pub(crate) fn discard(&self) {
         discard_file(&self.path);
+        discard_file(&self.path.with_extension("prompt"));
     }
 }
 
@@ -125,6 +146,7 @@ pub(crate) fn launch_args_path(session: &SessionCfg) -> Result<std::path::PathBu
 pub(crate) fn discard_launch_args(session: &SessionCfg) {
     if let Ok(path) = launch_args_path(session) {
         discard_file(&path);
+        discard_file(&path.with_extension("prompt"));
     }
 }
 
@@ -137,6 +159,28 @@ fn discard_file(path: &Path) {
 }
 
 impl LaunchPlan {
+    /// Add exactly one positional argument after all configured flags. Over the
+    /// Linux single-argument limit the full text stays in a private guest file.
+    pub(crate) fn worker_prompt(&mut self, mut text: String) -> Result<()> {
+        anyhow::ensure!(!text.contains('\0'), "Worker prompt contains a NUL byte");
+        let secrets = self
+            .secrets
+            .as_mut()
+            .context("Worker launch requires a private descriptor")?;
+        if text.trim_start().starts_with(['-', '/', '!']) {
+            text.insert_str(0, "Your task follows.\n");
+        }
+        if text.len() >= ARG_LIMIT {
+            self.mounts
+                .extend(["--perms", "0600", "--ro-bind-data", "4", GUEST_PROMPT].map(String::from));
+            self.command.push(format!(
+                "Read {GUEST_PROMPT} in full and carry out the task and instructions there."
+            ));
+        }
+        secrets.prompt = Some(text);
+        Ok(())
+    }
+
     fn launcher(&self) -> Vec<String> {
         self.secrets
             .as_ref()

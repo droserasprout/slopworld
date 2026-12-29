@@ -302,3 +302,69 @@ fn saved_plan_shows_paths_and_keeps_values_and_command_arguments_hidden() {
         assert!(!text.contains(value), "{value} leaked");
     }
 }
+
+fn worker_plan(dir: &Path) -> LaunchPlan {
+    LaunchPlan {
+        secrets: Some(LaunchSecrets {
+            path: dir.join("launch-args"),
+            args: vec![],
+            prompt: None,
+        }),
+        session: "worker".into(),
+        limits: vec![],
+        pasta: vec![],
+        bwrap: vec![],
+        mounts: vec![],
+        environment: vec![],
+        cwd: "/".into(),
+        command: vec!["printf".into(), "%s".into()],
+        known_secrets: vec![],
+    }
+}
+
+#[tokio::test]
+async fn launcher_appends_literal_multiline_text_after_tmux_and_unlinks_it() {
+    let dir = tempfile::tempdir().unwrap();
+    for first in ["--help", "/exit", "!exit", "ordinary"] {
+        let mut plan = worker_plan(dir.path());
+        let text = format!(
+            "{first}\n$(exit 1) 'quoted' \"$HOME\"\n{}end",
+            "line\n".repeat(15000)
+        );
+        plan.worker_prompt(text.clone()).unwrap();
+        let args = plan.launcher();
+        assert!(!plan.render_line().contains("quoted"));
+        assert!(!plan.lower().join(" ").contains("quoted"));
+        plan.secrets.as_ref().unwrap().write().await.unwrap();
+        let out = std::process::Command::new(&args[0])
+            .args(&args[1..])
+            .args(&plan.command)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let prompt = String::from_utf8(out.stdout).unwrap();
+        assert!(prompt.ends_with(&text));
+        assert!(!prompt.starts_with(['-', '/', '!']));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn prompt_over_the_argument_limit_is_read_from_a_private_descriptor() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = worker_plan(dir.path());
+    let text = "x".repeat(ARG_LIMIT);
+    plan.worker_prompt(text.clone()).unwrap();
+    let args = plan.launcher();
+    assert!(plan.command.last().unwrap().contains(GUEST_PROMPT));
+    assert!(plan.mounts.iter().any(|arg| arg == "--ro-bind-data"));
+    plan.secrets.as_ref().unwrap().write().await.unwrap();
+    let out = std::process::Command::new(&args[0])
+        .args(&args[1..])
+        .args(["/bin/sh", "-c", "cat <&4"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(out.stdout, text.as_bytes());
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

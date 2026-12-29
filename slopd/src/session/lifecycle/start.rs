@@ -311,19 +311,24 @@ impl SessionRuntime {
     /// Prepare, create, attach, then launch; unwind resources on failure.
     async fn start_inner(self: &Arc<Self>, name: &str, resume: bool) -> Result<()> {
         let terminal = self.terminal_boundary(name).write_owned().await;
-        let plan = self.prepare_start(name, resume).await?;
-        let prompt = match crate::application::worker_prompt::initial(self, &plan.session).await {
-            Ok(prompt) => prompt,
-            Err(error) => {
+        let mut plan = self.prepare_start(name, resume).await?;
+        if plan.is_worker() {
+            let prepared = crate::application::worker_prompt::initial(self, &plan.session)
+                .await
+                .and_then(|text| {
+                    if let Some(text) = text {
+                        let launch = plan.launch.as_mut().context("Worker needs a sandbox")?;
+                        launch.worker_prompt(text)?;
+                        plan.argv = launch.lower();
+                    }
+                    Ok(())
+                });
+            if let Err(error) = prepared {
                 self.revoke_failed_start_credential(name).await;
                 return Err(error);
             }
-        };
-        self.start_prepared(name, plan, terminal).await?;
-        if let Some(text) = prompt {
-            self.queue_delivery(name, text).await;
         }
-        Ok(())
+        self.start_prepared(name, plan, terminal).await
     }
 
     async fn start_prepared(

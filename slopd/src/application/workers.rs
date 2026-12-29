@@ -767,16 +767,7 @@ impl Workers {
             ));
         }
 
-        self.launch(&session, durable).await?;
-        let task = if task.turn.is_some() {
-            sessions
-                .task_store()
-                .task_any_async(&task.id)
-                .await?
-                .unwrap_or(task)
-        } else {
-            task
-        };
+        let task = self.launch(&session, durable).await?.unwrap_or(task);
         Ok((
             WorkerSpawn {
                 task,
@@ -787,9 +778,13 @@ impl Workers {
         ))
     }
 
-    /// Start a registered worker and queue its prompt. Keep failed durable sessions for
+    /// Start a registered worker and queue only the fallback prompt. Keep failed durable sessions for
     /// diagnosis; their checkout reference prevents allocation rollback.
-    async fn launch(&self, session: &SessionCfg, durable: bool) -> Result<()> {
+    async fn launch(
+        &self,
+        session: &SessionCfg,
+        durable: bool,
+    ) -> Result<Option<crate::tasks::Task>> {
         let sessions = &self.app.sessions;
         if let Err(error) = sessions.start(&session.name).await {
             sessions
@@ -804,17 +799,24 @@ impl Workers {
             return Err(error);
         }
         sessions.announce_sessions().await;
-        if sessions
+        self.fallback_prompt(session).await
+    }
+
+    async fn fallback_prompt(&self, session: &SessionCfg) -> Result<Option<crate::tasks::Task>> {
+        let sessions = &self.app.sessions;
+        let task = sessions
             .task_store()
             .task_any_async(&session.task_id)
-            .await?
-            .is_some_and(|task| task.turn.is_none())
+            .await?;
+        if task
+            .as_ref()
+            .is_some_and(|t| t.status == crate::tasks::Status::Queued && t.turn.is_none())
         {
             sessions
                 .queue_delivery(&session.name, WORKER_PROMPT.into())
                 .await;
         }
-        Ok(())
+        Ok(task)
     }
 
     pub(crate) async fn set_access(
@@ -1143,21 +1145,14 @@ impl Workers {
             })
     }
 
-    /// A queued worker started directly (`agent start`) bypassed the cap but never got
-    /// its worker prompt, which only `launch` queues: deliver it while the task waits.
+    /// Direct starts already received their launch argument. Only hookless
+    /// workers still need the pointer when their queue entry is released.
     async fn release_started(&self, mut entry: QueuedStart, session: &SessionCfg) {
         if let Some(mut tree) = entry.worktree.take() {
             tree.keep();
         }
-        let queued = matches!(
-            self.app.sessions.task_store().task_any_async(&entry.key.task).await,
-            Ok(Some(task)) if task.status == crate::tasks::Status::Queued && task.turn.is_none()
-        );
-        if queued {
-            self.app
-                .sessions
-                .queue_delivery(&session.name, WORKER_PROMPT.into())
-                .await;
+        if let Err(error) = self.fallback_prompt(session).await {
+            tracing::warn!("queued worker {}: {error:#}", session.name);
         }
     }
 

@@ -73,7 +73,11 @@ Other workers get `WORKER_PROMPT`, pointing them to `slopctl task accept`.
 rule it may not follow. `slopctl` keeps the whole briefing under the size at which Claude
 Code stops showing hook output in full. A new section or limit must stay within that.
 
-Prompts are delivered asynchronously, and a timeout may withhold them. Until it is admitted,
+The sandbox launcher reads the raw prompt from a private file after tmux starts.
+It passes one quoted argument. At 128 KiB the argument points to the complete text
+mounted read-only in the guest. Neither path uses the replayable tmux input buffer.
+
+Fallback prompts are delivered asynchronously, and a timeout may withhold them. Until it is admitted,
 startup text is also kept in a tmux buffer, so the next daemon can queue it again. A stop
 between paste and clear can paste the text twice, and a stop between paste and Enter leaves
 it unsubmitted.
