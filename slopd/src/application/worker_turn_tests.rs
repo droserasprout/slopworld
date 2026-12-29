@@ -46,9 +46,19 @@ async fn read(app: &Application, id: &str) -> Task {
 }
 
 async fn send(app: &Application, id: &str, turn: &str, event: &str, text: &str) -> Option<String> {
-    handle(app, worker(), id, turn.into(), event, text.into(), false)
-        .await
-        .unwrap()
+    handle(
+        app,
+        worker(),
+        WorkerTurnReq {
+            task: id.into(),
+            turn: turn.into(),
+            event: event.into(),
+            message: text.into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -102,11 +112,14 @@ async fn background_work_holds_the_answer_until_ten_minutes_of_idle_or_a_real_st
     handle(
         &app,
         worker(),
-        &id,
-        "a".into(),
-        "Stop",
-        "paused".into(),
-        true,
+        WorkerTurnReq {
+            task: id.clone(),
+            turn: "a".into(),
+            event: "Stop".into(),
+            message: "paused".into(),
+            background: true,
+            ..Default::default()
+        },
     )
     .await
     .unwrap();
@@ -260,4 +273,24 @@ async fn detached_checkout_names_only_the_worktree() {
         "",
     );
     assert!(text.contains("You are in the worktree tree. Commit your work there."));
+}
+
+#[tokio::test]
+async fn replaying_a_lost_stop_reply_repeats_the_reminder_without_failing() {
+    let (app, id) = setup(true).await;
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    let mut stop = WorkerTurnReq {
+        task: id.clone(),
+        event: "Stop".into(),
+        turn: "a".into(),
+        delivery: "first".into(),
+        ..Default::default()
+    };
+    let first = handle(&app, worker(), stop.clone()).await.unwrap();
+    assert!(first.is_some());
+    assert_eq!(handle(&app, worker(), stop.clone()).await.unwrap(), first);
+    assert!(!read(&app, &id).await.status.is_terminal());
+    stop.delivery = "next".into();
+    handle(&app, worker(), stop).await.unwrap();
+    assert_eq!(read(&app, &id).await.status, Status::Failed);
 }

@@ -216,6 +216,8 @@ pub(crate) struct WorkerTurn {
     pub(crate) prompt: String,
     pub(crate) id: String,
     pub(crate) reminded: bool,
+    #[serde(default)]
+    pub(crate) delivery: String,
     pub(crate) mailbox: bool,
     pub(crate) pending: Option<String>,
     pub(crate) stopped_ms: u64,

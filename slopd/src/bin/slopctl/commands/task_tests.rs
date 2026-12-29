@@ -110,3 +110,32 @@ fn worker_start_is_silent_and_compaction_restores_the_whole_prompt() {
         Some("the task\n\nfull instructions")
     );
 }
+
+#[test]
+fn hooks_retry_unavailability_but_return_refusals_immediately() {
+    use crate::tests::http_fixture::{serve, serve_sequence};
+    assert!(hook_budget("UserPromptSubmit") < Duration::from_secs(15));
+    assert!(hook_budget("Stop") > hook_budget("UserPromptSubmit"));
+    let body = hook_request(&json!({"hook_event_name":"Stop","turn_id":"t"}), "task");
+    let (endpoint, server) = serve_sequence(vec![
+        (
+            "503 Service Unavailable",
+            r#"{"error":"restarting"}"#.into(),
+        ),
+        ("200 OK", r#"{"retry":"fields"}"#.into()),
+    ]);
+    let reply = post_hook(&endpoint, "worker", &body).unwrap();
+    assert_eq!(reply["retry"], "fields");
+    let requests = server.join().unwrap().unwrap();
+    assert_eq!(requests.matches("POST /api/worker-turn").count(), 2);
+    assert_eq!(
+        requests.matches(body["delivery"].as_str().unwrap()).count(),
+        2
+    );
+    for status in ["401 Unauthorized", "403 Forbidden"] {
+        let (endpoint, server) = serve(status, r#"{"error":"denied"}"#);
+        let error = post_hook(&endpoint, "worker", &body).unwrap_err();
+        assert!(error.contains("denied"), "{error}");
+        server.join().unwrap().unwrap();
+    }
+}

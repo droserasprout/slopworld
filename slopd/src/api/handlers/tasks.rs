@@ -617,17 +617,9 @@ pub(crate) async fn worker_turn(
             retry: None,
         }));
     }
-    let retry = crate::application::worker_turn::handle(
-        &m,
-        who,
-        &q.task,
-        q.turn,
-        &q.event,
-        q.message,
-        q.background,
-    )
-    .await
-    .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    let retry = crate::application::worker_turn::handle(&m, who, q)
+        .await
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     Ok(Proto(wire::WorkerTurnReply {
         retry,
         prompt: None,

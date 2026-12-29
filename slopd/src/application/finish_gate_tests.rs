@@ -307,11 +307,13 @@ async fn raw_worker_turn_uses_the_failed_check_round() {
             .session_request(crate::application::worker_turn::handle(
                 &fixture.app,
                 worker(),
-                &task.id,
-                "turn".into(),
-                event,
-                "Built it.".into(),
-                false,
+                crate::shared::wire::WorkerTurnReq {
+                    task: task.id.clone(),
+                    turn: "turn".into(),
+                    event: event.into(),
+                    message: "Built it.".into(),
+                    ..Default::default()
+                },
             ))
             .await
             .unwrap();

@@ -1,6 +1,7 @@
 //! Match app hooks to the launch task, and settle a paused Claude turn after idle.
 //! Session admission serializes the match and finish with a sender's reopen.
 use super::{Application, Configuration, finish_gate::FinishGates};
+use crate::shared::wire::WorkerTurnReq;
 use crate::tasks::{Participant, Status, Task, WorkerTurn, Writer, result::MAX_TEXT};
 use anyhow::{Context, Result, ensure};
 use std::time::Duration;
@@ -51,16 +52,20 @@ async fn save(app: &Application, task: &Task, turn: WorkerTurn) -> Result<()> {
 pub(crate) async fn handle(
     app: &Application,
     who: Participant,
-    id: &str,
-    turn_id: String,
-    event: &str,
-    message: String,
-    background: bool,
+    request: WorkerTurnReq,
 ) -> Result<Option<String>> {
+    let WorkerTurnReq {
+        task: id,
+        turn: turn_id,
+        event,
+        message,
+        background,
+        delivery,
+    } = request;
     let Some(task) = app
         .sessions
         .task_store()
-        .task_for_async(&who.identity, id)
+        .task_for_async(&who.identity, &id)
         .await?
     else {
         return Ok(None);
@@ -73,7 +78,16 @@ pub(crate) async fn handle(
         "Missing or invalid worker turn ID"
     );
     let mut turn = task.turn.clone().context("Missing worker turn")?;
-    match event {
+    // A lost reply can replay the same hook. Preserve mailbox exclusion and
+    // replay a field reminder without spending the worker's second attempt.
+    ensure!(delivery.len() <= 64, "Invalid hook delivery ID");
+    if !delivery.is_empty() && turn.delivery == delivery {
+        return Ok(
+            (event == "Stop" && turn.reminded && turn.pending.is_none()).then(|| reminder(&task))
+        );
+    }
+    turn.delivery = delivery;
+    match event.as_str() {
         "UserPromptSubmit" => {
             if turn.mailbox {
                 turn.mailbox = false;
@@ -87,7 +101,7 @@ pub(crate) async fn handle(
         "Stop" if turn.id == turn_id => {
             let message = bounded(message);
             if !background {
-                return complete(app, &task, who, message).await;
+                return complete(app, &task, turn, who, message).await;
             }
             turn.pending = Some(message);
             turn.stopped_ms = crate::clock::unix_ms();
@@ -99,13 +113,17 @@ pub(crate) async fn handle(
     Ok(None)
 }
 
+fn reminder(task: &Task) -> String {
+    format!("Supply every required field with: {}", command(task))
+}
+
 async fn complete(
     app: &Application,
     task: &Task,
+    mut turn: WorkerTurn,
     who: Participant,
     message: String,
 ) -> Result<Option<String>> {
-    let mut turn = task.turn.clone().context("Missing worker turn")?;
     let status = if task.result.is_empty() {
         if FinishGates::new(app)
             .finish(&who, &task.id, Some(message.clone()), None, None)
@@ -121,10 +139,7 @@ async fn complete(
         turn.reminded = true;
         turn.pending = None;
         save(app, task, turn).await?;
-        return Ok(Some(format!(
-            "Supply every required field with: {}",
-            command(task)
-        )));
+        return Ok(Some(reminder(task)));
     };
     let id = task.id.clone();
     let saved = app
@@ -219,7 +234,7 @@ async fn expire(app: &Application, id: &str, stamp: u64) -> Result<bool> {
         name: session.name.clone(),
         identity: task.to_id.clone(),
     };
-    if let Some(reason) = complete(app, &task, who, message).await? {
+    if let Some(reason) = complete(app, &task, turn.clone(), who, message).await? {
         let target = app
             .sessions
             .prepare_followup_for(&session.name, &task.to_id, &reason)

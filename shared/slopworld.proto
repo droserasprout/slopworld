@@ -526,6 +526,7 @@ message WorkerTurnReq {
   string event = 3;
   string message = 4;
   bool background = 5;
+  string delivery = 6;
 }
 message WorkerTurnReply {
   optional string retry = 1;

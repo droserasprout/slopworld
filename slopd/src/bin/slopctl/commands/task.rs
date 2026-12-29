@@ -3,7 +3,7 @@
 
 use super::super::TASK_WAIT_INTERVAL;
 use super::super::format::{emit, one_line, print_json, task_header};
-use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, request, send};
+use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, Timeouts, request, send};
 use super::common::encode_component;
 use crate::shared::protocol::{enums::task_status, routes};
 use serde_json::{Value, json};
@@ -774,12 +774,60 @@ pub(super) fn hook(endpoint: &Endpoint, session: &str, task: Option<&str>) -> Re
     {
         return super::prime::run_prime(endpoint, session, false, None);
     }
-    if let Some(text) = hook_output(&input, task, |body| {
-        request(endpoint, session, "POST", routes::WORKER_TURN, Some(body))
-    })? {
+    if let Some(text) = hook_output(&input, task, |body| post_hook(endpoint, session, &body))? {
         outln!("{text}");
     }
     Ok(())
+}
+
+// Submit holds up the model and Claude cancels it at 30 seconds. Give the
+// last message longer to survive an outage. Include HTTP time in both budgets.
+fn hook_budget(event: &str) -> Duration {
+    Duration::from_secs(if event == "Stop" { 45 } else { 8 })
+}
+
+fn post_hook(endpoint: &Endpoint, session: &str, body: &Value) -> Result<Value, String> {
+    let deadline = Instant::now()
+        + hook_budget(
+            body.get("event")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        );
+    let mut endpoint = endpoint.clone();
+    let mut failures = 0;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err("Worker hook timed out".into());
+        }
+        let timeouts = Timeouts {
+            connect: left.min(Duration::from_secs(2)),
+            write: left.min(Duration::from_secs(5)),
+            ..TIMEOUTS
+        };
+        match send(
+            &endpoint,
+            session,
+            "POST",
+            routes::WORKER_TURN,
+            Some(body.clone()),
+            timeouts,
+        ) {
+            Ok(reply) => return Ok(reply),
+            Err(error) if error.kind == FailureKind::Unavailable => {
+                let pause = backoff(Duration::from_millis(150), failures);
+                if pause >= deadline.saturating_duration_since(Instant::now()) {
+                    return Err(error.message);
+                }
+                thread::sleep(pause);
+                failures += 1;
+                if let Some(Ok(current)) = endpoint.reload() {
+                    endpoint = current;
+                }
+            }
+            Err(error) => return Err(error.message),
+        }
+    }
 }
 
 fn hook_output(
@@ -817,6 +865,7 @@ fn hook_request(input: &Value, task: &str) -> Value {
         "task":task,
         "turn":input["prompt_id"].as_str().or_else(||input["turn_id"].as_str()).unwrap_or_default(),
         "event":input["hook_event_name"],
+        "delivery":uuid::Uuid::new_v4().to_string(),
         "message":input["last_assistant_message"].as_str().unwrap_or_default(),
         "background":pending("background_tasks") || pending("session_crons"),
     })
