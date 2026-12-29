@@ -14,6 +14,15 @@ pub(crate) struct Reservations {
     listeners: BTreeMap<SocketAddr, TcpListener>,
 }
 
+/// Remove what writes of an earlier daemon left behind. Call it once [`reserve`] excludes
+/// another daemon and before this one writes. Two levels reach every record directory,
+/// `sessions/<id>` included, but not the agents' own files below it.
+pub(crate) fn sweep_unfinished_writes(binding: &StorageBinding) {
+    crate::paths::sweep_temp_files(&binding.config, 2);
+    crate::paths::sweep_temp_files(&binding.data, 2);
+    crate::paths::sweep_temp_files(&crate::paths::cache_root(), 0);
+}
+
 pub(crate) async fn reserve(binding: &StorageBinding) -> Result<Reservations> {
     let mut recovered = Vec::new();
     if let Some(text) = super::transaction::recovery_settings(binding).await? {

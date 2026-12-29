@@ -62,7 +62,57 @@ pub fn temp_slug(name: &str) -> String {
 
 fn temp_path(path: &Path) -> PathBuf {
     // Exclusive creation owns this unique sibling; leftovers cannot block a retry.
-    path.with_file_name(format!(".slopworld-{}.tmp", uuid::Uuid::new_v4()))
+    path.with_file_name(format!(
+        "{TEMP_PREFIX}{}{TEMP_SUFFIX}",
+        uuid::Uuid::new_v4()
+    ))
+}
+
+const TEMP_PREFIX: &str = ".slopworld-";
+const TEMP_SUFFIX: &str = ".tmp";
+/// slopctl writes endpoint descriptors through these (`bin/slopctl/peer_store.rs`).
+const PEER_TEMP_PREFIX: &str = ".peer-";
+/// slopctl may be writing one right now, and never takes this long.
+const PEER_TEMP_AGE: std::time::Duration = std::time::Duration::from_secs(60);
+
+fn is_leftover_temp(entry: &std::fs::DirEntry) -> bool {
+    let name = entry.file_name();
+    let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(TEMP_SUFFIX)) else {
+        return false;
+    };
+    let unique = |id: &str| uuid::Uuid::try_parse(id).is_ok();
+    if stem.strip_prefix(TEMP_PREFIX).is_some_and(unique) {
+        return true;
+    }
+    stem.strip_prefix(PEER_TEMP_PREFIX).is_some_and(unique)
+        && entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > PEER_TEMP_AGE))
+}
+
+/// Remove the temporary files of writes a crash or shutdown cut off, in `dir` and `depth`
+/// levels below it. They are never valid state, and some are copies of credentials. Only for
+/// startup, while this process is the stores' owner and has no write in flight.
+pub(crate) fn sweep_temp_files(dir: &Path, depth: usize) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        // Links are not followed: what they name is not ours to clean.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() && depth > 0 {
+            sweep_temp_files(&entry.path(), depth - 1);
+        } else if kind.is_file() && is_leftover_temp(&entry) {
+            let path = entry.path();
+            match std::fs::remove_file(&path) {
+                Ok(()) => tracing::info!("removed {}, left by an unfinished write", path.display()),
+                Err(error) => tracing::warn!("removing {}: {error}", path.display()),
+            }
+        }
+    }
 }
 
 fn cleanup_temp(path: &Path) {

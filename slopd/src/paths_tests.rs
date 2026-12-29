@@ -242,3 +242,40 @@ fn missing_parents_of_atomic_writes_are_created_owner_only() {
     write_atomic(&dir.path().join("data/c.toml"), "c").unwrap();
     assert_eq!(mode(&dir.path().join("data")), 0o750);
 }
+
+#[test]
+fn startup_sweeps_only_the_temporary_files_of_unfinished_writes() {
+    let root = crate::test_support::fixture("temp-sweep");
+    let deep = root.join("sessions/one/home");
+    std::fs::create_dir_all(&deep).unwrap();
+    let unfinished = |dir: &Path| {
+        let path = temp_path(&dir.join("record.toml"));
+        std::fs::write(&path, "secret").unwrap();
+        path
+    };
+    let swept = [unfinished(&root), unfinished(&root.join("sessions/one"))];
+    let old_peer = root.join(format!(".peer-{}.tmp", uuid::Uuid::new_v4()));
+    let old = std::fs::File::create(&old_peer).unwrap();
+    old.set_modified(SystemTime::now() - 2 * PEER_TEMP_AGE)
+        .unwrap();
+    let new_peer = root.join(format!(".peer-{}.tmp", uuid::Uuid::new_v4()));
+    let kept = [
+        new_peer,
+        root.join("record.toml"),
+        root.join(".slopworld-notes.tmp"),
+        unfinished(&deep),
+    ];
+    for path in &kept {
+        std::fs::write(path, "kept").unwrap();
+    }
+
+    sweep_temp_files(&root, 2);
+    sweep_temp_files(&root.join("missing"), 2);
+
+    for path in swept.iter().chain([&old_peer]) {
+        assert!(!path.exists(), "{}", path.display());
+    }
+    for path in &kept {
+        assert!(path.exists(), "{}", path.display());
+    }
+}

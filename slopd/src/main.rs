@@ -125,6 +125,7 @@ async fn run() -> Result<()> {
     let cfg_path = Config::path_in_use();
     let binding = storage::target::StorageBinding::resolved(&cfg_path)?;
     let reservations = storage::startup::reserve(&binding).await?;
+    storage::startup::sweep_unfinished_writes(&binding);
     let loaded = storage::layout::load(&binding).await?;
     let cfg = &loaded.config;
     tracing::info!("config: {}", cfg_path.display());
