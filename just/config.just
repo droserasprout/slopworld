@@ -8,7 +8,10 @@ export UNITS := env("UNITS", env("HOME") + '/.config/systemd/user')
 export BUILD := env("BUILD", 'debug')
 build_mode := if BUILD =~ '^(debug|release)$' { BUILD } else { error('BUILD must be exactly debug or release; got ' + BUILD) }
 export CARGOFLAGS := if build_mode == 'release' { '--release' } else { '' }
-export TARGET := 'target/' + build_mode
+# Cargo runs in slopd/, which anchors a relative CARGO_TARGET_DIR.
+cargo_target_dir := env("CARGO_TARGET_DIR", "")
+target_root := if cargo_target_dir == '' { 'target' } else if cargo_target_dir =~ '^/' { cargo_target_dir } else { 'slopd/' + cargo_target_dir }
+export TARGET := target_root + '/' + build_mode
 export SLOPCTL := TARGET + '/slopctl'
 # Share eligible compiler results while retaining per-checkout Cargo build state.
 # An explicit wrapper (including an empty value) takes precedence.

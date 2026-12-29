@@ -70,11 +70,16 @@ async function startRouter(socketPath: string) {
   };
 }
 
+/** Where `just daemon-build` leaves slopd: Cargo runs in slopd/, which anchors a relative target directory. */
+function builtDaemon(): string {
+  const { CARGO_TARGET_DIR: target, BUILD: mode } = process.env;
+  const directory = target ? resolve(repoDir, "slopd", target) : resolve(repoDir, "target");
+  return join(directory, mode ?? "debug", "slopd");
+}
+
 export default async function setup() {
   const suppliedBinary = process.env.SLOPWORLD_E2E_SLOPD;
-  const binary = suppliedBinary
-    ? resolve(clientDir, suppliedBinary)
-    : resolve(repoDir, process.env.CARGO_TARGET_DIR ?? "target", "debug/slopd");
+  const binary = suppliedBinary ? resolve(clientDir, suppliedBinary) : builtDaemon();
   if (!suppliedBinary) {
     const build = spawn("just", ["daemon-build"], { cwd: repoDir, stdio: "inherit" });
     const [code] = await once(build, "exit");
