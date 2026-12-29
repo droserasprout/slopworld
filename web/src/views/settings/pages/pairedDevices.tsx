@@ -75,7 +75,12 @@ export function PairedDevices() {
   const columns: readonly Column<BrowserSession>[] = [
     {
       label: "Browser",
-      cell: (session) => <span title={session.label}>{deviceName(session.label)}</span>,
+      cell: (session) => (
+        <span title={session.label}>
+          {deviceName(session.label)}
+          {session.current ? " (this browser)" : ""}
+        </span>
+      ),
     },
     {
       label: "Paired",
@@ -92,7 +97,9 @@ export function PairedDevices() {
           onClick={() => {
             const generation = hub.generation;
             confirmDialog(
-              `Revoke ${deviceName(session.label)}? That browser must pair again to reconnect.`,
+              session.current
+                ? "Revoke this browser? It disconnects at once, and pairing again needs a new code from slopctl web pair on the daemon's host."
+                : `Revoke ${deviceName(session.label)}? That browser must pair again to reconnect.`,
               () => {
                 if (generation === hub.generation) void revoke(session.id);
               },

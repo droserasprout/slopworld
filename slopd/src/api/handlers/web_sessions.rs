@@ -32,9 +32,10 @@ pub(crate) async fn mint_browser_pairing(
 
 pub(crate) async fn list_browser_sessions(
     State(app): State<App>,
+    Extension(cap): Extension<Cap>,
     Extension(RootGeneration(generation)): Extension<RootGeneration>,
 ) -> ApiResult<wire::BrowserSessions> {
-    let sessions = off_runtime(&app.services, move |sessions| sessions.list(generation))
+    let mut sessions = off_runtime(&app.services, move |sessions| sessions.list(generation))
         .await
         .flatten()
         .ok_or_else(|| {
@@ -43,6 +44,11 @@ pub(crate) async fn list_browser_sessions(
                 "browser sessions unavailable",
             )
         })?;
+    if let Cap::Browser(lease) = &cap {
+        for session in &mut sessions {
+            session.current = session.id == lease.session_id();
+        }
+    }
     Ok(Proto(wire::BrowserSessions { sessions }))
 }
 

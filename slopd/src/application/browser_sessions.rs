@@ -95,11 +95,17 @@ impl Expiry {
 /// current expiry, so a renewal reaches open sockets and a revocation ends them.
 #[derive(Clone, Debug)]
 pub(crate) struct BrowserLease {
+    /// The session's public ID, by which a listing marks the caller's own.
+    session: String,
     /// `None` once the session is revoked, expired or dropped by a root rotation.
     expiry: watch::Receiver<Option<Expiry>>,
 }
 
 impl BrowserLease {
+    pub(crate) fn session_id(&self) -> &str {
+        &self.session
+    }
+
     pub(crate) fn is_valid(&self) -> bool {
         // A dropped sender means the session is gone even if `None` was never sent.
         self.expiry.has_changed().is_ok() && self.expiry.borrow().is_some_and(Expiry::live)
@@ -156,6 +162,7 @@ impl Session {
 
     fn lease(&self) -> BrowserLease {
         BrowserLease {
+            session: self.metadata.id.clone(),
             expiry: self.leases.subscribe(),
         }
     }
@@ -371,6 +378,7 @@ impl BrowserSessions {
                     id: record.id,
                     label: record.label,
                     created_ms: record.created_ms,
+                    current: false,
                 };
                 state.sessions.insert(
                     record.token_sha256,
@@ -458,6 +466,7 @@ impl BrowserSessions {
                 .take(128)
                 .collect(),
             created_ms: crate::clock::unix_ms(),
+            current: false,
         };
         state.sessions.insert(
             sha256_hex(&pairing.cookie),

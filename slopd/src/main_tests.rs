@@ -752,10 +752,15 @@ async fn assert_browser_followups_are_admitted_as_root(
             .header(header::CONTENT_TYPE, "application/x-protobuf")
             .body(Body::empty())
             .unwrap();
-        assert_eq!(
-            app.clone().oneshot(request).await.unwrap().status(),
-            expected
-        );
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let listed = wire::BrowserSessions::decode(body).unwrap().sessions;
+            assert_eq!(listed.iter().filter(|session| session.current).count(), 1);
+        }
     }
 }
 
