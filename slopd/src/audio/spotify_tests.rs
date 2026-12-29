@@ -57,6 +57,33 @@ async fn a_joining_listener_gets_the_headers_then_the_last_lead_of_audio() {
 }
 
 #[tokio::test]
+async fn a_listener_waiting_before_the_first_page_gets_the_whole_track() {
+    let feed = Arc::new(SpotifyFeed::default());
+    let mut waiting = Box::pin(feed.wait_open(Uuid::new_v4(), None, Duration::from_secs(60)));
+    // The first page alone wakes the waiter, before the other headers exist.
+    let mut pages = track(4, 2).into_iter();
+    assert!(futures::poll!(&mut waiting).is_pending());
+    feed.lock().accept(pages.next().unwrap());
+    feed.bump();
+    let stream = waiting.await.unwrap();
+    for page in pages {
+        feed.lock().accept(page);
+        feed.bump();
+    }
+    assert_eq!(drain(stream).await, track(4, 2));
+}
+
+#[tokio::test]
+async fn a_listener_joining_just_after_the_headers_gets_them_once() {
+    // Before any audio page, and while the first one is within LEAD of the newest.
+    for seconds in [0, 2] {
+        let feed = feed_with(track(1, seconds));
+        let stream = feed.open(Uuid::new_v4(), None).unwrap();
+        assert_eq!(drain(stream).await, track(1, seconds));
+    }
+}
+
+#[tokio::test]
 async fn a_follower_gets_the_next_track_from_its_first_page_and_the_response_ends_with_it() {
     let feed = feed_with(track(1, 3));
     let follow = Uuid::new_v4();

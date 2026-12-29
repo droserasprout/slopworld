@@ -351,12 +351,19 @@ impl SpotifyFeed {
         };
         let feed = self.clone();
         let changes = self.revision.subscribe();
-        // A listener joining mid-track gets the header pages before its first page.
+        // A listener joining mid-track gets the header pages before its first page. One that
+        // starts within or right after them reads the track from its first page instead:
+        // more headers may still arrive.
         let headers = self.lock().track(number).map_or(0, |track| track.headers);
+        let (headers, index) = if start > headers {
+            (headers, start)
+        } else {
+            (0, 0)
+        };
         let cursor = Cursor {
             header: 0,
-            headers: if start > headers { headers } else { 0 },
-            index: start,
+            headers,
+            index,
         };
         Some(stream::unfold(
             (feed, changes, cursor),

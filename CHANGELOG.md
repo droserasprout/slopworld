@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Claude workers in a worktree could hang at the folder trust question.
 - Renaming an agent template broke the Library items that use it.
 - **Paired devices** marks the browser you are using.
+- Spotify on **This device** stayed silent for the first track you started.
 - Radio stations with an HLS address say that HLS is not supported.
 - Agents could not start in a checkout with `$` in its path.
 - `slopctl` escapes control characters in cards, tasks and logs.
