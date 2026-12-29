@@ -191,8 +191,8 @@ describe("agent list sections", () => {
     expect(sessionOrder(rows)).toEqual(["ask", "busy", "lead", "w1", "old"]);
   });
 
-  it("folds a project's stopped agents until opened, but not one with workers", () => {
-    const roots = list({ foldStopped: { except: new Set() } });
+  it("folds all of a project's stopped agents until opened, but not one with workers", () => {
+    const roots = list({ foldStopped: true });
     expect(picture(flatten(roots, new Set()))).toEqual([
       "#empty 0/0",
       "#p 1/4",
@@ -203,8 +203,6 @@ describe("agent list sections", () => {
       "[Stopped]",
     ]);
     expect(picture(flatten(roots, new Set(["stopped:p"]))).at(-1)).toBe("old");
-    // One open in a pane keeps its row.
-    expect(picture(flatten(list({ foldStopped: { except: new Set(["old"]) } }), new Set())).at(-1)).toBe("old");
   });
 
   it("leaves out projects without a match while filtering", () => {

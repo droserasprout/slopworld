@@ -6,23 +6,25 @@ import { SidebarModel } from "../src/sidebar/tree/model";
 import { groups } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
 
-/** Sessions by name; "worker<parent" is a worker of `parent`. */
-function setup(names: readonly string[] = ["a", "b", "c"]) {
+/** Sessions by name; "worker<parent" is a worker of `parent`, and "name!" is stopped. */
+function setup(names: readonly string[] = ["a", "b", "c"], project = "") {
   const sessions = names.map((each) => {
-    const [name, parent] = each.split("<");
+    const alive = !each.endsWith("!");
+    const [name, parent] = each.replace("!", "").split("<");
     return {
       name,
       label: "",
-      project: "",
+      project,
       launch: { agent: parent ? "" : "claude" },
-      runtime: { alive: true, state: "idle" },
+      runtime: { alive, state: alive ? "idle" : "down" },
       worker: parent ? { enabled: true, parent } : undefined,
     } as unknown as SessionView;
   });
+  const listed = new Value(sessions);
   const layers = new Value<{ device: Record<string, unknown> }>({ device: {} });
   const services = {
     sessions: {
-      hub: { sessions: new Value(sessions), listedTitles: new Value(new Map<string, string>()) },
+      hub: { sessions: listed, listedTitles: new Value(new Map<string, string>()) },
       list: () => sessions,
       find: (name: string) => sessions.find((session) => session.name === name),
     },
@@ -40,7 +42,7 @@ function setup(names: readonly string[] = ["a", "b", "c"]) {
     },
   } as unknown as Services;
   const workspace = new Workspace(() => true);
-  return { workspace, sessions, model: new SidebarModel(services, workspace) };
+  return { workspace, sessions, listed, model: new SidebarModel(services, workspace) };
 }
 
 const session = (workspace: Workspace) => workspace.focusedPane()?.props.session;
@@ -150,6 +152,53 @@ describe("rolled-up workers", () => {
     const { model } = setup(crew);
     model.filter.set("b1");
     expect(names(model)).toEqual(["b1"]);
+  });
+});
+
+describe("stopped agents", () => {
+  const rows = (model: SidebarModel) =>
+    model
+      .agentRows()
+      .flatMap(({ node }) =>
+        node.kind === "session" ? [node.name] : node.kind === "section" ? [`[${node.label}]`] : [],
+      );
+  const mixed = ["a", "b!", "c", "d!"];
+
+  it("are all under Stopped, which opens while one of them has focus", () => {
+    const { model, workspace } = setup(mixed, "p");
+    expect(rows(model)).toEqual(["a", "c", "[Stopped]"]);
+    workspace.show("terminal", { session: "b" });
+    expect(rows(model)).toEqual(["a", "c", "[Stopped]", "b", "d"]);
+    // Still open in a pane, but no longer focused.
+    workspace.open("terminal", { session: "a" });
+    expect(groups(workspace.layout.get()!).flatMap(({ panes }) => panes.map(({ props }) => props.session))).toContain(
+      "b",
+    );
+    expect(rows(model)).toEqual(["a", "c", "[Stopped]"]);
+  });
+
+  it("stay folded by hand over the focused one until focus moves on", () => {
+    const { model, workspace } = setup(mixed, "p");
+    workspace.show("terminal", { session: "b" });
+    model.toggleFold(model.agentRows().find(({ node }) => node.kind === "section")!.node);
+    expect(rows(model)).toEqual(["a", "c", "[Stopped]"]);
+    workspace.show("terminal", { session: "a" });
+    workspace.show("terminal", { session: "b" });
+    expect(rows(model)).toEqual(["a", "c", "[Stopped]", "b", "d"]);
+  });
+
+  it("stay unfolded when the focused one is renamed", () => {
+    const { model, workspace, sessions, listed } = setup(mixed, "p");
+    workspace.show("terminal", { session: "b" });
+    sessions[1] = { ...sessions[1]!, name: "z" };
+    listed.set([...sessions]);
+    model.followSessions((name) => (name === "b" ? "z" : name));
+    expect(rows(model)).toEqual(["a", "c", "[Stopped]", "d", "z"]);
+  });
+
+  it("are not stepped through while folded", () => {
+    const { model } = setup(mixed, "p");
+    expect([1, 2, 3].map(() => model.stepSession(1))).toEqual(["a", "c", "a"]);
   });
 });
 

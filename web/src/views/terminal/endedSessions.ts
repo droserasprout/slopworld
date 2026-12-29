@@ -1,6 +1,6 @@
-//! Terminal panes follow the session catalog: a renamed session takes its panes along, and
-//! panes close when the daemon drops their session, since without a row they would be
-//! unreachable.
+//! Terminal panes follow the session catalog: a renamed session takes its panes and the
+//! sidebar's memory of it along, and panes close when the daemon drops their session,
+//! since without a row they would be unreachable.
 
 import type { AppContext } from "../../app/context";
 import { groups } from "../../workspace/layout";
@@ -41,6 +41,7 @@ export function followTerminalSessions(app: AppContext): () => void {
     };
     snapshot = false;
     listed = next;
+    app.sidebar.followSessions((name) => follow(name) ?? name);
     const layout = app.workspace.layout.get();
     if (!layout) return;
     for (const { panes } of groups(layout)) {

@@ -312,7 +312,7 @@ test("an agent that stops under its open terminal shows Agent is stopped with it
     await grid.getByRole("button", { name: /^Label/ }).focus();
     const config = { name: other, project, cmd: "/bin/sleep 600", network: "host", autostart: false };
     await post(page, "sessions", toBinary(SessionConfigSchema, create(SessionConfigSchema, config)));
-    await expect(page.getByRole("treeitem", { name: "Stopped 1" })).toBeVisible();
+    await expect(page.getByRole("treeitem", { name: "Stopped 2" })).toBeVisible();
     await expect(grid.getByRole("button", { name: /^Label/ })).toBeFocused();
     await grid.getByRole("button", { name: /^Start/ }).click();
     await expect(grid).toBeHidden();

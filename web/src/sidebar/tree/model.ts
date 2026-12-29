@@ -9,7 +9,7 @@
 import type { Services } from "../../app/services";
 import { Value } from "../../hub/value";
 import type { SessionView } from "../../protocol/gen/slopworld_pb";
-import { findView, groups, type LayoutNode, type PaneRef } from "../../workspace/layout";
+import { findView, type PaneRef } from "../../workspace/layout";
 import type { Workspace } from "../../workspace/workspace";
 import { matchesStatus, parseAgentStatus, rowSummary } from "../agents/agentModel";
 import { foldedIds, setFolded } from "./folds";
@@ -19,10 +19,9 @@ import {
   flatten,
   numberedSessions,
   OPEN_SECTION,
-  type RunNode,
   rollUps,
-  type SessionNode,
   sessionOrder,
+  stoppedSections,
   type TreeNode,
   type ViewNode,
 } from "./nodes";
@@ -48,13 +47,8 @@ function statusFilter(device: Readonly<Record<string, unknown>>): (session: Sess
 /** What Ctrl+F5 and the like open for a history tab without a last target. */
 const TAB_SCREENS: Readonly<Record<string, string>> = { code: "browse", tasks: "tasks", library: "library" };
 
-function openSessions(layout: LayoutNode | null): Set<string> {
-  const panes = layout ? groups(layout).flatMap((group) => group.panes) : [];
-  return new Set(panes.filter(({ view }) => view === "terminal").map(({ props }) => props.session ?? ""));
-}
-
-/** Whether `node` or a worker below it is the session `name`. */
-const holds = (node: SessionNode | RunNode, name: string): boolean =>
+/** Whether `node` or a row below it is the session `name`. */
+const holds = (node: TreeNode, name: string): boolean =>
   (node.kind === "session" && node.name === name) || node.children.some((child) => holds(child, name));
 
 /** Pinning a pane does not change what it shows. */
@@ -73,6 +67,12 @@ export class Navigation {
       this.#previousSession = this.#session;
       this.#session = id;
     }
+  }
+
+  /** Keep the remembered sessions under the names they have now. */
+  followSessions(nameOf: (name: string) => string): void {
+    if (this.#session !== undefined) this.#session = nameOf(this.#session);
+    if (this.#previousSession !== undefined) this.#previousSession = nameOf(this.#previousSession);
   }
 
   last(file: boolean): string | undefined {
@@ -107,16 +107,15 @@ export class SidebarModel {
   /** The agents that need the user, then sessions and projects through the filters. */
   readonly agentTree: Value<readonly TreeNode[]>;
   /**
-   * Fold IDs for `flatten`: the saved ones, and the roll-ups open because the last focused
-   * session is in them. Empty while a text filter shows its matches wherever they are.
+   * Fold IDs for `flatten`: the saved ones, and the roll-ups and Stopped sections open
+   * because the last focused session is in them. Empty while a text filter shows its matches
+   * wherever they are.
    */
   readonly folds: Value<ReadonlySet<string>>;
-  /** Roll-ups folded by hand over the session in them, until another session has focus. */
+  /** Rows folded by hand over the session in them, until another session has focus. */
   #closed = new Set<string>();
   #followed: string | undefined;
   #files: ReadonlySet<string>;
-  /** Sessions with a terminal pane: their rows stay in sight. */
-  #openSessions: ReadonlySet<string>;
   #restoring = false;
   /** The pane and contents last visited. */
   #visited = "";
@@ -126,7 +125,6 @@ export class SidebarModel {
     private readonly workspace: Workspace,
   ) {
     this.#files = new Set(this.openFiles().map(({ paneId }) => paneId));
-    this.#openSessions = openSessions(workspace.layout.get());
     this.agentTree = new Value<readonly TreeNode[]>(this.#agentTree());
     this.folds = new Value<ReadonlySet<string>>(this.#folds());
     const sources: readonly { subscribe(listener: () => void): unknown }[] = [
@@ -150,13 +148,7 @@ export class SidebarModel {
       const pane = workspace.focusedPane();
       if (pane && visitKey(pane) !== this.#visited) this.#visitFocused();
     });
-    workspace.layout.subscribe(() => {
-      this.#followOpenFiles();
-      const open = openSessions(workspace.layout.get());
-      if (open.size === this.#openSessions.size && [...open].every((name) => this.#openSessions.has(name))) return;
-      this.#openSessions = open;
-      this.#refreshTree();
-    });
+    workspace.layout.subscribe(() => this.#followOpenFiles());
   }
 
   // ---- view history ---------------------------------------
@@ -246,13 +238,14 @@ export class SidebarModel {
     if (this.filter.get().trim()) return new Set();
     const folds = new Set(foldedIds(this.services.preferences.layers.get().device));
     const session = this.navigation.last(false);
+    const tree = this.agentTree.get();
     if (session !== undefined)
-      for (const node of rollUps(this.agentTree.get()))
+      for (const node of [...rollUps(tree), ...stoppedSections(tree)])
         if (holds(node, session) && !this.#closed.has(node.id)) folds.add(node.id);
     return folds;
   }
 
-  /** Fold or unfold a row by hand; a roll-up's saved fold means open. */
+  /** Fold or unfold a row by hand; for a row that starts folded, the saved fold means open. */
   toggleFold(node: TreeNode): void {
     const flipped = this.folds.get().has(node.id);
     if (flipped) this.#closed.add(node.id);
@@ -270,7 +263,7 @@ export class SidebarModel {
     const filtering = this.filter.get().trim() !== "";
     return {
       needsYou: filtering ? undefined : this.#needsYou(),
-      foldStopped: filtering ? undefined : { except: this.#openSessions },
+      foldStopped: !filtering,
       rollUp: !filtering,
       hideEmpty: filtering,
       sessions: this.services.sessions.list(),
@@ -373,6 +366,13 @@ export class SidebarModel {
     if (session === this.#followed) return;
     this.#followed = session;
     this.#closed.clear();
+    this.#refreshFolds();
+  }
+
+  /** Renamed sessions stay the last focused ones, and what is unfolded for them stays so. */
+  followSessions(nameOf: (name: string) => string): void {
+    this.navigation.followSessions(nameOf);
+    this.#followed = this.navigation.last(false);
     this.#refreshFolds();
   }
 

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AppContext } from "../src/app/context";
 import { Value } from "../src/hub/value";
 import { type SessionView, SessionViewSchema } from "../src/protocol/gen/slopworld_pb";
+import { Navigation } from "../src/sidebar/tree/model";
 import { followTerminalSessions } from "../src/views/terminal/endedSessions";
 import { groups } from "../src/workspace/layout";
 import { Workspace } from "../src/workspace/workspace";
@@ -22,7 +23,8 @@ function setup(initial: SessionView[] = []) {
     },
   };
   const workspace = new Workspace(() => true);
-  const app = { hub, workspace } as unknown as AppContext;
+  const sidebar = new Navigation();
+  const app = { hub, workspace, sidebar } as unknown as AppContext;
   const stop = followTerminalSessions(app);
   const connect = () => {
     for (const listener of connectedListeners) listener();
@@ -31,7 +33,7 @@ function setup(initial: SessionView[] = []) {
     groups(workspace.layout.get() ?? { kind: "group", id: "", panes: [], active: "" }).flatMap((g) =>
       g.panes.map((p) => p.props.session),
     );
-  return { hub, sessions, workspace, connect, shown, stop };
+  return { hub, sessions, workspace, sidebar, connect, shown, stop };
 }
 
 describe("ended terminal panes", () => {
@@ -88,6 +90,17 @@ describe("ended terminal panes", () => {
     workspace.open("terminal", { session: "old" });
     sessions.set([session("new", "stable")]);
     expect(shown()).toEqual(["new"]);
+  });
+
+  it("moves the sidebar's remembered sessions to their new names, also when two swap", () => {
+    const { sessions, sidebar } = setup([session("a", "1"), session("b", "2")]);
+    sidebar.remember("a", false);
+    sidebar.remember("b", false);
+    sessions.set([session("b", "1"), session("a", "2")]);
+    expect([sidebar.previousSession(), sidebar.last(false)]).toEqual(["b", "a"]);
+    // A removed session keeps its name; the sidebar checks that it exists.
+    sessions.set([session("b", "1")]);
+    expect(sidebar.last(false)).toBe("a");
   });
 
   it("follows a rename even when another session takes the old name later", () => {

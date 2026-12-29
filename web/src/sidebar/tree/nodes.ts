@@ -111,6 +111,15 @@ export function rollUps(roots: readonly TreeNode[]): (SessionNode | RunNode)[] {
   ]);
 }
 
+/** The section of each project's stopped agents. */
+export function stoppedSections(roots: readonly TreeNode[]): SectionNode[] {
+  return roots.flatMap((node) =>
+    node.kind === "project"
+      ? node.children.filter((child): child is SectionNode => child.kind === "section" && child.startsFolded === true)
+      : [],
+  );
+}
+
 /** Session names in display order, for position and cycling shortcuts; second rows do not count. */
 export function sessionOrder(rows: readonly FlatRow[]): string[] {
   return rows.flatMap(({ node }) =>

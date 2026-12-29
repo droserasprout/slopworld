@@ -96,8 +96,8 @@ export interface AgentTreeInput {
   readonly visible?: (session: SessionView) => boolean;
   /** Sessions with a question or an unseen notice, listed again on top. */
   readonly needsYou?: ReadonlySet<string>;
-  /** Fold each project's stopped agents under one row, except those open in a pane. */
-  readonly foldStopped?: { readonly except: ReadonlySet<string> };
+  /** Fold each project's stopped agents under one row. */
+  readonly foldStopped?: boolean;
   /** Workers start folded into their parent's row. */
   readonly rollUp?: boolean;
   /** Leave out projects without a shown session, as a text filter does. */
@@ -110,7 +110,7 @@ export function agentTree({
   visible = () => true,
   projectVisible = () => true,
   needsYou = new Set(),
-  foldStopped,
+  foldStopped = false,
   rollUp = false,
   hideEmpty = false,
 }: AgentTreeInput): TreeNode[] {
@@ -214,11 +214,7 @@ export function agentTree({
       ...(sessionsByProject.get(project) ?? []).slice().sort(byRow),
     ].map((session) => node(session, 0));
     const isStopped = (each: SessionNode) =>
-      !!foldStopped &&
-      !foldStopped.except.has(each.name) &&
-      each.role === "agent" &&
-      !each.session.runtime?.alive &&
-      !each.children.length;
+      foldStopped && each.role === "agent" && !each.session.runtime?.alive && !each.children.length;
     const stopped = nodes.filter(isStopped);
     if (!stopped.length) return nodes;
     return [
