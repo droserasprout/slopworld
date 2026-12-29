@@ -399,13 +399,13 @@ fn shell_templates_cannot_spawn_workers() {
     by_preset.defaults.command = Some("bash".into());
     let templates = vec![by_cmd, by_preset, template("codex")];
     for shell in ["bash-line", "bash-preset"] {
-        let error = prepare(&cfg, &Caller::Root, &templates, request(shell))
+        let error = prepare(&cfg, &Caller::Root, &templates, &request(shell))
             .err()
             .unwrap_or_else(|| panic!("{shell} spawned a worker"))
             .to_string();
         assert!(error.contains("runs a shell"), "{error}");
     }
-    prepare(&cfg, &Caller::Root, &templates, request("codex")).unwrap();
+    prepare(&cfg, &Caller::Root, &templates, &request("codex")).unwrap();
 }
 
 #[test]
@@ -434,7 +434,7 @@ fn a_worker_spawns_as_far_as_its_template_and_parent_allow() {
             &cfg,
             &caller,
             &[worker_template],
-            WorkerRequest {
+            &WorkerRequest {
                 name: String::new(),
                 caller: "parent".into(),
                 project: project.into(),
@@ -446,7 +446,6 @@ fn a_worker_spawns_as_far_as_its_template_and_parent_allow() {
                 run: None,
             },
         )
-        .map(|prepared| prepared.session)
     };
     for (own, template_spawn, expected) in [
         (Some(Project), Project, Project),
@@ -534,14 +533,9 @@ async fn timer_worker_task_renders_prompt_with_allocated_identity_before_startup
                     },
                     name,
                     session,
-                    caller: crate::tasks::HOST.into(),
-                    body: "unused".into(),
-                    durable: false,
                     checkout: None,
-                    context: WorkerCommitContext {
-                        config: std::sync::Arc::new(config),
-                        prompt: Some("Review".into()),
-                    },
+                    config: std::sync::Arc::new(config),
+                    prompt: Some("Review".into()),
                 })
                 .await
         })
@@ -637,16 +631,13 @@ fn worker_takes_the_template_switches_and_profile_whoever_spawns_it() {
             identity: "stable-parent".into(),
         },
         &templates,
-        request(),
+        &request(),
     )
-    .unwrap()
-    .session;
+    .unwrap();
     assert_eq!(from_agent.allow, template_allow, "the template's switches");
     assert_eq!(from_agent.profile, "work");
 
-    let from_root = prepare(&cfg, &Caller::Root, &templates, request())
-        .unwrap()
-        .session;
+    let from_root = prepare(&cfg, &Caller::Root, &templates, &request()).unwrap();
     assert_eq!(from_root.allow, template_allow);
     assert_eq!(from_root.profile, "work");
 }

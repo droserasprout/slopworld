@@ -24,21 +24,15 @@ pub struct WorkerSpawn {
     pub queued_ahead: Option<usize>,
 }
 
-struct WorkerCommitContext {
-    config: std::sync::Arc<Config>,
-    prompt: Option<String>,
-}
-
 /// The first stage's outcome; holding it keeps the worker name reserved.
 struct SpawnPlan {
     request: WorkerRequest,
     name: crate::session::WorkerName,
     session: SessionCfg,
-    caller: String,
-    body: String,
-    durable: bool,
     checkout: Option<NewCheckout>,
-    context: WorkerCommitContext,
+    config: Arc<Config>,
+    /// Rendered for the new session, this replaces the request's body as the task's text.
+    prompt: Option<String>,
 }
 
 /// A new checkout to allocate outside the exclusive boundary.
@@ -172,15 +166,6 @@ pub(crate) enum Caller {
     Missing,
 }
 
-pub(crate) struct PreparedWorker {
-    pub name: String,
-    pub session: SessionCfg,
-    pub caller: String,
-    pub body: String,
-    pub durable: bool,
-    pub checkout: WorkerCheckout,
-}
-
 /// The project a request names, blank for the caller's own. An agent's `scope` decides whether
 /// it may name another; whether the action itself is allowed there is the caller's to check.
 pub(crate) fn project(
@@ -298,31 +283,22 @@ fn keep_queued_edits(
     .intersect(fresh)
 }
 
+/// Checks a spawn request against current policy and builds the worker's session from its
+/// template. The session gets its name, checkout and task later.
 pub(crate) fn prepare(
     cfg: &Config,
     context: &Caller,
     templates: &[AgentTemplate],
-    request: WorkerRequest,
-) -> Result<PreparedWorker> {
-    let WorkerRequest {
-        name: requested_name,
-        caller,
-        project: requested,
-        template: name,
-        body,
-        durable,
-        checkout,
-        options: _,
-        run: _,
-    } = request;
-    if body.trim().is_empty() {
+    request: &WorkerRequest,
+) -> Result<SessionCfg> {
+    if request.body.trim().is_empty() {
         bail!("Worker task text cannot be empty.");
     }
-    let requested_name = requested_name.trim().to_owned();
+    let requested_name = request.name.trim();
     if !requested_name.is_empty() {
-        crate::session::check_name(&requested_name)?;
+        crate::session::check_name(requested_name)?;
     }
-    let caller = caller.trim().to_owned();
+    let caller = request.caller.trim();
     if caller.is_empty() {
         bail!("a worker needs a caller identity");
     }
@@ -330,10 +306,10 @@ pub(crate) fn prepare(
         Caller::Agent { permissions, .. } => permissions.spawn,
         Caller::Root | Caller::HostTerminal | Caller::Missing => ProjectScope::All,
     };
-    let project = project(cfg, &caller, context, &requested, scope)?;
-    let template = template(&caller, context, name.trim(), templates)?;
+    let project = project(cfg, caller, context, &request.project, scope)?;
+    let template = template(caller, context, request.template.trim(), templates)?;
     let mut session =
-        worker_session_from_template(&template, "worker-validation".into(), &project, &caller);
+        worker_session_from_template(&template, "worker-validation".into(), &project, caller);
     let p = cfg
         .project(&project)
         .ok_or_else(|| anyhow!("no such project: {project}"))?;
@@ -376,14 +352,7 @@ pub(crate) fn prepare(
         );
     }
     crate::runtime::validate_limits(&session.limits)?;
-    Ok(PreparedWorker {
-        name: requested_name,
-        session,
-        caller,
-        body,
-        durable,
-        checkout,
-    })
+    Ok(session)
 }
 
 /// Create a session from the selected template with a new private identity and hierarchy metadata owned by the daemon.
@@ -578,7 +547,9 @@ impl Workers {
     }
 
     /// Validate the request, reserve the worker name and settle what the checkout needs.
-    async fn plan(&self, request: WorkerRequest, prompt: Option<String>) -> Result<SpawnPlan> {
+    async fn plan(&self, mut request: WorkerRequest, prompt: Option<String>) -> Result<SpawnPlan> {
+        request.name = request.name.trim().to_owned();
+        request.caller = request.caller.trim().to_owned();
         let config = self.configuration().config().await;
         let context = self.caller(&request).await;
         // The spawner as captured with its context: the host, a run, or the agent by identity.
@@ -586,28 +557,21 @@ impl Workers {
             (_, Some(run)) => crate::application::flow_events::actor(&run.label, None),
             (Caller::Agent { identity, .. }, None) => crate::flows::events::Actor::Agent {
                 id: identity.clone(),
-                name: request.caller.trim().to_owned(),
+                name: request.caller.clone(),
             },
             _ => crate::flows::events::Actor::Host,
         };
         let templates = self.app.services.templates.list().await;
-        let PreparedWorker {
-            name,
-            mut session,
-            caller,
-            body,
-            durable,
-            checkout,
-        } = prepare(&config, &context, &templates, request.clone())?;
+        let mut session = prepare(&config, &context, &templates, &request)?;
         let p = config
             .project(&session.project)
             .context("prepared worker project disappeared")?;
-        let checkout = match checkout {
+        let checkout = match &request.checkout {
             WorkerCheckout::Existing(selector) => {
                 let id = crate::worktrees::resolution::selected_id(
                     &self.app.sessions.worktree_records(),
                     p,
-                    &selector,
+                    selector,
                 )?;
                 self.app.sessions.resolve_worktree(p, &id).await?;
                 session.worktree = id;
@@ -616,14 +580,14 @@ impl Workers {
             WorkerCheckout::New { base, name } => {
                 let checkout = self
                     .worktrees()
-                    .worktree_base_checkout(&caller, &session.project, &base)
+                    .worktree_base_checkout(&request.caller, &session.project, base)
                     .await?;
                 Some(NewCheckout {
                     checkout,
-                    revision: base,
+                    revision: base.clone(),
                     request: WorktreeRequest {
                         project: session.project.clone(),
-                        name,
+                        name: name.clone(),
                         actor: spawner,
                         ..WorktreeRequest::default()
                     },
@@ -634,12 +598,14 @@ impl Workers {
         let name = match &request.run {
             Some(run) => {
                 sessions
-                    .reserve_numbered_worker_name(&run.worker_base_name(&name, &request.template))
+                    .reserve_numbered_worker_name(
+                        &run.worker_base_name(&request.name, &request.template),
+                    )
                     .await?
             }
             None => {
                 sessions
-                    .reserve_worker_name(&session.project, &caller, &name)
+                    .reserve_worker_name(&session.project, &request.caller, &request.name)
                     .await?
             }
         };
@@ -647,11 +613,9 @@ impl Workers {
             request,
             name,
             session,
-            caller,
-            body,
-            durable,
             checkout,
-            context: WorkerCommitContext { config, prompt },
+            config,
+            prompt,
         })
     }
 
@@ -687,9 +651,9 @@ impl Workers {
         let config = self.configuration().config().await;
         let context = self.caller(&plan.request).await;
         let templates = self.app.services.templates.list().await;
-        let current = prepare(&config, &context, &templates, plan.request.clone())?;
+        let current = prepare(&config, &context, &templates, &plan.request)?;
         anyhow::ensure!(
-            current.session.project == plan.session.project,
+            current.project == plan.session.project,
             "Worker project changed."
         );
         let project = config
@@ -701,9 +665,9 @@ impl Workers {
             .await?;
         plan.session = SessionCfg {
             worktree: std::mem::take(&mut plan.session.worktree),
-            ..current.session
+            ..current
         };
-        plan.context.config = config;
+        plan.config = config;
         Ok(())
     }
 
@@ -718,34 +682,31 @@ impl Workers {
             request,
             name,
             mut session,
-            caller,
-            body,
-            durable,
             checkout: _,
-            context,
+            config,
+            prompt,
         } = plan;
+        let durable = request.durable;
         let sessions = &self.app.sessions;
         let _spawn = sessions.worker_registration_guard().await;
         sessions.claim_worker_identity(&mut session, &name).await?;
-        let body = if let Some(prompt) = &context.prompt {
-            let project = context
-                .config
+        let body = if let Some(prompt) = &prompt {
+            let project = config
                 .project(&session.project)
                 .context("Worker project disappeared")?;
-            crate::prompt::prepare_prompt(&context.config, &session, project, prompt)?
+            crate::prompt::prepare_prompt(&config, &session, project, prompt)?
         } else {
-            body
+            request.body.clone()
         };
         // The worker is not registered yet, so its project comes from the plan's snapshot.
         let mut options = request.options.clone();
-        options.projects.recipient = context
-            .config
+        options.projects.recipient = config
             .project(&session.project)
             .map(|project| project.id.clone())
             .unwrap_or_default();
         let task = sessions
             .create_task_with(
-                sessions.sender_participant(&caller).await?,
+                sessions.sender_participant(&request.caller).await?,
                 crate::tasks::Participant {
                     name: session.name.clone(),
                     identity: session.state_id.clone(),
@@ -753,7 +714,7 @@ impl Workers {
                 body,
                 Some(crate::tasks::WorkerTask {
                     session: session.name.clone(),
-                    parent: caller.clone(),
+                    parent: request.caller.clone(),
                     durable,
                 }),
                 options,
@@ -773,7 +734,7 @@ impl Workers {
 
         // Admission: the worker guard and exclusive boundary keep the count and queue still.
         let queue = &self.app.services.worker_queue;
-        let max_running = context.config.daemon.workers.max_running;
+        let max_running = config.daemon.workers.max_running;
         // No cap: skip the task-store read that counting slots needs.
         if max_running != 0 && !queue.admits(max_running, self.occupied_slots().await) {
             let ahead = queue.len();
@@ -784,9 +745,9 @@ impl Workers {
                     session: session.name.clone(),
                     identity: session.state_id.clone(),
                 },
-                root_generation: (caller == crate::tasks::HOST)
+                root_generation: (request.caller == crate::tasks::HOST)
                     .then(|| self.app.config_authority.root_generation()),
-                parent: caller,
+                parent: request.caller.clone(),
                 project: session.project.clone(),
                 template: request.template.trim().to_owned(),
                 durable,
@@ -950,12 +911,9 @@ pub(crate) fn occupied(
 
 /// A queued entry's standing, read without the session boundary and read again under it.
 enum Entry {
-    /// Its task finished or was removed, or its worker is gone: drop the entry.
-    /// `ours` says the session still exists as the queued worker's own.
-    Gone {
-        ours: bool,
-        session: Option<Box<SessionCfg>>,
-    },
+    /// Its task finished or was removed, or its worker is gone: drop the entry. Holds the
+    /// session when it still exists as the queued worker's own.
+    Gone(Option<Box<SessionCfg>>),
     /// Someone started the session directly; the entry leaves without a slot.
     Started(Box<SessionCfg>),
     Waiting(Box<SessionCfg>),
@@ -992,10 +950,7 @@ impl Workers {
         // Each check runs without the exclusive boundary first: a full queue must not take
         // it every tick.
         for key in queue.keys() {
-            if matches!(
-                self.entry(&key).await,
-                Entry::Gone { .. } | Entry::Started(_)
-            ) {
+            if matches!(self.entry(&key).await, Entry::Gone(_) | Entry::Started(_)) {
                 self.bounded(key, Dispatch::Settle).await;
             }
         }
@@ -1067,16 +1022,10 @@ impl Workers {
     async fn entry(&self, key: &QueuedKey) -> Entry {
         let sessions = &self.app.sessions;
         let Some(session) = sessions.session_cfg_by_identity(&key.identity).await else {
-            return Entry::Gone {
-                ours: false,
-                session: None,
-            };
+            return Entry::Gone(None);
         };
         if session.task_id != key.task {
-            return Entry::Gone {
-                ours: false,
-                session: None,
-            };
+            return Entry::Gone(None);
         }
         let session = Box::new(session);
         if sessions.worker_running(&session.name).await {
@@ -1086,10 +1035,7 @@ impl Workers {
             Ok(Some(task)) if task.status == crate::tasks::Status::Queued => {
                 Entry::Waiting(session)
             }
-            Ok(_) => Entry::Gone {
-                ours: true,
-                session: Some(session),
-            },
+            Ok(_) => Entry::Gone(Some(session)),
             Err(error) => {
                 tracing::warn!("queued worker {}: task unreadable: {error:#}", key.session);
                 Entry::Unknown
@@ -1106,9 +1052,9 @@ impl Workers {
         let queue = &self.app.services.worker_queue;
         let session = match self.entry(key).await {
             Entry::Unknown => return false,
-            Entry::Gone { ours, session } => {
+            Entry::Gone(session) => {
                 if let Some(entry) = queue.take(key) {
-                    self.discard_queued(entry, ours, session.as_deref()).await;
+                    self.discard_queued(entry, session.as_deref()).await;
                 }
                 return true;
             }
@@ -1148,7 +1094,7 @@ impl Workers {
                         )),
                     )
                     .await;
-                self.discard_queued(entry, true, Some(&session)).await;
+                self.discard_queued(entry, Some(&session)).await;
                 return true;
             }
         };
@@ -1276,22 +1222,15 @@ impl Workers {
     ) -> Result<()> {
         let sessions = &self.app.sessions;
         let templates = self.app.services.templates.list().await;
-        let current = prepare(config, context, &templates, request)?;
-        anyhow::ensure!(
-            current.session.project == entry.project,
-            "Worker project changed."
-        );
+        let current = prepare(config, context, &templates, &request)?;
+        anyhow::ensure!(current.project == entry.project, "Worker project changed.");
         let project = config
             .project(&entry.project)
             .context("Worker project disappeared.")?;
         sessions
             .resolve_worktree(project, &session.worktree)
             .await?;
-        let next = keep_queued_edits(
-            &entry.granted,
-            &session.permissions,
-            &current.session.permissions,
-        );
+        let next = keep_queued_edits(&entry.granted, &session.permissions, &current.permissions);
         if next != session.permissions {
             self.set_access(&session.name, &session.task_id, next)
                 .await?;
@@ -1301,20 +1240,15 @@ impl Workers {
 
     /// A one-shot worker that never ran leaves no row behind. A durable one stays stopped
     /// for diagnosis and keeps its checkout; a checkout nobody references is removed.
-    async fn discard_queued(
-        &self,
-        mut entry: QueuedStart,
-        ours: bool,
-        session: Option<&SessionCfg>,
-    ) {
-        if ours
-            && !entry.durable
+    /// `session` is the worker's, when it still exists.
+    async fn discard_queued(&self, mut entry: QueuedStart, session: Option<&SessionCfg>) {
+        if !entry.durable
             && let Some(session) = session
         {
             self.app.sessions.forget(&session.name).await;
         }
         if let Some(mut tree) = entry.worktree.take() {
-            if ours && entry.durable {
+            if session.is_some() && entry.durable {
                 tree.keep();
             } else {
                 tree.rollback().await;
