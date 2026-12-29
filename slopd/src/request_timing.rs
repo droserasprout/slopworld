@@ -185,7 +185,7 @@ pub(crate) async fn track(req: Request, next: Next) -> Response {
         );
     }
     if crate::perf::enabled() {
-        let key = format!("{method} {route}");
+        let key = perf_key(&method, &route);
         crate::perf::observe(
             intern("http", &key),
             Duration::from_micros(breakdown.total_us),
@@ -299,8 +299,27 @@ pub(crate) fn in_flight() -> Vec<String> {
         .collect()
 }
 
-/// `perf` names are static. Route templates are a small fixed set, so leaking one name per
-/// method, route and lane is bounded.
+/// The client picks the method, before authentication and of any length, so every method
+/// outside the standard ones shares one key.
+fn perf_key(method: &axum::http::Method, route: &str) -> String {
+    use axum::http::Method;
+    let method = match *method {
+        Method::GET
+        | Method::POST
+        | Method::PUT
+        | Method::DELETE
+        | Method::PATCH
+        | Method::HEAD
+        | Method::OPTIONS
+        | Method::CONNECT
+        | Method::TRACE => method.as_str(),
+        _ => "OTHER",
+    };
+    format!("{method} {route}")
+}
+
+/// `perf` names are static. Route templates and the methods of [`perf_key`] are small fixed
+/// sets, so leaking one name per method, route and lane is bounded.
 fn intern(lane: &str, key: &str) -> &'static str {
     static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
     let name = format!("{lane} {key}");

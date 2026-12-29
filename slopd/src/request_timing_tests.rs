@@ -215,3 +215,13 @@ async fn a_cancelled_request_is_logged_with_its_route() {
     );
     assert!(cancelled[0].contains("method=GET"), "{}", cancelled[0]);
 }
+
+#[test]
+fn methods_a_client_invents_share_one_perf_name() {
+    use axum::http::Method;
+    assert_eq!(perf_key(&Method::PATCH, "/api/x"), "PATCH /api/x");
+    for invented in ["M1", "M2", "get"] {
+        let method = Method::from_bytes(invented.as_bytes()).unwrap();
+        assert_eq!(perf_key(&method, "/api/x"), "OTHER /api/x");
+    }
+}
