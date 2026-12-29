@@ -331,15 +331,7 @@ async fn flow_changes_are_admitted_exclusively_and_commit_through_the_router() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let owner = crate::application::test_application(Config {
-        projects: vec![crate::config::ProjectCfg::at("own", "/tmp").with_id("0123456789abcdef")],
-        ..Default::default()
-    });
-    let app = super::router(owner.clone())
-        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth))
-        .layer(middleware::from_fn(
-            super::super::protobuf::normalize_errors,
-        ));
+    let (owner, app) = flow_fixture();
     let send = |method: &str, path: &str, body: Vec<u8>| {
         let request = Request::builder()
             .method(method)
@@ -414,15 +406,7 @@ async fn a_save_admitted_through_the_router_holds_no_boundary_while_its_tests_ru
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let owner = crate::application::test_application(Config {
-        projects: vec![crate::config::ProjectCfg::at("own", "/tmp").with_id("0123456789abcdef")],
-        ..Default::default()
-    });
-    let app = super::router(owner.clone())
-        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth))
-        .layer(middleware::from_fn(
-            super::super::protobuf::normalize_errors,
-        ));
+    let (owner, app) = flow_fixture();
     let request = |method: &str, path: &str, body: Vec<u8>| {
         Request::builder()
             .method(method)
@@ -664,13 +648,7 @@ async fn slopworld_control_does_not_open_the_users_routes() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let owner = crate::application::test_application(Config {
-        sessions: vec![controller("agent")],
-        ..Default::default()
-    });
-    let app = super::router(owner.clone())
-        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth));
-    let agent = owner.sessions.mint_grant("agent".into()).await.unwrap();
+    let (_owner, app, agent) = controlled().await;
     for (method, constant) in USER_ROUTES {
         let path = concrete_path(constant);
         let (status, error) = send(&app, method, &path, &agent, Body::empty()).await;
@@ -680,6 +658,18 @@ async fn slopworld_control_does_not_open_the_users_routes() {
             "{method} {path} admitted an agent"
         );
     }
+}
+
+/// An app behind `auth` whose agent `agent` has SlopWorld control, and that agent's token.
+async fn controlled() -> (crate::application::Application, axum::Router, String) {
+    let owner = crate::application::test_application(Config {
+        sessions: vec![controller("agent")],
+        ..Default::default()
+    });
+    let app = super::router(owner.clone())
+        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth));
+    let agent = owner.sessions.mint_grant("agent".into()).await.unwrap();
+    (owner, app, agent)
 }
 
 /// An agent whose SlopWorld control switch is on.
@@ -793,13 +783,7 @@ async fn slopworld_control_edits_settings_but_not_the_root_token() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let owner = crate::application::test_application(Config {
-        sessions: vec![controller("agent")],
-        ..Default::default()
-    });
-    let app = super::router(owner.clone())
-        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth));
-    let agent = owner.sessions.mint_grant("agent".into()).await.unwrap();
+    let (owner, app, agent) = controlled().await;
     let root = owner.config_authority.snapshot().await.daemon.token.clone();
 
     let token = daemon_patch("daemon.token", &serde_json::json!({ "token": "mine" }));
@@ -838,13 +822,7 @@ async fn turning_slopworld_control_off_stops_a_request_still_uploading() {
     let Some(_) = crate::test_support::isolated() else {
         return;
     };
-    let owner = crate::application::test_application(Config {
-        sessions: vec![controller("agent")],
-        ..Default::default()
-    });
-    let app = super::router(owner.clone())
-        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth));
-    let agent = owner.sessions.mint_grant("agent".into()).await.unwrap();
+    let (owner, app, agent) = controlled().await;
     let (entered, observed) = tokio::sync::oneshot::channel();
     let (release, resume) = tokio::sync::oneshot::channel::<()>();
     let body = daemon_patch(
@@ -876,13 +854,7 @@ async fn turning_slopworld_control_off_stops_a_file_change_still_uploading() {
     let Some(root) = crate::test_support::isolated() else {
         return;
     };
-    let owner = crate::application::test_application(Config {
-        sessions: vec![controller("agent")],
-        ..Default::default()
-    });
-    let app = super::router(owner.clone())
-        .layer(middleware::from_fn_with_state(owner.clone(), crate::auth));
-    let agent = owner.sessions.mint_grant("agent".into()).await.unwrap();
+    let (owner, app, agent) = controlled().await;
     let create = |name: &str| {
         wire::FileReq {
             path: Some(root.display().to_string()),
