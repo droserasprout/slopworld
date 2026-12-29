@@ -67,6 +67,7 @@ impl SessionRuntime {
             workspace: storage.workspace,
             live: RwLock::new(HashMap::new()),
             temp: RwLock::new(HashMap::new()),
+            temp_root: crate::paths::TEMP_ROOT.into(),
             config_authority,
             host_metadata: HostMetadataPoll::default(),
             signals: Signals::new(),

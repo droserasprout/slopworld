@@ -232,14 +232,14 @@ fn project_directory_must_exist_unless_it_is_temporary() {
     ));
     let missing = root.join("missing");
 
-    let error = prepare_project_dir(&project("ordinary", &missing, false))
+    let error = prepare_project_dir(&project("ordinary", &missing, false), &root)
         .unwrap_err()
         .to_string();
     assert!(error.contains("is not a directory"), "{error}");
     assert!(!missing.exists());
 
     assert_eq!(
-        prepare_project_dir(&project("temporary", &missing, true)).unwrap(),
+        prepare_project_dir(&project("temporary", &missing, true), &root).unwrap(),
         missing.to_string_lossy()
     );
     assert!(missing.is_dir());
@@ -248,7 +248,8 @@ fn project_directory_must_exist_unless_it_is_temporary() {
 
 #[test]
 fn project_directory_rejects_a_protected_ancestor() {
-    let error = prepare_project_dir(&project("world", std::path::Path::new("/"), false))
+    let root = std::path::Path::new(crate::paths::TEMP_ROOT);
+    let error = prepare_project_dir(&project("world", std::path::Path::new("/"), false), root)
         .unwrap_err()
         .to_string();
     assert!(error.contains("the whole filesystem"), "{error}");

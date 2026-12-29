@@ -197,22 +197,32 @@ fn free_name_counts_up_past_config_live_and_host_tables() {
 }
 
 #[test]
-fn temp_project_names_dodge_both_tables() {
+fn temp_project_names_dodge_both_tables_and_the_disk() {
     let mut cfg = Config::default();
     let mut temp: HashMap<String, ProjectCfg> = HashMap::new();
 
-    assert_eq!(free_project_name(&cfg, &temp, "review-diff"), "review-diff");
+    let mut on_disk = std::collections::HashSet::new();
+    assert_eq!(
+        free_project_name(&cfg, &temp, &on_disk, "review-diff"),
+        "review-diff"
+    );
 
     cfg.projects.push(ProjectCfg::named("review-diff"));
     assert_eq!(
-        free_project_name(&cfg, &temp, "review-diff"),
+        free_project_name(&cfg, &temp, &on_disk, "review-diff"),
         "review-diff-2"
     );
 
     temp.insert("review-diff-2".into(), ProjectCfg::default());
     assert_eq!(
-        free_project_name(&cfg, &temp, "review-diff"),
+        free_project_name(&cfg, &temp, &on_disk, "review-diff"),
         "review-diff-3"
+    );
+
+    on_disk.insert("review-diff-3".into());
+    assert_eq!(
+        free_project_name(&cfg, &temp, &on_disk, "review-diff"),
+        "review-diff-4"
     );
 }
 

@@ -4,6 +4,7 @@
 //! The plan carries the same launch inputs through each stage and its failure cleanup.
 
 use super::stop::{ReaderDisposition, finish_reader, reset_process_state, take_reader_for_abort};
+use super::temp_dirs;
 use crate::sandbox::LaunchPlan;
 use crate::session::*;
 use anyhow::{Context, anyhow};
@@ -114,12 +115,13 @@ impl SessionRuntime {
         let dir = if role.is_host() && !host_path.trim().is_empty() {
             // The path a shell reported or reconciliation expanded: a literal one, `$` included.
             if std::path::Path::new(&host_path).is_dir() {
+                temp_dirs::verify(&self.temp_root, std::path::Path::new(&host_path))?;
                 host_path
             } else {
-                prepare_project_dir(&project)?
+                prepare_project_dir(&project, &self.temp_root)?
             }
         } else {
-            prepare_project_dir(&project)?
+            prepare_project_dir(&project, &self.temp_root)?
         };
         if !std::path::Path::new(&dir).is_dir() {
             bail!("The working directory is not a directory: {dir}.");
@@ -512,16 +514,20 @@ impl SessionRuntime {
     }
 }
 
-/// Create temporary project directories and check the launch path.
-pub(in crate::session) fn prepare_project_dir(project: &ProjectCfg) -> Result<String> {
+/// Create temporary project directories below `temp_root` and check the launch path.
+pub(in crate::session) fn prepare_project_dir(
+    project: &ProjectCfg,
+    temp_root: &std::path::Path,
+) -> Result<String> {
     let dir = project.directory();
+    let path = std::path::Path::new(&dir);
     if project.temp {
-        std::fs::create_dir_all(&dir)
-            .with_context(|| format!("The daemon could not create project directory {dir}."))?;
+        temp_dirs::open(temp_root, path)?;
     }
-    if !std::path::Path::new(&dir).is_dir() {
+    if !path.is_dir() {
         bail!("The working directory is not a directory: {dir}.");
     }
+    temp_dirs::verify(temp_root, path)?;
     if let Some(what) = crate::sandbox::refused(&dir) {
         bail!(
             "Project {:?} cannot use directory {dir}. The path overlaps a protected location: {what}.",

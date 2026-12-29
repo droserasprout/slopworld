@@ -65,6 +65,7 @@ pub(crate) fn test_manager_with_socket(
         config_authority,
         host_records,
     );
+    runtime.temp_root = directory.join("temporary-projects");
     runtime._test_directory = Some(TestDirectory(directory));
     Arc::new(runtime)
 }

@@ -6,7 +6,6 @@
 
 use super::*;
 use std::collections::HashMap;
-#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tokio::sync::RwLock;
@@ -29,6 +28,8 @@ pub struct SessionRuntime {
     // Includes stopped sessions as well as attached processes.
     pub(super) live: RwLock<HashMap<String, Live>>,
     pub(super) temp: RwLock<HashMap<String, ProjectCfg>>,
+    // Holds the directories of temporary projects: `paths::TEMP_ROOT`, but for tests.
+    pub(super) temp_root: PathBuf,
     pub(super) host_metadata: HostMetadataPoll,
     pub(super) scroll_cache: Mutex<HashMap<String, CachedScroll>>,
     pub(super) activity_mutation: tokio::sync::Mutex<()>,

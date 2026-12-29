@@ -1,6 +1,7 @@
 //! Session names and live-name allocation. Static configuration checks belong to config.
 
 use super::*;
+use std::collections::HashSet;
 
 /// Leading characters tmux reads as target syntax or options (`$` still applies
 /// after the exact-match `=`).
@@ -118,9 +119,10 @@ pub(super) fn free_name(
 pub(super) fn free_project_name(
     cfg: &Config,
     temp: &HashMap<String, ProjectCfg>,
+    on_disk: &HashSet<String>,
     base: &str,
 ) -> String {
-    let taken = |n: &str| cfg.project(n).is_some() || temp.contains_key(n);
+    let taken = |n: &str| cfg.project(n).is_some() || temp.contains_key(n) || on_disk.contains(n);
     if !taken(base) {
         return base.to_string();
     }

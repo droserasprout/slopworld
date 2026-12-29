@@ -224,31 +224,31 @@ fn directory_preparation_creates_only_temporary_projects_and_rejects_files() {
         root.join("nested").to_string_lossy().into_owned(),
     );
     assert!(
-        prepare_project_dir(&project)
+        prepare_project_dir(&project, &root)
             .unwrap_err()
             .to_string()
             .contains("not a directory")
     );
     assert!(!root.exists());
     project.temp = true;
-    assert_eq!(prepare_project_dir(&project).unwrap(), project.dir);
+    assert_eq!(prepare_project_dir(&project, &root).unwrap(), project.dir);
     project.temp = false;
-    assert_eq!(prepare_project_dir(&project).unwrap(), project.dir);
+    assert_eq!(prepare_project_dir(&project, &root).unwrap(), project.dir);
     let file = root.join("file");
     std::fs::write(&file, "occupied").unwrap();
     project.dir = file.to_string_lossy().into_owned();
-    prepare_project_dir(&project).unwrap_err();
+    prepare_project_dir(&project, &root).unwrap_err();
     project.temp = true;
     assert!(
-        prepare_project_dir(&project)
+        prepare_project_dir(&project, &root)
             .unwrap_err()
             .to_string()
-            .contains("could not create project directory")
+            .contains("it is not a directory")
     );
     project.dir = "/".into();
     project.temp = false;
     assert!(
-        prepare_project_dir(&project)
+        prepare_project_dir(&project, &root)
             .unwrap_err()
             .to_string()
             .contains("overlaps a protected location")

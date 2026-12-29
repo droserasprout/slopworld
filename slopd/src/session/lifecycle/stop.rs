@@ -217,6 +217,12 @@ impl SessionRuntime {
             );
         }
         if plan.remove_temp_project {
+            // Before the name is free again. The guard is gone by the time of the removal.
+            let project = self.temp.read().await.get(&plan.project).cloned();
+            if let Some(project) = project {
+                let dir = project.directory();
+                super::temp_dirs::remove_empty(&self.temp_root, std::path::Path::new(&dir));
+            }
             self.temp.write().await.remove(&plan.project);
         }
         outcome.map_err(|error| {

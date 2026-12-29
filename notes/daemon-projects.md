@@ -21,7 +21,13 @@ only, so rename and removal wait until they end.
 
 A configured temporary project persists until it is removed. A Library errand uses an
 in-memory project that goes with its session, and its name stays reserved against new and
-renamed projects. Their directories follow the host's `/tmp` cleanup, not the session.
+renamed projects. Their directories follow the host's `/tmp` cleanup, not the session, but an
+errand that leaves nothing takes its directory along.
+
+Another account can create `/tmp/slopworld` or a project in it first, and Claude trusts the
+whole root. `session/lifecycle/temp_dirs.rs` therefore closes the root to other accounts and
+refuses links and other owners. An errand always gets a new directory and skips a name that
+is taken on disk. Only a configured project reopens the directory of its name.
 
 ## The `projects` push
 

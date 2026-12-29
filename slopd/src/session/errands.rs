@@ -1,13 +1,15 @@
 //! Guarded errand identity allocation and live publication.
 //! Application prepares executable settings and persists host records before publication.
+use super::lifecycle::temp_dirs::{ClaimedDir, claim};
 use super::*;
+use std::collections::HashSet;
 
 /// An unpublished reservation. The caller retains the exclusive session operation
 /// from allocation through publication; dropping it creates no live or temporary state.
 pub(crate) struct ErrandSlot {
     pub(crate) name: String,
     pub(crate) project: String,
-    temporary_project: Option<ProjectCfg>,
+    temporary_project: Option<(ProjectCfg, ClaimedDir)>,
     role: SessionRole,
     dimensions: Option<(u16, u16)>,
 }
@@ -52,15 +54,7 @@ impl SessionRuntime {
         check_name(&name)?;
         drop(live);
         let temporary_project = if fresh {
-            let temp = self.temp.read().await;
-            let project_name = free_project_name(cfg, &temp, &name);
-            Some(ProjectCfg {
-                dir: crate::paths::temp_dir(&project_name),
-                name: project_name,
-                temp: true,
-                mounts: Vec::new(),
-                ..Default::default()
-            })
+            Some(self.claim_temporary_project(cfg, &name).await?)
         } else {
             None
         };
@@ -68,11 +62,40 @@ impl SessionRuntime {
             name,
             project: temporary_project
                 .as_ref()
-                .map_or_else(|| project.to_owned(), |p| p.name.clone()),
+                .map_or_else(|| project.to_owned(), |(p, _)| p.name.clone()),
             temporary_project,
             role,
             dimensions: want.cols.zip(want.rows),
         })
+    }
+
+    /// Reserve a project name together with a new directory: a leftover one holds another
+    /// errand's files, or someone else's.
+    async fn claim_temporary_project(
+        &self,
+        cfg: &Config,
+        base: &str,
+    ) -> Result<(ProjectCfg, ClaimedDir)> {
+        let mut on_disk = HashSet::new();
+        loop {
+            let name = {
+                let temp = self.temp.read().await;
+                free_project_name(cfg, &temp, &on_disk, base)
+            };
+            let dir = self.temp_root.join(crate::paths::temp_slug(&name));
+            let project = ProjectCfg {
+                dir: dir.to_string_lossy().into_owned(),
+                name,
+                temp: true,
+                mounts: Vec::new(),
+                ..Default::default()
+            };
+            // The session boundary keeps the name free without the state lock.
+            match claim(&self.temp_root, &dir)? {
+                Some(claimed) => return Ok((project, claimed)),
+                None => on_disk.insert(project.name),
+            };
+        }
     }
 
     pub(crate) async fn publish_errand(&self, prepared: PreparedErrand) -> Result<String> {
@@ -99,14 +122,19 @@ impl SessionRuntime {
                 crate::shared::protocol::TERMINAL_MAX_ROWS,
             );
         }
+        // Declared before the guards: a claim that is dropped removes its directory after them.
+        let mut temporary_project = slot.temporary_project;
         let mut live = self.live.write().await;
         if live.contains_key(&slot.name) {
             bail!("session {} already exists", slot.name);
         }
-        if let Some(project) = slot.temporary_project {
+        if temporary_project.is_some() {
             // Acquire both locks before either publication. Cancellation leaves neither row.
             let mut temp = self.temp.write().await;
-            temp.insert(project.name.clone(), project);
+            if let Some((project, claimed)) = temporary_project.take() {
+                claimed.keep();
+                temp.insert(project.name.clone(), project);
+            }
             live.insert(slot.name.clone(), state);
         } else {
             live.insert(slot.name.clone(), state);

@@ -360,3 +360,65 @@ async fn new_errand_slots_skip_names_held_by_surviving_tmux_panes() {
         })
         .await;
 }
+
+#[tokio::test]
+async fn a_new_temporary_errand_never_starts_in_a_directory_it_finds() {
+    let cfg = Config::default();
+    let manager = crate::session::test_manager(cfg.clone());
+    let planted = manager.temp_root.join("run");
+    std::fs::create_dir_all(planted.join(".claude")).unwrap();
+    let request = LaunchRequest {
+        content: LaunchContent {
+            name: "run".into(),
+            kind: crate::config::LibraryItemKind::Shell,
+            command: None,
+            text: String::new(),
+        },
+        execution: ExecutionSource::Host(HostLifetime::Disposable),
+        destination: LaunchDestination::Temporary,
+        options: LaunchOptions::default(),
+    };
+    manager
+        .session_operation(async {
+            let slot = manager
+                .allocate_errand(&cfg, &request, "", true)
+                .await
+                .unwrap();
+            assert_eq!(
+                (slot.name.as_str(), slot.project.as_str()),
+                ("run", "run-2")
+            );
+            let project = slot.project.clone();
+            manager
+                .publish_errand(PreparedErrand {
+                    session: SessionCfg::named("run").in_project(project.clone()),
+                    slot,
+                    host_path: String::new(),
+                })
+                .await
+                .unwrap();
+            let dir = manager.temp.read().await[&project].directory();
+            assert_eq!(std::path::Path::new(&dir), manager.temp_root.join("run-2"));
+            assert!(std::fs::read_dir(&dir).unwrap().next().is_none());
+        })
+        .await;
+    // It takes the directory along, as it left nothing there.
+    manager.stop("run").await.unwrap();
+    assert!(!manager.temp_root.join("run-2").exists());
+    assert!(planted.join(".claude").exists());
+
+    // Nor below a root that leads elsewhere.
+    let elsewhere = manager.temp_root.with_file_name("elsewhere");
+    std::fs::rename(&manager.temp_root, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &manager.temp_root).unwrap();
+    manager
+        .session_operation(async {
+            let error = manager
+                .allocate_errand(&cfg, &request, "", true)
+                .await
+                .err()
+                .unwrap();
+            assert!(error.to_string().contains("symbolic link"), "{error}");
+        })
+        .await;
+}
