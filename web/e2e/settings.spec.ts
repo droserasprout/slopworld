@@ -97,7 +97,7 @@ test("Instructions stores an edited rule, switches one off and resets to the bui
   const text = page.getByRole("textbox", { name: "Board: text" });
   const include = page.getByRole("checkbox", { name: "Delegation: include in the briefing" });
   const save = page.getByRole("button", { name: "Save", exact: true });
-  await expect(text).toHaveValue(/^Read a card with `slopctl board card KEY`/);
+  await expect(text).toHaveValue(/^Find cards with `slopctl board show --search TEXT`/);
   const builtin = await text.inputValue();
 
   await text.fill("x".repeat(1201));
