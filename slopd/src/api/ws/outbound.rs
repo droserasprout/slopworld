@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::ws::Message;
+use axum::extract::ws::{CloseFrame, Message};
 use futures::SinkExt;
 use tokio::sync::broadcast;
 use tokio::time::{Instant, sleep_until};
@@ -191,10 +191,107 @@ enum Outgoing {
     Frame(Arc<EventMessage>),
 }
 
-enum Received {
+/// Why the daemon closes a live socket. Without a close frame the client reports only a code,
+/// as for any network drop, so each reason reaches both the log and the client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Eviction {
+    /// The broadcast ring dropped this many events before the pump read them.
+    Lagged(u64),
+    /// More control events waited than the outbox holds.
+    Backlog,
+    /// One write took longer than `SEND_DEADLINE`.
+    SendTimeout,
+    /// No acknowledgement within `flow::ACK_DEADLINE`.
+    AckStall,
+    /// Nothing received within `RECEIVE_DEADLINE`.
+    Silent,
+}
+
+/// Application-defined close code (RFC 6455, 4000-4999); the reason tells them apart.
+const EVICTED: u16 = 4000;
+
+impl Eviction {
+    /// Shown by the client while it reconnects. A close frame holds up to 123 bytes.
+    fn reason(self) -> &'static str {
+        match self {
+            Self::Lagged(_) => "the daemon dropped events for this client",
+            Self::Backlog => "too many events waited for this client",
+            Self::SendTimeout => "a message took too long to send",
+            Self::AckStall => "the client stopped acknowledging messages",
+            Self::Silent => "the client sent nothing for too long",
+        }
+    }
+
+    fn perf_lane(self) -> &'static str {
+        match self {
+            Self::Lagged(_) => "websocket-closes-lagged",
+            Self::Backlog => "websocket-closes-backlog",
+            Self::SendTimeout => "websocket-closes-send-timeout",
+            Self::AckStall => "websocket-closes-ack-stall",
+            Self::Silent => "websocket-closes-silent",
+        }
+    }
+}
+
+/// Log the eviction and tell the client. The caller then ends the connection.
+pub(super) async fn evict(tx: &WsTx, cap: &Cap, eviction: Eviction) {
+    let lost = match eviction {
+        Eviction::Lagged(events) => Some(events),
+        _ => None,
+    };
+    tracing::info!(
+        reason = eviction.reason(),
+        lost,
+        client = cap.principal().unwrap_or("user"),
+        peer = tx.peer.map(tracing::field::display),
+        age_s = tx.opened.elapsed().as_secs(),
+        "closing a client's socket"
+    );
+    crate::perf::count(eviction.perf_lane(), 1);
+    // The unfinished message fills the socket, and a close frame would only wait behind it.
+    if eviction == Eviction::SendTimeout {
+        return;
+    }
+    let frame = CloseFrame {
+        code: EVICTED,
+        reason: eviction.reason().into(),
+    };
+    let close = async { tx.lock().await.send(Message::Close(Some(frame))).await };
+    // A peer that is already gone needs no reason.
+    drop(tokio::time::timeout(SEND_DEADLINE, close).await);
+}
+
+/// A write that outlasted `SEND_DEADLINE`, unlike one the connection itself refused.
+#[derive(Debug)]
+struct SendTimedOut;
+
+impl std::fmt::Display for SendTimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("websocket send timed out")
+    }
+}
+
+impl std::error::Error for SendTimedOut {}
+
+/// How a live socket's pump ends.
+#[derive(Debug)]
+enum PumpEnd {
+    /// The daemon is stopping.
     Closed,
-    /// Control events were lost or would be; the peer needs a fresh snapshot.
-    Behind,
+    /// The connection failed or its credential ended.
+    Failed(axum::Error),
+    Evicted(Eviction),
+}
+
+impl From<axum::Error> for PumpEnd {
+    fn from(error: axum::Error) -> Self {
+        let inner = error.into_inner();
+        if inner.is::<SendTimedOut>() {
+            Self::Evicted(Eviction::SendTimeout)
+        } else {
+            Self::Failed(axum::Error::new(inner))
+        }
+    }
 }
 
 impl Outbox {
@@ -390,8 +487,11 @@ pub(super) async fn run_frame_pump(
     subs: WsSubs,
     cap: Cap,
 ) {
-    if let Err(error) = pump_frames(events, &tx, &subs, &cap).await {
-        tracing::debug!("frame pump ended: {error}");
+    match pump_frames(events, &tx, &subs, &cap).await {
+        PumpEnd::Closed => {}
+        PumpEnd::Failed(error) => tracing::debug!("frame pump ended: {error}"),
+        // Catalog events have no periodic replacement: reconnect for a fresh snapshot.
+        PumpEnd::Evicted(eviction) => evict(&tx, &cap, eviction).await,
     }
 }
 
@@ -400,22 +500,11 @@ async fn pump_frames(
     tx: &WsTx,
     subs: &WsSubs,
     cap: &Cap,
-) -> Result<(), axum::Error> {
+) -> PumpEnd {
     let outbox = Outbox::default();
-    let received = tokio::select! {
-        received = receive_events(events, tx, subs, cap, &outbox) => received,
-        written = write_events(tx, cap, &outbox) => return written,
-    };
-    match received {
-        Received::Closed => Ok(()),
-        // Catalog events have no periodic replacement: reconnect for a fresh snapshot.
-        Received::Behind => {
-            let close = async { tx.lock().await.send(Message::Close(None)).await };
-            match tokio::time::timeout(SEND_DEADLINE, close).await {
-                Ok(result) => result,
-                Err(_elapsed) => Ok(()),
-            }
-        }
+    tokio::select! {
+        ended = receive_events(events, tx, subs, cap, &outbox) => ended,
+        ended = write_events(tx, cap, &outbox) => ended,
     }
 }
 
@@ -425,12 +514,14 @@ async fn receive_events(
     subs: &WsSubs,
     cap: &Cap,
     outbox: &Outbox,
-) -> Received {
+) -> PumpEnd {
     loop {
         let event = match events.recv().await {
             Ok(event) => event,
-            Err(broadcast::error::RecvError::Lagged(_)) => return Received::Behind,
-            Err(broadcast::error::RecvError::Closed) => return Received::Closed,
+            Err(broadcast::error::RecvError::Lagged(events)) => {
+                return PumpEnd::Evicted(Eviction::Lagged(events));
+            }
+            Err(broadcast::error::RecvError::Closed) => return PumpEnd::Closed,
         };
         // Subscriptions filter first: scoping a frame costs session lookups.
         let subscribed = match event.event() {
@@ -454,34 +545,33 @@ async fn receive_events(
             let name = screen.name.clone();
             outbox.frame(name, event);
         } else if !outbox.control(event) {
-            return Received::Behind;
+            return PumpEnd::Evicted(Eviction::Backlog);
         }
     }
 }
 
-async fn write_events(tx: &WsTx, cap: &Cap, outbox: &Outbox) -> Result<(), axum::Error> {
+async fn write_events(tx: &WsTx, cap: &Cap, outbox: &Outbox) -> PumpEnd {
     let mut last_frames = Instant::now() - FRAME_COALESCE;
     loop {
         // While the client is behind, frames keep replacing each other in the outbox
         // rather than queueing in socket buffers ahead of the next echo.
-        tx.window.wait_open().await.map_err(|flow::Stalled| {
-            axum::Error::new(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "client stopped acknowledging",
-            ))
-        })?;
+        if let Err(flow::Stalled) = tx.window.wait_open().await {
+            return PumpEnd::Evicted(Eviction::AckStall);
+        }
         // `next` takes an item only when it returns, so giving up on it loses nothing.
         let Ok(next) = tokio::time::timeout(super::HEARTBEAT_IDLE, outbox.next(last_frames)).await
         else {
-            send(tx, cap, &EventMessage::new(Event::Heartbeat)).await?;
+            if let Err(error) = send(tx, cap, &EventMessage::new(Event::Heartbeat)).await {
+                return error.into();
+            }
             continue;
         };
-        match next {
-            Outgoing::Control(event) => send(tx, cap, &event).await?,
-            Outgoing::Frame(event) => {
-                send(tx, cap, &event).await?;
-                last_frames = Instant::now();
-            }
+        let (Outgoing::Control(event) | Outgoing::Frame(event)) = &next;
+        if let Err(error) = send(tx, cap, event).await {
+            return error.into();
+        }
+        if matches!(next, Outgoing::Frame(_)) {
+            last_frames = Instant::now();
         }
     }
 }
@@ -550,12 +640,7 @@ pub(super) async fn send_authorized(
         // before its backpressure can indefinitely prevent lifecycle or revocation.
         let result = tokio::time::timeout(SEND_DEADLINE, writer.send(Message::Binary(bytes)))
             .await
-            .map_err(|_elapsed| {
-                axum::Error::new(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "websocket send timed out",
-                ))
-            })?;
+            .map_err(|_elapsed| axum::Error::new(SendTimedOut))?;
         if result.is_ok() {
             tx.segment_sent();
         }

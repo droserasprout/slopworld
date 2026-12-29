@@ -1296,21 +1296,53 @@ async fn control_events_beyond_the_outbox_close_socket_for_authoritative_catalog
     .await
     .unwrap();
     drop(writer);
-    let closed = tokio::time::timeout(Duration::from_secs(20), async {
-        while let Some(Ok(message)) = socket.client.next().await {
-            if matches!(message, tokio_tungstenite::tungstenite::Message::Close(_)) {
-                return true;
-            }
-        }
-        false
-    })
-    .await
-    .unwrap();
-    assert!(closed);
+    assert_eq!(
+        close_reason(&mut socket.client).await,
+        "too many events waited for this client"
+    );
     tokio::time::timeout(Duration::from_secs(20), pump)
         .await
         .unwrap()
         .unwrap();
+}
+
+/// Reads up to the daemon's close frame, which must carry the eviction code.
+async fn close_reason(
+    client: &mut (impl futures::Stream<Item = ReceivedMessage> + Unpin),
+) -> String {
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while let Some(Ok(message)) = client.next().await {
+            if let tokio_tungstenite::tungstenite::Message::Close(frame) = message {
+                let frame = frame.expect("the daemon names no reason");
+                assert_eq!(u16::from(frame.code), 4000);
+                return frame.reason.to_string();
+            }
+        }
+        panic!("the socket ended without a close frame");
+    })
+    .await
+    .unwrap()
+}
+
+type ReceivedMessage =
+    Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>;
+
+#[tokio::test]
+async fn a_socket_that_lost_events_is_told_why_it_closes_and_logged() {
+    let mut socket = socket_pair().await;
+    let (events, rx) = broadcast::channel(1);
+    for _ in 0..3 {
+        drop(events.send(message(Event::Heartbeat)));
+    }
+    let (_guard, logs) = crate::test_support::capture_logs();
+    run_frame_pump(rx, socket.tx.clone(), WsSubs::default(), Cap::Root).await;
+    assert_eq!(
+        close_reason(&mut socket.client).await,
+        "the daemon dropped events for this client"
+    );
+    let logged = logs.lines("closing a client's socket");
+    assert_eq!(logged.len(), 1, "{logged:#?}");
+    assert!(logged[0].contains("lost=2"), "{}", logged[0]);
 }
 
 #[tokio::test]
@@ -2070,7 +2102,7 @@ async fn live_intake_socket() -> (App, ClientSocket, JoinHandle<()>, JoinHandle<
     let driving = tokio::spawn(async move {
         let generation = running.config_authority.auth_generation();
         let root = running.config_authority.root_generation();
-        ws_run(socket, running, Cap::Root, generation, root).await;
+        ws_run(socket, running, Cap::Root, generation, root, None).await;
     });
     // Drain the complete initial snapshot, which ends with pending notifications,
     // so the next receive belongs to the command under test.
@@ -2118,7 +2150,15 @@ async fn only_root_sockets_keep_root_polls_and_release_it_on_close() {
     let scoped_run = tokio::spawn(async move {
         let generation = running.config_authority.auth_generation();
         let root = running.config_authority.root_generation();
-        ws_run(socket, running, Cap::scoped("pager"), generation, root).await;
+        ws_run(
+            socket,
+            running,
+            Cap::scoped("pager"),
+            generation,
+            root,
+            None,
+        )
+        .await;
     });
     assert!(matches!(
         receive(&mut client).await,

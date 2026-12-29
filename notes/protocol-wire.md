@@ -58,7 +58,9 @@ Live screens may coalesce. Replies and control events keep their order. Each soc
 the shared event broadcast into its own outbox (`api/ws/outbound.rs`) without waiting for
 its writer, and the capture reader publishes a frame only while some socket watches that
 pane, so output that nobody watches cannot push a slow peer off the broadcast. A stalled
-socket is closed, and the reconnect restores catalogs and screens.
+socket is closed, and the reconnect restores catalogs and screens. Every close the daemon
+decides on goes through `evict`, which logs it and, unless the socket itself is blocked,
+sends code 4000 with the reason that the client then shows.
 
 Kernel and proxy buffers accept frames much faster than a slow link drains them, so an echo
 would wait behind seconds of other output. The client therefore acknowledges every message

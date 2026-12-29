@@ -10,14 +10,14 @@ mod watch;
 #[cfg(test)]
 use commands::handle_client_msg;
 use commands::handle_client_msg_until;
-use outbound::{run_frame_pump, send, send_initial_snapshot};
+use outbound::{Eviction, evict, run_frame_pump, send, send_initial_snapshot};
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::credentials::Cap;
-use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use futures::StreamExt;
@@ -47,6 +47,9 @@ struct WsTx {
     connection: crate::session::ConnectionId,
     /// Record writes only while holding `sink`, so sizes follow wire order.
     window: Arc<flow::SendWindow>,
+    opened: std::time::Instant,
+    /// The network address, for the log. A reverse proxy shows its own.
+    peer: Option<std::net::IpAddr>,
 }
 
 impl WsTx {
@@ -65,7 +68,14 @@ impl WsTx {
             root_generation: cap.may_create().then_some(root_generation),
             connection: crate::session::ConnectionId::next(),
             window: Arc::default(),
+            opened: std::time::Instant::now(),
+            peer: None,
         }
+    }
+
+    fn with_peer(mut self, peer: Option<std::net::IpAddr>) -> Self {
+        self.peer = peer;
+        self
     }
 
     fn with_deflate(mut self) -> Self {
@@ -279,6 +289,7 @@ pub(super) async fn ws_upgrade(
     State(m): State<App>,
     auth: Option<axum::Extension<Cap>>,
     root: Option<axum::Extension<super::RootGeneration>>,
+    peer: Option<ConnectInfo<std::net::SocketAddr>>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> impl IntoResponse {
@@ -325,22 +336,30 @@ pub(super) async fn ws_upgrade(
         )
         .into_response();
     };
+    let peer = peer.map(|ConnectInfo(peer)| peer.ip().to_canonical());
     // Offering only the selected protocol makes the client's preference order irrelevant.
     ws.protocols([protocol])
         // A client image is at most 20 MiB, plus its Protobuf envelope. A client
         // sends one binary frame, so the frame limit must match the message limit.
         .max_frame_size(32 * 1024 * 1024)
         .max_message_size(32 * 1024 * 1024)
-        .on_upgrade(move |socket| ws_run(socket, m, cap, generation, root_generation))
+        .on_upgrade(move |socket| ws_run(socket, m, cap, generation, root_generation, peer))
         .into_response()
 }
 
-async fn ws_run(socket: WebSocket, m: App, cap: Cap, generation: u64, root_generation: u64) {
+async fn ws_run(
+    socket: WebSocket,
+    m: App,
+    cap: Cap,
+    generation: u64,
+    root_generation: u64,
+    peer: Option<std::net::IpAddr>,
+) {
     let compressed = socket
         .protocol()
         .is_some_and(|protocol| protocol == socket_deflate::DEFLATE_PROTOCOL);
     let (tx, rx) = socket.split();
-    let mut tx = WsTx::new(tx, &m, &cap, root_generation);
+    let mut tx = WsTx::new(tx, &m, &cap, root_generation).with_peer(peer);
     if compressed {
         tx = tx.with_deflate();
     }
@@ -486,7 +505,7 @@ impl CommandIntake {
                 }
                 // Last, so frames that queued while another arm ran count before the deadline.
                 () = tokio::time::sleep_until(silent_until) => {
-                    tracing::debug!("closing a socket that sent nothing for {RECEIVE_DEADLINE:?}");
+                    evict(&self.tx, cap, Eviction::Silent).await;
                     break;
                 }
             }
