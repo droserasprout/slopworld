@@ -283,7 +283,7 @@ impl SessionRuntime {
             {
                 tracing::warn!("could not persist host metadata for {name}: {error:#}");
             }
-            self.remember_host_path(name, &plan.dir).await;
+            self.remember_host_path(name, None, &plan.dir).await;
         }
         Ok(())
     }

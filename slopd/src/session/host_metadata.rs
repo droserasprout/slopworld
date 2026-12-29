@@ -61,26 +61,12 @@ impl HostMetadataPoll {
 }
 
 impl SessionRuntime {
-    pub(super) async fn remember_host_path(self: &Arc<Self>, name: &str, path: &str) -> bool {
-        self.remember_host_path_inner(name, None, path, true).await
-    }
-
-    async fn remember_host_path_for_run(
-        self: &Arc<Self>,
-        name: &str,
-        run_id: u64,
-        path: &str,
-    ) -> bool {
-        self.remember_host_path_inner(name, Some(run_id), path, false)
-            .await
-    }
-
-    async fn remember_host_path_inner(
+    /// Saves a host shell's path. A poll names the run it read; launch and adoption pass none.
+    pub(super) async fn remember_host_path(
         self: &Arc<Self>,
         name: &str,
         run_id: Option<u64>,
         path: &str,
-        sync_tmux: bool,
     ) -> bool {
         if path.trim().is_empty() {
             return false;
@@ -125,7 +111,8 @@ impl SessionRuntime {
             self.host_metadata.mark_saved(name);
         }
 
-        if sync_tmux
+        // Polls leave the tmux metadata alone.
+        if run_id.is_none()
             && (live_changed || cfg_changed)
             && let Some(project) = project
             && let Err(error) = self.tmux.set_host_metadata(name, &project, path).await
@@ -217,7 +204,7 @@ impl SessionRuntime {
     ) -> bool {
         let mut changed = false;
         if let Some(path) = metadata.path.as_deref() {
-            changed |= self.remember_host_path_for_run(name, run_id, path).await;
+            changed |= self.remember_host_path(name, Some(run_id), path).await;
         }
         if let Some(command) = metadata.command.as_deref() {
             let mut live = self.live.write().await;

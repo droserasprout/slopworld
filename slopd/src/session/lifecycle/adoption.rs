@@ -348,7 +348,7 @@ impl SessionRuntime {
         if decision.identity.is_host() {
             // The saved host catalog alone owns persistence; a viewer stays temporary.
             if let Some(path) = &decision.probe.current_path {
-                self.remember_host_path(name, path).await;
+                self.remember_host_path(name, None, path).await;
             }
         }
         created

@@ -214,15 +214,11 @@ async fn host_metadata_ignores_stale_runs_down_sessions_and_agents() {
         ("missing", 17, "/missing"),
         ("shell", 17, "  "),
     ] {
-        assert!(!manager.remember_host_path_for_run(name, run, path).await);
+        assert!(!manager.remember_host_path(name, Some(run), path).await);
     }
     manager.live.write().await.get_mut("shell").unwrap().state = State::Down;
     assert!(manager.host_metadata_targets().await.is_empty());
-    assert!(
-        !manager
-            .remember_host_path_for_run("shell", 17, "/down")
-            .await
-    );
+    assert!(!manager.remember_host_path("shell", Some(17), "/down").await);
     assert_eq!(manager.live.read().await["shell"].host_path, "/old");
     assert_eq!(manager.config().await.host_terminals[0].path, "/old");
 }
@@ -266,7 +262,7 @@ async fn current_host_metadata_persists_path_and_updates_foreground_process() {
     assert_eq!(saved.host_terminals[0].path, "/current");
     assert!(
         !manager
-            .remember_host_path_for_run("shell", 17, "/current")
+            .remember_host_path("shell", Some(17), "/current")
             .await
     );
     manager
@@ -295,23 +291,15 @@ async fn record_backend_host_metadata_keeps_run_checks_and_targets_one_shell() {
     let shell_before = std::fs::read(&shell).unwrap();
     assert!(
         !manager
-            .remember_host_path_for_run("shell", 16, "/stale")
+            .remember_host_path("shell", Some(16), "/stale")
             .await
     );
     assert_eq!(std::fs::read(&shell).unwrap(), shell_before);
-    assert!(
-        manager
-            .remember_host_path_for_run("shell", 17, "/new")
-            .await
-    );
+    assert!(manager.remember_host_path("shell", Some(17), "/new").await);
     assert_eq!(manager.config().await.host_terminals[0].path, "/new");
     assert_eq!(std::fs::read(&agent).unwrap(), before);
     manager.live.write().await.get_mut("shell").unwrap().run_id = 18;
-    assert!(
-        !manager
-            .remember_host_path_for_run("shell", 17, "/late")
-            .await
-    );
+    assert!(!manager.remember_host_path("shell", Some(17), "/late").await);
     assert_eq!(manager.config().await.host_terminals[0].path, "/new");
 }
 
@@ -328,7 +316,7 @@ async fn failed_path_save_retries_even_when_live_path_already_matches() {
     std::fs::write(&directory, "blocked").unwrap();
     assert!(
         manager
-            .remember_host_path_for_run("shell", 17, "/retry")
+            .remember_host_path("shell", Some(17), "/retry")
             .await
     );
     assert_eq!(manager.live.read().await["shell"].host_path, "/retry");
@@ -337,7 +325,7 @@ async fn failed_path_save_retries_even_when_live_path_already_matches() {
     std::fs::rename(&backup, &directory).unwrap();
     assert!(
         manager
-            .remember_host_path_for_run("shell", 17, "/retry")
+            .remember_host_path("shell", Some(17), "/retry")
             .await
     );
     assert_eq!(manager.config().await.host_terminals[0].path, "/retry");
@@ -351,7 +339,7 @@ async fn failed_path_save_retries_even_when_live_path_already_matches() {
     );
     assert!(
         !manager
-            .remember_host_path_for_run("shell", 17, "/retry")
+            .remember_host_path("shell", Some(17), "/retry")
             .await
     );
 }
