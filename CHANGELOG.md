@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 - Claude and Codex workers get the task as their first message, and their last message is the result.
 - `worker spawn --card` puts the card in the prompt and links the worktree.
-- `task wait` warns when a worker sits idle without a result.
+- `task wait` warns when a worker sits idle without a result, and no longer repeats your task text.
 - Task lists show the first line of a result.
 - Function keys follow the top bar: **F2** Queue, **F3** Board, **F4** Flows, **F5** Code, **F6** Library. **F7** opens Tasks and **F8** searches files.
 - What a flow tells you stays in the Inbox until you dismiss it, with links to its run.

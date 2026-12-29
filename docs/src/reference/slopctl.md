@@ -126,8 +126,8 @@ The error names it and gives the `slopctl board link` command to retry.
 `slopctl task list` shows unfinished tasks you sent or received, newest first;
 `--sent` or `--received` pick a side by identity, not name. Help lists more filters.
 
-`task wait` blocks until the task is terminal, prints only the final task on stdout
-(`--json` too) and exits 0 whatever the status. If the first request fails it fails;
+`task wait` blocks until the task is terminal, prints its status line and whole result on
+stdout, without your own text (`--json`: the whole task), and exits 0 whatever the status. If the first request fails it fails;
 later it rides out restarts, token rotation and network loss, retrying, re-reading the
 descriptor and printing `daemon unreachable` on stderr. Stderr gets a line per status
 change, naming any dialog holding the worker, and otherwise one every 10 minutes. A refusal,

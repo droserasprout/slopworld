@@ -73,15 +73,7 @@ pub(crate) fn print_task(t: &Value) {
         print_task_text(note);
     }
     print_result(t);
-    if let Some(ahead) = t["worker_slot_ahead"].as_u64() {
-        outln!("  waiting for a worker slot ({ahead} ahead)");
-    }
-    if let Some(warning) = t["worker_warning"].as_str() {
-        outln!("  {warning}");
-    }
-    if let Some(held) = t["recipient_held"].as_str() {
-        outln!("  held: {held}; follow-ups fail until someone answers it in that terminal");
-    }
+    print_warnings(t);
     if let Some(worker) = t.get("worker") {
         outln!(
             "  worker {} under {}{}",
@@ -93,6 +85,38 @@ pub(crate) fn print_task(t: &Value) {
                 " (one-shot)"
             }
         );
+    }
+}
+
+/// How a task ended, for its sender: the status line and the whole result, without the
+/// sender's own text and the updates on the way.
+pub(crate) fn print_outcome(t: &Value) {
+    outln!("{}", task_header(t));
+    let note = t["note"].as_str();
+    if let Some(note) = note {
+        print_task_text(note);
+    }
+    // A cancellation keeps the last report as the note; its reason is only in the history.
+    let closing = t["history"]
+        .as_array()
+        .and_then(|history| history.last())
+        .and_then(|update| update["note"].as_str());
+    if let Some(closing) = closing.filter(|closing| note != Some(closing)) {
+        print_task_text(closing);
+    }
+    print_result(t);
+    print_warnings(t);
+}
+
+fn print_warnings(t: &Value) {
+    if let Some(ahead) = t["worker_slot_ahead"].as_u64() {
+        outln!("  waiting for a worker slot ({ahead} ahead)");
+    }
+    if let Some(warning) = t["worker_warning"].as_str() {
+        outln!("  {warning}");
+    }
+    if let Some(held) = t["recipient_held"].as_str() {
+        outln!("  held: {held}; follow-ups fail until someone answers it in that terminal");
     }
 }
 

@@ -952,6 +952,90 @@ fn task_dispatch_uses_read_delete_and_prune_routes() {
     }
 }
 
+/// What `run` prints, from a run of `test` alone in a child process, which ends here.
+fn printed(test: &str, run: impl FnOnce()) -> String {
+    const CHILD: &str = "SLOPCTL_TEST_PRINTED";
+    if std::env::var_os(CHILD).is_some() {
+        println!("BEGIN OUTPUT");
+        run();
+        println!("END OUTPUT");
+        std::process::exit(0);
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(output.status.success(), "{stdout}");
+    let (_, rest) = stdout.split_once("BEGIN OUTPUT\n").unwrap();
+    rest.split_once("END OUTPUT\n").unwrap().0.to_owned()
+}
+
+fn print_reply(command: RemoteCommand, json: bool, reply: &str) {
+    let (endpoint, server) = serve("200 OK", reply);
+    let result = command.run(&endpoint, "agent", json);
+    server.join().unwrap().unwrap();
+    result.unwrap();
+}
+
+#[test]
+fn task_wait_prints_the_result_and_not_the_task_text() {
+    let reply = r#"{"task":{"id":"t1","from":"alice","to":"bob","status":"done",
+        "body":"The long brief.\nIts second line.","note":"All good.\n\nChecks passed: lint.",
+        "created_ms":1,"updated_ms":2,"worker_warning":"worker is idle",
+        "worker":{"session":"bob","parent":"alice","durable":false},
+        "history":[{"sender":"bob","status":"working","timestamp_ms":1,"note":"Half way."},
+                   {"sender":"slopd","status":"done","timestamp_ms":2,"note":"All good.\n\nChecks passed: lint."}],
+        "result":[{"name":"verdict","kind":"choice","choices":["pass","fail"]}],
+        "fields_json":"{\"verdict\":\"pass\"}"}}"#;
+    let output = printed(
+        "tests::task_wait_prints_the_result_and_not_the_task_text",
+        || {
+            print_reply(RemoteCommand::Wait { id: "t1".into() }, false, reply);
+            for (command, json) in [
+                (RemoteCommand::Wait { id: "t1".into() }, true),
+                (RemoteCommand::Task { id: "t1".into() }, false),
+            ] {
+                println!("NEXT");
+                print_reply(command, json, reply);
+            }
+        },
+    );
+    let parts: Vec<&str> = output.split("NEXT\n").collect();
+    let (status, result) = parts[0].split_once('\n').unwrap();
+    assert!(status.starts_with("t1  alice -> bob  [done]"), "{status}");
+    assert_eq!(
+        result,
+        "  All good.\n  \n  Checks passed: lint.\n  result\n    verdict (pass|fail) = pass\n  worker is idle\n"
+    );
+    // The whole task stays in JSON and in `task show`.
+    for whole in &parts[1..] {
+        for text in ["The long brief.", "Its second line.", "Half way."] {
+            assert!(whole.contains(text), "{whole}");
+        }
+    }
+}
+
+#[test]
+fn task_wait_prints_the_last_report_and_the_reason_of_a_canceled_task() {
+    let output = printed(
+        "tests::task_wait_prints_the_last_report_and_the_reason_of_a_canceled_task",
+        || {
+            print_reply(
+                RemoteCommand::Wait { id: "t1".into() },
+                false,
+                r#"{"task":{"id":"t1","from":"alice","to":"bob","status":"canceled",
+                    "body":"The brief.","note":"Half way.","created_ms":1,"updated_ms":2,
+                    "history":[{"sender":"bob","status":"working","timestamp_ms":1,"note":"Half way."},
+                               {"sender":"alice","status":"canceled","timestamp_ms":2,"note":"Not needed."}]}}"#,
+            );
+        },
+    );
+    let (_, result) = output.split_once('\n').unwrap();
+    assert_eq!(result, "  Half way.\n  Not needed.\n");
+}
+
 #[test]
 fn template_lookup_respects_caller_scope_and_encodes_project() {
     for (caller, route) in [

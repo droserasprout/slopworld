@@ -2,7 +2,7 @@
 //! `cli` owns task subcommands and task-ID resolution.
 
 use super::super::TASK_WAIT_INTERVAL;
-use super::super::format::{emit, one_line, print_json, task_header};
+use super::super::format::{emit, one_line, print_json, print_outcome, task_header};
 use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, Timeouts, request, send};
 use super::common::encode_component;
 use crate::shared::protocol::{enums::task_status, routes};
@@ -235,7 +235,10 @@ pub(super) fn run_wait(
     id: &str,
 ) -> Result<(), String> {
     let v = wait_for_task(endpoint, session, id, TASK_WAIT_INTERVAL)?;
-    emit(&v, json);
+    match v.get("task").filter(|_| !json) {
+        Some(task) => print_outcome(task),
+        None => emit(&v, json),
+    }
     Ok(())
 }
 
