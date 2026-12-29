@@ -9,6 +9,7 @@ mod input;
 mod metadata;
 mod music;
 mod pane;
+mod pty;
 mod server;
 mod stream;
 mod titles;
@@ -490,15 +491,7 @@ impl Tmux {
     fn control_attach(&self, name: &str, cols: u16, rows: u16) -> Result<(Child, std::fs::File)> {
         #[cfg(test)]
         self.faults.take_attach()?;
-        use nix::pty::{Winsize, openpty};
-
-        let ws = Winsize {
-            ws_row: rows,
-            ws_col: cols,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
-        let pty = openpty(Some(&ws), None)?;
+        let (master, slave) = pty::control_pty(cols, rows)?;
 
         let mut command = Command::new("tmux");
         command
@@ -513,9 +506,9 @@ impl Tmux {
             command.arg("60");
         }
         let child = command
-            .stdin(Stdio::from(pty.slave.try_clone()?))
-            .stdout(Stdio::from(pty.slave.try_clone()?))
-            .stderr(Stdio::from(pty.slave))
+            .stdin(Stdio::from(slave.try_clone()?))
+            .stdout(Stdio::from(slave.try_clone()?))
+            .stderr(Stdio::from(slave))
             .kill_on_drop(true)
             .spawn()?;
 
@@ -527,7 +520,7 @@ impl Tmux {
                     anyhow::anyhow!("stalled control test receiver dropped for child {pid}")
                 })?;
         }
-        Ok((child, std::fs::File::from(pty.master)))
+        Ok((child, master))
     }
 
     /// Exact window target: tmux matches window names first, and every sandboxed
