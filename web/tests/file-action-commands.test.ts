@@ -11,12 +11,12 @@ describe("file action commands", () => {
         "{{ absolute_path }}'{{ relative_path }}$(id)",
       ),
     ).toBe(
-      "cat '/tmp/{{ absolute_path }}'\\''{{ relative_path }}$(id)' '{{ absolute_path }}'\\''{{ relative_path }}$(id)'",
+      "cat '/tmp/{{ absolute_path }}'\\''{{ relative_path }}$(id)' './{{ absolute_path }}'\\''{{ relative_path }}$(id)'",
     );
     const path = "/repo/{{ relative_path }}'s.txt";
     const relative = "{{ absolute_path }}'s.txt";
     expect(fileActionCommand("ls -- {{ absolute_path }} {{ relative_path }}", path, relative)).toBe(
-      "ls -- " + quote(path) + " " + quote(relative),
+      "ls -- " + quote(path) + " " + quote(`./${relative}`),
     );
     expect(fileActionCommand("ls --", path, relative)).toBe("ls -- " + quote(path));
   });
@@ -32,7 +32,14 @@ describe("file action commands", () => {
       const argv = words(fileActionCommand(template, path)).map((word) => word.value);
       expect(argv.slice(1), template).toEqual([template.includes("--file") ? `--file=${path}` : path]);
     }
-    expect(fileActionCommand('code "{{ relative_path }}"', "/p/a", `a"$(id)"`)).toBe(`code ""'a"$(id)"'""`);
+    expect(fileActionCommand('code "{{ relative_path }}"', "/p/a", `a"$(id)"`)).toBe(`code ""'./a"$(id)"'""`);
+  });
+
+  it("a relative path never reads as an option", () => {
+    const argv = (relative?: string) =>
+      words(fileActionCommand("vim {{ relative_path }}", "/p/x", relative)).map((word) => word.value);
+    for (const name of ["+!x", "-rf", "src/a.ts"]) expect(argv(name)).toEqual(["vim", `./${name}`]);
+    for (const root of [".", undefined]) expect(argv(root)).toEqual(["vim", "."]);
   });
 
   it("file actions refuse placeholders that a nested shell would parse again", () => {
@@ -89,7 +96,7 @@ describe("file action commands", () => {
     expect(fileActionCommand("rm -- {{ absolute_path }}", "/repo/file name", "file name")).toBe(
       "rm -- '/repo/file name'",
     );
-    expect(fileActionCommand("rm -- {{ relative_path }}", "/repo/file name", "file name")).toBe("rm -- 'file name'");
+    expect(fileActionCommand("rm -- {{ relative_path }}", "/repo/file name", "file name")).toBe("rm -- './file name'");
     expect(fileActionCommand("rm", "/repo/file name", "file name")).toBe("rm '/repo/file name'");
   });
 });

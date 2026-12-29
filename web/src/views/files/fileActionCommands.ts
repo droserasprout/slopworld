@@ -110,6 +110,9 @@ interface ShellFrame {
   depth: number;
 }
 
+/** `./` keeps a root-level name such as `-o` or `+cmd` from reading as an option. */
+const relativeOperand = (relative?: string | null) => (!relative || relative === "." ? "." : `./${relative}`);
+
 /**
  * File actions take the host path, the project-relative path, or (without either
  * placeholder) the absolute path appended. Inserted paths are never re-expanded.
@@ -132,7 +135,7 @@ export function fileActionCommand(template: string, path: string, relative?: str
           "Put {{ absolute_path }} and {{ relative_path }} outside command substitutions and parameter expansions.",
         );
       }
-      const value = quote(placeholder[1] === "absolute_path" ? path : (relative ?? "."));
+      const value = quote(placeholder[1] === "absolute_path" ? path : relativeOperand(relative));
       result += frame.quote ? frame.quote + value + frame.quote : value;
       substituted = true;
       at += placeholder[0].length;

@@ -594,6 +594,6 @@ describe("file coordinates", () => {
   it("substitutes original file-action tokens once and quotes apostrophes", () => {
     expect(
       fileActionCommand("inspect {{ absolute_path }} {{ relative_path }}", "/repo/{{ relative_path }}", "it's here"),
-    ).toBe("inspect '/repo/{{ relative_path }}' 'it'\\''s here'");
+    ).toBe("inspect '/repo/{{ relative_path }}' './it'\\''s here'");
   });
 });
