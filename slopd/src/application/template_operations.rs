@@ -2,11 +2,13 @@
 //! The catalog owns persistence; SessionEdits coordinates guarded registration.
 use super::{Application, Configuration, Services};
 use crate::{agent_templates::AgentTemplate, config::SessionCfg};
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::sync::Arc;
 pub(crate) struct TemplateOperations {
     edits: super::SessionEdits,
     configuration: Configuration,
+    library: super::library::Library,
+    sessions: Arc<crate::session::SessionRuntime>,
     services: Arc<Services>,
 }
 impl TemplateOperations {
@@ -14,6 +16,8 @@ impl TemplateOperations {
         Self {
             edits: super::SessionEdits::new(application),
             configuration: Configuration::new(application),
+            library: super::library::Library::new(application),
+            sessions: application.sessions.clone(),
             services: application.services.clone(),
         }
     }
@@ -40,6 +44,48 @@ impl TemplateOperations {
             AgentTemplate::capture(template_name, description.trim().to_string(), &source)?;
 
         self.services.templates.create(template).await
+    }
+
+    /// Replace a definition; after a rename, the Library items that run it follow. One owned
+    /// operation: a dropped request cannot leave the two stores on different names.
+    pub(crate) async fn replace_agent_template(
+        &self,
+        name: &str,
+        template: AgentTemplate,
+    ) -> Result<AgentTemplate> {
+        let services = self.services.clone();
+        let library = self.library.clone();
+        let name = name.to_owned();
+        self.sessions
+            .owned_session_operation(Box::pin(async move {
+                // Prepare: a Library that cannot be saved refuses before anything changes.
+                let references = if template.name == name {
+                    None
+                } else {
+                    library
+                        .prepare_template_rename(&name, &template.name)
+                        .await?
+                };
+                // Commit the catalog first: it refuses stale versions and taken names.
+                let saved = services
+                    .templates
+                    .replace(&name, template.version, template)
+                    .await?;
+                if let Some(references) = references {
+                    library
+                        .commit_template_rename(references)
+                        .await
+                        .with_context(|| {
+                            format!(
+                                "The template is now named {:?}, but Library items still use {name:?}",
+                                saved.name
+                            )
+                        })
+                        .context(super::TemplatePersistence)?;
+                }
+                Ok(saved)
+            }))
+            .await
     }
 
     /// Create a session from a template. The caller supplies the identity and project.

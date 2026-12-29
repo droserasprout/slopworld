@@ -1,7 +1,7 @@
 //! Library catalog mutation policy and publication.
 //! Session adapters retain configuration transaction and authorization guards.
 use super::{Event, Services};
-use crate::config::transactions::ConfigMutation;
+use crate::config::transactions::{ConfigMutation, PreparedConfigChange};
 use crate::config::{Config, LibraryItemCfg, check_library_item};
 use anyhow::{Result, anyhow, bail};
 
@@ -54,6 +54,36 @@ impl Library {
         .await
     }
 
+    /// Items name the agent template they run with, so they follow its rename. Prepared
+    /// apart from the commit, so a Library that cannot change refuses the rename first;
+    /// `None` when no item names it. The caller holds the session boundary throughout.
+    pub(crate) async fn prepare_template_rename(
+        &self,
+        from: &str,
+        to: &str,
+    ) -> Result<Option<PreparedConfigChange>> {
+        let ((), prepared) = self
+            .configuration()
+            .prepare_cfg_change(ConfigMutation::Library, |cfg| {
+                Ok(((), rename_template(cfg, from, to)))
+            })
+            .await?;
+        Ok(prepared)
+    }
+
+    pub(crate) async fn commit_template_rename(
+        &self,
+        prepared: PreparedConfigChange,
+    ) -> Result<()> {
+        let configuration = self.configuration();
+        configuration.commit_prepared_cfg(prepared).await?;
+        self.app
+            .services
+            .announce_library(&*configuration.config().await)
+            .await;
+        Ok(())
+    }
+
     pub(crate) async fn remove_library_item(&self, name: &str) -> Result<()> {
         self.mutate_library(LibraryMutation::Remove(name.into()))
             .await
@@ -103,6 +133,19 @@ impl LibraryMutation {
         }
     }
 }
+
+/// Point items at a template's new name; whether any item changed.
+fn rename_template(cfg: &mut Config, from: &str, to: &str) -> bool {
+    let mut changed = false;
+    for item in &mut cfg.library {
+        if item.agent_template == from {
+            to.clone_into(&mut item.agent_template);
+            changed = true;
+        }
+    }
+    changed
+}
+
 impl Services {
     pub(crate) async fn announce_library(&self, cfg: &Config) {
         self.emit(Event::Library {

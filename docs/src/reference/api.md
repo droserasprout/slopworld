@@ -354,7 +354,7 @@ context without filtering.
 | --- | --- |
 | Create template | `POST /api/templates`: `name`, `description`, and `source` (capture an agent's choices and dependencies) or `duplicate`; or a full definition without `version` |
 | Create agent | `POST /api/templates/:name/create`: new `name`, registered `project`, optional `overrides` and `start`. Portable settings, fresh private state; the project supplies mounts. |
-| Replace or rename | `PUT /api/templates/:name`: full definition and expected `version`; a rename may use the old name in the path. Atomic. |
+| Replace or rename | `PUT /api/templates/:name`: full definition and expected `version`; a rename uses the old name in the path, and Library items that run the template follow it. |
 | Delete | `DELETE /api/templates/:name?version=N` (version required) |
 
 Templates exclude project settings; versions are daemon-owned and increase. Stale

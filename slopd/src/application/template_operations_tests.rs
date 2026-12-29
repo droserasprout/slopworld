@@ -207,3 +207,65 @@ async fn saving_a_template_does_not_wait_for_the_session_lock() {
     release_tx.send(()).unwrap();
     holder.await.unwrap();
 }
+
+#[tokio::test]
+async fn renaming_a_template_renames_it_in_library_items() {
+    use crate::config::{LibraryItemCfg, LibraryItemKind};
+    let root = crate::test_support::fixture("template-rename");
+    let item = |name: &str, template: &str| LibraryItemCfg {
+        agent_template: template.into(),
+        project: "repo".into(),
+        ..LibraryItemCfg::named(name)
+            .with_kind(LibraryItemKind::Prompt)
+            .with_text("Review the change")
+    };
+    let app = crate::application::test_application(Config {
+        projects: vec![ProjectCfg::at("repo", root.to_string_lossy().into_owned())],
+        sessions: vec![SessionCfg::named("agent").in_project("repo")],
+        library: vec![item("review", "old"), item("other", "unrelated")],
+        ..Default::default()
+    });
+    let operations = crate::application::TemplateOperations::new(&app);
+    let saved = operations
+        .capture_agent_template("agent", "old".into(), String::new())
+        .await
+        .unwrap();
+    let templates = || async {
+        let library = crate::application::library::Library::new(&app)
+            .library()
+            .await;
+        library
+            .into_iter()
+            .map(|item| item.agent_template)
+            .collect::<Vec<_>>()
+    };
+
+    let mut renamed = saved.clone();
+    renamed.name = "new".into();
+    // A refused edit changes no reference.
+    let mut stale = renamed.clone();
+    stale.version += 1;
+    operations
+        .replace_agent_template("old", stale)
+        .await
+        .unwrap_err();
+    assert_eq!(templates().await, ["old", "unrelated"]);
+
+    // So does a Library that cannot be saved, before the template has its new name.
+    let config = app.workspace.settings_path().parent().unwrap().to_owned();
+    let broken = config.join("prompts/broken.toml");
+    std::fs::create_dir_all(broken.parent().unwrap()).unwrap();
+    std::fs::write(&broken, "not toml").unwrap();
+    operations
+        .replace_agent_template("old", renamed.clone())
+        .await
+        .unwrap_err();
+    assert_eq!(app.services.templates.list().await[0].name, "old");
+    std::fs::remove_file(&broken).unwrap();
+
+    operations
+        .replace_agent_template("old", renamed)
+        .await
+        .unwrap();
+    assert_eq!(templates().await, ["new", "unrelated"]);
+}

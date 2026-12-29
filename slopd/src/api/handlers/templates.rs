@@ -143,10 +143,8 @@ pub(crate) async fn replace_template(
             "edit requires template version",
         ));
     }
-    let saved = m
-        .services
-        .templates
-        .replace(&name, template.version, template)
+    let saved = crate::application::TemplateOperations::new(&m)
+        .replace_agent_template(&name, template)
         .await
         .map_err(template_error)?;
     reply(json!({ "ok": true, "template": saved }))
