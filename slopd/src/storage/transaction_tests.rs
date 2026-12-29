@@ -469,17 +469,15 @@ async fn process_crash_recovers_in_a_new_process() {
     }
 }
 
-/// Recovery may restore a retired store's record; a new commit may not write one.
 #[tokio::test]
-async fn retired_timer_targets_are_recovery_only() {
+async fn directories_without_a_store_are_not_targets() {
     let f = Fixture::new();
     f.seed().await;
-    let timer = Target::Config("timers/Nightly.toml".into());
     let error = commit_files(
         &f.binding,
         vec![Change {
-            target: timer.clone(),
-            mutation: Mutation::Create("name = 'Nightly'".into()),
+            target: Target::Config("macros/x.toml".into()),
+            mutation: Mutation::Create("name = 'x'".into()),
         }],
         |_| Ok(()),
     )
@@ -489,13 +487,5 @@ async fn retired_timer_targets_are_recovery_only() {
         format!("{error:#}").contains("unsupported storage target"),
         "{error:#}"
     );
-    let path = timer
-        .resolve_for(&f.binding, super::super::target::Purpose::Recovery)
-        .unwrap();
-    assert!(!path.exists());
-    // Other directories stay unknown to recovery too.
-    Target::Config("macros/x.toml".into())
-        .resolve_for(&f.binding, super::super::target::Purpose::Recovery)
-        .unwrap_err();
     f.old_bytes().await;
 }

@@ -87,52 +87,6 @@ pub(super) async fn load_library(
     Ok(library)
 }
 
-/// The directory that held Timer items before flows' `schedule()` replaced them. Nothing
-/// loads it; startup names each item it still holds so the user can move it to a flow.
-/// `storage::target` still lets undo recovery restore records here (a journal written by an
-/// older daemon mid-rename), never a new commit.
-pub(crate) const RETIRED_TIMERS_DIR: &str = "timers";
-
-/// Logs one warning per `.toml` file under the retired Timers directory. Never fails: an
-/// unreadable directory is one warning, and startup goes on.
-pub(crate) async fn warn_retired_timers(config_root: &Path) {
-    let dir = config_root.join(RETIRED_TIMERS_DIR);
-    let mut entries = match tokio::fs::read_dir(&dir).await {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
-        Err(error) => {
-            tracing::warn!(dir = %dir.display(), %error, "retired Timers directory unreadable; ignoring it");
-            return;
-        }
-    };
-    let mut names = Vec::new();
-    loop {
-        match entries.next_entry().await {
-            Ok(Some(entry)) => {
-                let path = entry.path();
-                if path.extension().is_some_and(|ext| ext == "toml")
-                    && let Some(name) = path.file_stem().and_then(|stem| stem.to_str())
-                {
-                    names.push(name.to_owned());
-                }
-            }
-            Ok(None) => break,
-            Err(error) => {
-                tracing::warn!(dir = %dir.display(), %error, "retired Timers directory unreadable; ignoring the rest");
-                break;
-            }
-        }
-    }
-    names.sort();
-    for name in &names {
-        tracing::warn!(
-            timer = %name,
-            path = %dir.join(format!("{name}.toml")).display(),
-            "Timers are no longer supported; ignoring this timer. Use a flow with a schedule() trigger instead."
-        );
-    }
-}
-
 pub(crate) fn prepare_library(
     dirs: &[(LibraryItemKind, PathBuf)],
     library: &[LibraryItemCfg],

@@ -31,9 +31,3 @@ text is delivered verbatim. Inserting a prompt by hand does not submit it.
 Creation may return before `session/delivery.rs` delivers the prompt, and a timeout
 withholds the input. A Codex startup banner can enable bracketed paste before Codex accepts
 input, so readiness also needs the cursor on the composer row.
-
-## Timer files
-
-The daemon does not load `timers/*.toml` under the configuration root. It warns at startup
-and leaves them on disk. A save journal may still name these files, so `storage::target`
-admits the directory for undo recovery only.
