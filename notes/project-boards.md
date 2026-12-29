@@ -46,9 +46,9 @@ retries.
 ## Reading and writing
 
 Each operation is one transaction, which also records its activity and its [flow
-events](flows-journal.md). Edits use one writer connection, and reads use a query-only one,
-so they see the last commit instead of waiting for an edit's sync. A copy of the database
-needs `boards.sqlite3-wal` too.
+events](flows-journal.md#actors-and-causes). Edits use one writer connection, and reads use
+a query-only one, so they see the last commit instead of waiting for an edit's sync. A copy
+of the database needs `boards.sqlite3-wal` too.
 
 **Revisions.** An equal revision means an equal snapshot, across restarts too. Position and
 column are not content, so a shifted card is placed again without being resent.
@@ -61,11 +61,6 @@ boards, so a permission change is never answered as unchanged or as a delta.
 **Card selection must stay indexed.** A shared filter such as `? IS NULL OR …` makes SQLite
 scan every card for every detail query. Add only the filters that the read sets to the `WITH
 shown` clause. `slopd --perf-bench` measures the read shapes on boards of a thousand cards.
-
-**Who edited.** The editor's actor is resolved once, at admission (`flow_events::admitted`),
-and carried through the operation. Landing, worktree creation and removal, and queued checks
-carry theirs the same way. A name that is reused during an operation never takes over its
-events.
 
 **Flow runs** make their edits through `application/board_edits.rs`, as the HTTP handler
 does, with a write token (`application/boards/once.rs`) that makes a retried call apply

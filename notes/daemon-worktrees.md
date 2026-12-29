@@ -9,8 +9,7 @@ worktrees](../docs/src/workspace/project-worktrees.md) is the user guide.
 
 - Project and worktree IDs are durable. Branch and HEAD are state, not identity. An empty
   selection or `main` means the original checkout.
-- Task completion, exit and detachment never commit or delete a checkout. A project with
-  worktree records cannot be removed.
+- Task completion, exit and detachment never commit or delete a checkout.
 - Runtime reads use the accepted `WorktreeCatalog`, so failed saves and offline edits cannot
   change a live decision.
 - A primary checkout has a real `.git` directory or no Git metadata. A linked checkout must
@@ -101,7 +100,6 @@ stages.
 - Land never runs checks. With `[project.land] require_checks`, every check that the range
   needs must have a passed run for this worktree, the tip's tree and the check's current
   command. A run on a dirty worktree records no tree, so it never counts.
-- The Land permission is never inherited by spawned workers.
 
 A rerun with a recorded tip on the same target skips the merge and finishes the rest. If Git
 finished but the record could not be saved, a rerun refuses the contained tip, and the board

@@ -110,10 +110,10 @@ cannot be removed shows only in the DELETE error and the log.
 
 ## Host control
 
-A custom preset can deliberately expose control of the host; no supplied one does. A
-read-only credential still grants its full authority. `assemble_plan` withholds the
-`daemon_config` and `tmux` options from workers in one place, whatever a switch, preset or
-template asks.
+A custom preset can deliberately expose control of the host; no supplied one does. [Preset
+warnings](daemon-presets.md#warnings) say what such a preset gives away. `assemble_plan`
+withholds the `daemon_config` and `tmux` options from workers in one place, whatever a
+switch, preset or template asks.
 
 ## Inspection
 

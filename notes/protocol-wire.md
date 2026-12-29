@@ -27,9 +27,9 @@ WebSocket.
 
 A polled reply may carry an opaque `revision`. A GET with `since=REVISION` then answers
 `unchanged` with an empty body while it is current. Boards and the complete task list use
-this. A board read scoped by an agent's permissions folds its visible boards into the
-revision. No other view that depends on the caller may be conditional. Board
-[deltas](project-boards.md) build on the same revision.
+this. A view that depends on the caller must not be conditional. The one exception is a
+board read scoped by an agent's permissions, whose
+[revision](project-boards.md#reading-and-writing) names the visible boards.
 
 ## Live screens
 
@@ -58,9 +58,11 @@ Live screens may coalesce. Replies and control events keep their order. Each soc
 the shared event broadcast into its own outbox (`api/ws/outbound.rs`) without waiting for
 its writer, and the capture reader publishes a frame only while some socket watches that
 pane, so output that nobody watches cannot push a slow peer off the broadcast. A stalled
-socket is closed, and the reconnect restores catalogs and screens. Every close the daemon
-decides on goes through `evict`, which logs it and, unless the socket itself is blocked,
-sends code 4000 with the reason that the client then shows.
+socket is closed, and the reconnect restores catalogs and screens.
+
+Every close that the daemon decides on goes through `evict`, which logs the reason. Unless
+the socket itself is blocked, `evict` also sends the reason with code 4000, and the client
+shows it.
 
 Kernel and proxy buffers accept frames much faster than a slow link drains them, so an echo
 would wait behind seconds of other output. The client therefore acknowledges every message

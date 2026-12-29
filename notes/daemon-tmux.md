@@ -18,9 +18,9 @@ current session first, and a pane can set that name. So:
 - window, option and hook commands use `=name:`;
 - pane commands use `=name:.0`.
 
-`=` does not disable `$N` IDs, so `check_name` rejects leading target sigils. It also rejects
-`#` and `\`, which tmux rewrites in the name it stores. Cleanup of a session we created uses
-its `$N` ID.
+`=` does not disable `$N` IDs, so `check_name` rejects leading target sigils. It also
+rejects `#` and `\`, which tmux rewrites in the name it stores. Cleanup of a session we
+created uses its `$N` ID.
 
 Every client passes `-f /dev/null`, because the user's tmux.conf could break these targets,
 and `-u`, because without a UTF-8 locale tmux replaces non-ASCII output with `_`.

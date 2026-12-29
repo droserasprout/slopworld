@@ -8,18 +8,18 @@ collaboration](../docs/src/agents/agent-collaboration.md) documents the permissi
 ## Who may act on what
 
 - The root credential has administrative authority. An agent credential grants access to the
-  agent itself, and its permissions decide the rest. No other flag can
-  authorize another target.
+  agent itself, and its permissions extend that to other targets.
 - The SlopWorld control switch gives an agent's own credential administrative authority.
   `Config::controls` decides it from the current switch, never for a worker, and
   `SessionRuntime::administers` asks it at each admission. The agent stays its own
   principal, so its changes keep its name. Read permissions through `acting_permissions`,
   not from the saved session, or the switch is missed.
-- `Cap::may_create` means the user. Use it only for what stays the user's, for the `host`
-  identity and for the WebSocket's client-only events; use `administers` for the rest.
-  `user_routes` and `user_io_routes` in `api/router.rs` refuse agents by group.
-  `flows/access.rs` refuses them approval, and `Configuration::keeping_root_token` a token
-  change.
+- `Cap::may_create` is true only for the user. Use it for what no agent may do, for the
+  `host` identity and for the WebSocket's client-only events. Use `administers` for the
+  rest.
+- Some things stay the user's even when an agent has the control switch. `api/router.rs`
+  refuses agents the routes in `user_routes` and `user_io_routes`, `flows/access.rs` refuses
+  them flow approval, and `Configuration::keeping_root_token` refuses a token change.
 - "Own workers" compares stable parent identity. "Project" adds the agents of the caller's
   accepted project, never the terminal headers. "All" adds every other agent. Host terminals
   are excluded.

@@ -30,8 +30,9 @@ receive new events. Parked event waits keep their own positions (`executor/scans
 ## Actors and causes
 
 Every event names its actor: `host`, an agent by stable identity and name, a run
-(`flow:NAME#RUN`) or `slopd`. The actor is resolved once, when the change is admitted, so a
-name reused later never takes over an event.
+(`flow:NAME#RUN`) or `slopd`. `flow_events::admitted` resolves the actor once, when the
+change is admitted, and long operations such as landing carry it along. A name reused in the
+meantime therefore never takes over an event.
 
 Stores that keep authors as text, such as board activity, write the label.
 `Actor::run_label` parses it back into the event's `Cause`. The engine reads the run depth

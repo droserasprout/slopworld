@@ -25,8 +25,8 @@ that mount in a private tmux option, which survives adoption and gates later imp
 without the option needs a restart. The redacted launch plan is not evidence that the mount
 exists.
 
-Both agents attach an image when a bracketed paste holds its path, so keep tmux's bracketed
-paste as the application negotiated it.
+Both agents attach an image when a bracketed paste holds its path, so image import depends
+on the paste mode that the application [negotiated](daemon-terminal-capture.md#input).
 
 - Codex 0.162.0 attaches a readable image path pasted into its editable composer. See its
   [paste

@@ -103,18 +103,30 @@ shared preference `taskFeedDismissals`; the daemon keeps the history.
 
 ## Worker turns
 
-Only a spawned task with a turn hook owns a persisted turn binding. The hidden
-`slopctl worker-hook` reports UserPromptSubmit and Stop under exclusive session admission.
-`application/worker_turn.rs` checks the recipient and prompt or turn ID, so a late Stop
-cannot answer a reopened task. Binding the first submit accepts the reopen in the same
-write. Only an exit before that submit can restore the previous answer. A mailbox follow-up
-excludes its turn. A manual finish, failure or check round drops the binding. A check
-failure goes back through the usual gate.
+A worker whose launch command has the [turn hooks](daemon-presets.md#app-features) need not
+run `task finish`: the last message of its turn becomes the result. Only the task that
+launched the worker is bound to its turns, and the binding is saved with the task.
 
-Each invocation retries unavailable responses with one delivery ID for up to eight seconds
-(45 for Stop). A lost reply must not consume a field reminder or undo mailbox exclusion.
-Refusals end the hook immediately.
+The hidden `slopctl worker-hook` reports each prompt submit and each Stop.
+`application/worker_turn.rs` matches them to the task under exclusive session admission.
 
-Claude background stops keep the message on the task until a matching final Stop or ten
-minutes of idle. Gate recovery also rearms these timers. A missing Stop leaves work open.
-The single-task view warns after 30 seconds idle so a waiter can investigate.
+- A Stop counts only for the turn whose submit was bound, so a late one cannot answer a
+  reopened task.
+- The first submit after a reopen also accepts the task, in the same write. If the worker
+  exits before that submit, its previous answer comes back.
+- A turn started by a follow-up about another task does not answer the launch task.
+- A manual finish or failure and a round of checks drop the binding. The worker hears about
+  failed checks through the [finish gate](#finish-gate), as for any other task.
+- A task with declared result fields still needs `task finish`. The first Stop without
+  it sends the worker a reminder, and the second fails the task.
+- A Stop while Claude still has background work only holds the message. It becomes the
+  result after a long idle time, unless a final Stop brings a newer one first. Startup
+  resumes this wait.
+
+The hook retries for a bounded time while the daemon is unavailable, with one delivery ID
+for all its attempts. The daemon uses the ID to recognize a repeat after a lost reply.
+Counting an event twice would spend the reminder, or bind a turn that belongs to another
+task. A refusal ends the hook at once.
+
+If no Stop arrives, the task stays open. Reading that single task then shows a warning once
+the worker has been idle for a while, so a waiter knows to look.

@@ -36,10 +36,10 @@ answer 503 and approvals wait for the next tick. It never fails a run, drops an 
 pauses a schedule or loses an approval. A flow whose file was deleted does fail its run, as
 does a run without pinned limits.
 
-**A child out of time** is a verdict, but a loaded host may be to blame. The check and the
-file's loads are kept as failed and read again after a wait that doubles from 30 seconds to an
-hour (`isolate::Kept`). Until then the flow is held, like one that does not
-parse, and its live runs retry their step.
+**A child out of time** is a verdict, but a loaded host may be to blame. A failed check or
+load of this kind is therefore kept only for a while and then read again, with a longer wait
+after each timeout (`isolate::Kept`). Until a read succeeds, the flow is held like one that
+does not parse, and its live runs retry their step.
 
 ## Replay
 

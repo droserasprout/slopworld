@@ -15,12 +15,14 @@ launch definition with the enabled features applied, and `Table::app` returns th
 one, which files, copies and source labels use. Claude Code honors only the last
 `--settings` flag, so a feature must never append its own.
 
-The `briefing` features install SessionStart, UserPromptSubmit and Stop hooks.
-The hidden `slopctl worker-hook` runs prime for standing agents at session start and
-after compaction. For workers it restores the prompt after compaction and reports
-[worker turns](agent-tasks.md#worker-turns). Codex skips untrusted hooks, and a hook passed with `-c` is never
-trusted. Its feature therefore bypasses hook trust for the whole launch, which also runs
-hooks that other agents added to the same profile.
+The `briefing` features run the hidden `slopctl worker-hook` at session start, prompt submit
+and Stop. For a standing agent the hook prints the `slopctl prime` briefing at session start
+and again after compaction. For a worker it restores the prompt after compaction and reports
+[worker turns](agent-tasks.md#worker-turns).
+
+Codex skips untrusted hooks, and a hook passed with `-c` is never trusted. Its feature
+therefore bypasses hook trust for the whole launch, which also runs hooks that other agents
+added to the same profile.
 
 ## App profiles
 

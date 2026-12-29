@@ -20,7 +20,8 @@ as code.
 A worker gets its template's permissions, capped by its parent's, so it can spawn in turn
 only if both allow that. In another project the parent's `Project` scopes do not count
 (`AgentPermissions::elsewhere`), since the same word would there mean the worker's project.
-For a root spawn the template alone decides. The worker gets a fresh identity and
+For a root spawn the template alone decides. A spawned worker starts without the Land
+permission, whatever its template says. The worker gets a fresh identity and
 [credentials](agent-grants.md).
 
 Permission edits apply to running workers at once; the parent's identity stays as captured.
@@ -62,31 +63,32 @@ owns the new checkout until the start.
 
 ## First message and briefing
 
-For workers with [turn hooks](agent-tasks.md#worker-turns), `application/worker_prompt.rs`
-composes the task, optional card, project instructions, checkout and result instructions.
-`slopctl worker spawn --card` supplies the card snapshot using the sender's board access
-and links the task and resolved worktree ID after spawn. It never moves or comments.
+A worker with [turn hooks](agent-tasks.md#worker-turns) starts with its whole task as the
+prompt. `application/worker_prompt.rs` composes it from the task, the card, the project
+instructions, the checkout and closing instructions on how to answer.
 
-Session start accepts only a newly queued launch task, including a direct start under the cap. The task
-record keeps the exact prompt and the byte offset of its closing instructions across
-reopens. A restart never submits it again. After compaction, only the recipient of an
-active task gets the prompt. Long prompts reserve room under the briefing limit for
-the closing instructions and a pointer to `slopctl worker-prompt` for the full snapshot.
+- **Submitted once.** The first start of a newly queued task composes the prompt, accepts
+  the task and saves both together. A later start never submits it again.
+- **Compaction.** After a compaction the session-start hook prints the saved prompt again,
+  but only to the recipient of a task that is still open. A prompt over the briefing limit
+  loses its middle and keeps the closing instructions. The gap names `slopctl
+  worker-prompt`, which prints all of it.
+- **Cards.** `slopctl worker spawn --card` reads the card with the sender's board access.
+  After the spawn it links the task and the checkout to the card. It never moves the card or
+  comments on it.
+- **Launch.** The prompt reaches the agent through a private file and never through tmux
+  input. The launcher passes it as one argument. A prompt too long for that is mounted
+  read-only in the sandbox, and the argument names the file.
 
-Other workers get `WORKER_PROMPT`, pointing them to `slopctl task accept`.
+Any other worker gets `WORKER_PROMPT`, which points it to `slopctl task accept`. This text
+is typed after the start, and a timeout may withhold it. Until typed startup text is
+admitted, it is also kept in a tmux buffer, so the next daemon can queue it again. A stop
+between paste and clear can paste the text twice, and a stop between paste and Enter leaves
+it unsubmitted.
 
 `application/briefing.rs` chooses the rules that prime prints, so an agent never reads a
 rule it may not follow. `slopctl` keeps the whole briefing under the size at which Claude
 Code stops showing hook output in full. A new section or limit must stay within that.
-
-The sandbox launcher reads the raw prompt from a private file after tmux starts.
-It passes one quoted argument. At 128 KiB the argument points to the complete text
-mounted read-only in the guest. Neither path uses the replayable tmux input buffer.
-
-Fallback prompts are delivered asynchronously, and a timeout may withhold them. Until it is admitted,
-startup text is also kept in a tmux buffer, so the next daemon can queue it again. A stop
-between paste and clear can paste the text twice, and a stop between paste and Enter leaves
-it unsubmitted.
 
 ## Folder trust
 
@@ -96,8 +98,8 @@ Claude has no such option, so every sandboxed launch with the Claude profile mar
 project folder trusted in the profile's `.claude.json` (`profiles::trust_folder`). A running
 Claude can rewrite that file from an older copy and drop a new entry. A project's worktrees
 therefore share their repository's entry, which later launches find and do not write again.
-In a Git checkout Claude accepts no folder above the checkout except the main repository;
-`.worktrees` does not count. Outside Git any trusted parent does.
+Trusting `.worktrees` would have no effect: in a Git checkout Claude looks no higher than
+the checkout's top, and then at the main repository. Outside Git, any trusted parent counts.
 
 ## Never type into a dialog
 
@@ -111,11 +113,11 @@ opened after the paste.
 
 ## Follow-ups
 
-A follow-up sends text to the agent that has a task, be it a worker's task or an ordinary
-one. It is prepared under session admission, waits for readiness outside it, and then
-rechecks authority, task state and run. If readiness is lost there, the follow-up fails
-instead of waiting again. The foreground command is checked before the paste and before
-Enter, so nothing is typed into a shell after the agent has exited.
+A follow-up sends text to the agent that has a task, whether or not it is a worker. It is
+prepared under session admission, waits for readiness outside it, and then rechecks
+authority, task state and run. If readiness is lost there, the follow-up fails instead of
+waiting again. The foreground command is checked before the paste and before Enter, so
+nothing is typed into a shell after the agent has exited.
 
 The text is delivered as written. For tasks without turn hooks, reopening also appends a
 fixed notice asking for `accept`, which prints the task and its commands again.

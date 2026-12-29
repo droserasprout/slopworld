@@ -13,11 +13,12 @@ root-only.
 
 The pending entries for needs input, task failed, agent exited and flow notices are the
 Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). An alert stays until its cause
-clears or the user dismisses it. Unresolved entries are never evicted.
+clears or the user dismisses it. Except for flow notices, unresolved entries are never
+evicted.
 
-**Flow notices** (`notify.host`, a refused flow approval) have no cause that clears, so only
-the user dismisses them and none replaces another. They are the one kind with a cap, since a
-flow can run unattended for weeks.
+**Flow notices** (`notify.host`, a refused flow approval) have no cause that could clear, so
+they stay until the user dismisses them, and none replaces another. A flow can run
+unattended for weeks, so their number is capped and the oldest leave first.
 
 **Needs input** resolves when a client's keys, paste or prompt reach the session, when the
 agent prints new output after going idle, or when the session stops. A change of title is
@@ -46,8 +47,8 @@ Each committed change also appends a [flow event](flows-journal.md) after the co
 The maintenance tick repairs what a crash can leave behind: it reconciles
 `notifications.json` with `flows.sqlite3` and replays answers onto their cards. It also
 withdraws the open questions of an agent whose identity is gone. Stopped and renamed agents
-keep theirs. A decision stores its asker's name as it was; `Inbox::name_askers` puts the
-current one in every view, and a rename counts as an Inbox change.
+keep theirs. A decision stores the name its asker had at the time. `Inbox::name_askers`
+replaces it with the current name in every view, so a rename counts as an Inbox change.
 
 A deadline is enforced inside every write transaction, so a late answer loses to the default
 even before the tick expires the decision.
@@ -68,6 +69,7 @@ even before the tick expires the decision.
   name an unrelated alert on the new daemon.
 - **The focused session's failures still alert,** because a dead pane does not say why.
 - **Turn end is a guess from activity decay** ([session state](daemon-session-state.md)).
-  Worked time (`Live::worked`) is monotonic: wall time would count a suspended host as work.
+- **Worked time is monotonic** (`Live::worked`), because wall time would count a suspended
+  host as work.
 - **WebKitGTK forgets a notification permission** when its web process ends. The desktop
   shell marks its own origin as allowed at startup (`window.rs`).
