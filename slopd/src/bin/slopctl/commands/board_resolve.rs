@@ -11,8 +11,17 @@ pub(super) fn names<'a>(items: impl Iterator<Item = &'a str>) -> String {
     items.collect::<Vec<_>>().join(", ")
 }
 
-/// An exact ID, then a case-insensitive name or key prefix. Without a reference, the only
-/// active board.
+/// The active board of the caller's project, else the only active one. The daemon names it
+/// by ID, as a board's name need not be its project's.
+pub(super) fn default_board(catalog: &BoardCatalog) -> Option<&ProjectBoard> {
+    let active = || catalog.boards.iter().filter(|board| !board.archived);
+    active()
+        .find(|board| board.id == catalog.own_board)
+        .or_else(|| active().next().filter(|_| active().count() == 1))
+}
+
+/// An exact ID, then a case-insensitive name or key prefix. Without a reference, the
+/// [`default_board`].
 pub(super) fn find_board<'a>(
     catalog: &'a BoardCatalog,
     reference: Option<&str>,
@@ -25,15 +34,20 @@ pub(super) fn find_board<'a>(
             .filter(move |board| archived || !board.archived)
     };
     let Some(reference) = reference else {
-        let active: Vec<_> = catalog.boards.iter().filter(|b| !b.archived).collect();
-        return match active.as_slice() {
-            [board] => Ok(board),
-            [] => Err("no active board is visible".into()),
-            _ => Err(format!(
-                "several boards are active; name one of: {}",
-                names(active.iter().map(|b| b.name.as_str()))
-            )),
-        };
+        return default_board(catalog).ok_or_else(|| {
+            let active = names(
+                catalog
+                    .boards
+                    .iter()
+                    .filter(|board| !board.archived)
+                    .map(|board| board.name.as_str()),
+            );
+            if active.is_empty() {
+                "no active board is visible".into()
+            } else {
+                format!("several boards are active; name one of: {active}")
+            }
+        });
     };
     if let Some(board) = candidates().find(|board| board.id == reference) {
         return Ok(board);

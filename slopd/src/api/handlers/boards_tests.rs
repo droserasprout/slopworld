@@ -399,7 +399,11 @@ async fn reverse_lookup_and_mutations_only_expose_selected_boards() {
             }),
         )
     };
-    assert_eq!(linked(moderator.clone()).await.unwrap().0.boards.len(), 2);
+    let every = linked(moderator.clone()).await.unwrap().0;
+    assert_eq!(every.boards.len(), 2);
+    // An agent that sees several boards is told which one is its project's.
+    assert_eq!(every.own_board, "0000000000000001");
+    assert_eq!(linked(Cap::Root).await.unwrap().0.own_board, "");
     let projected = linked(reviewer.clone()).await.unwrap().0;
     assert_eq!(projected.boards.len(), 1);
     assert_eq!(projected.boards[0].id, "0000000000000001");

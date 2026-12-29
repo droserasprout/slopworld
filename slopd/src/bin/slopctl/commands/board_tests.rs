@@ -78,6 +78,20 @@ fn boards_resolve_by_id_name_or_prefix_and_default_to_the_only_active_one() {
 }
 
 #[test]
+fn an_agent_defaults_to_its_projects_board_while_that_board_is_active() {
+    let mut catalog = catalog();
+    catalog.own_board = "b2".into();
+    // Its own board is archived: the only active one serves.
+    assert_eq!(find_board(&catalog, None, true).unwrap().id, "b1");
+    catalog.boards[1].archived = false;
+    assert_eq!(find_board(&catalog, None, false).unwrap().id, "b2");
+    assert_eq!(find_board(&catalog, Some("sw"), false).unwrap().id, "b1");
+    // Its own board is disabled or hidden, and several others are active.
+    catalog.own_board = "b3".into();
+    find_board(&catalog, None, false).unwrap_err();
+}
+
+#[test]
 fn columns_resolve_by_name_and_name_the_alternatives_when_missing() {
     let catalog = catalog();
     let board = &catalog.boards[0];

@@ -229,7 +229,8 @@ any. Retries are safe: canceled stays canceled, removed stays absent. Storage re
 ### Project boards
 
 `GET /api/boards` returns a `BoardCatalog`: selected boards in display order with
-effective write and admin capabilities. Board access Off denies, Read queries, Write
+effective write and admin capabilities. `own_board` is the board ID of the calling
+agent's project, even when that board is not in the reply. Board access Off denies, Read queries, Write
 edits cards, columns and links, Admin also changes prefixes and deletes cards,
 columns, discussion entries and archives.
 

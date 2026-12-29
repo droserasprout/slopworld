@@ -10,6 +10,7 @@
 use super::super::format::{one_line, print_json, terminal_safe};
 use super::super::http::{Endpoint, request};
 use super::board::fetch;
+use super::board_resolve::default_board;
 use super::common::encode_component;
 use super::flow::list_flows;
 use super::task::open_received;
@@ -80,15 +81,9 @@ struct BoardRoles {
 }
 
 impl BoardRoles {
-    /// The project's board: the active board named as the project, else the only one.
-    fn of(catalog: &BoardCatalog, project: Option<&str>) -> Option<Self> {
-        let active: Vec<_> = catalog.boards.iter().filter(|b| !b.archived).collect();
-        let board = project
-            .and_then(|name| active.iter().find(|b| b.name == name))
-            .or(match active.as_slice() {
-                [board] => Some(board),
-                _ => None,
-            })?;
+    /// The roles of the board that board commands act on by default.
+    fn of(catalog: &BoardCatalog) -> Option<Self> {
+        let board = default_board(catalog)?;
         let named = |role: &str| {
             board
                 .columns
@@ -207,10 +202,7 @@ pub(super) fn run_prime(
         },
     };
     let catalog = fetch(endpoint, session, &super::board::Fetch::summaries());
-    let roles = catalog
-        .as_ref()
-        .ok()
-        .and_then(|catalog| BoardRoles::of(catalog, project.as_deref()));
+    let roles = catalog.as_ref().ok().and_then(BoardRoles::of);
     let rules = read_rules(endpoint, session, catalog.as_ref().ok());
     let worktree = rules
         .as_ref()

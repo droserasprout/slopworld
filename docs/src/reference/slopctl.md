@@ -169,8 +169,9 @@ slopctl task progress --id ID -- --help is now working
 
 ## Board
 
-Cards are named by key (`SW-42`), earlier key or ID; boards and columns by name or ID
-(`--board NAME`, or `board show NAME`, when several are active). See `slopctl board --help` and
+Cards are named by key (`SW-42`), earlier key or ID; boards and columns by name or ID.
+Commands act on the board of the agent's own project, or on the only active board; name
+another with `--board NAME` or `board show NAME`. See `slopctl board --help` and
 [Board](../workspace/board.md).
 
 - `board show [BOARD]` prints columns and cards. A column stops after 30 cards and counts

@@ -15,11 +15,12 @@ use crate::shared::protocol::routes;
 use crate::shared::wire::{BoardCard, BoardCatalog, BoardColumn, ProjectBoard};
 use serde_json::{Value, json};
 
-/// Selects a board by name, key prefix or ID; may be left out when only one board is active.
+/// Selects a board by name, key prefix or ID; without one, the board
+/// of the caller's project, else the only active one.
 #[derive(Debug, Default, PartialEq, Eq, clap::Args)]
 pub(crate) struct BoardOpt {
     #[arg(long)]
-    /// Board name, key prefix or ID
+    /// Board name, key prefix or ID (default: your project's board)
     board: Option<String>,
 }
 
@@ -27,7 +28,7 @@ pub(crate) struct BoardOpt {
 pub(crate) enum BoardArgs {
     /// List active and archived boards
     List,
-    /// Show a board's columns and cards; omit the board when only one is active
+    /// Show a board's columns and cards; your project's board by default
     Show(ShowArgs),
     /// Show one card: description, checklist, links, pictures and comments
     Card {

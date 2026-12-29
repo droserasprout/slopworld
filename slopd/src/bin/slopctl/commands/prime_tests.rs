@@ -94,7 +94,7 @@ fn done_is_the_done_role_column_and_an_untyped_board_keeps_every_card_open() {
 
 #[test]
 fn briefing_names_columns_by_role_and_asks_untyped_boards_for_roles() {
-    let typed = BoardRoles::of(&catalog(), Some("SlopWorld")).unwrap();
+    let typed = BoardRoles::of(&catalog()).unwrap();
     assert_eq!(typed.in_progress.as_deref(), Some("In progress"));
     let render_with = |roles| {
         compose(&Briefing {
@@ -114,13 +114,13 @@ fn briefing_names_columns_by_role_and_asks_untyped_boards_for_roles() {
             .replace(r#","role":"done""#, ""),
     )
     .unwrap();
-    let text = render_with(BoardRoles::of(&untyped, None));
+    let text = render_with(BoardRoles::of(&untyped));
     assert!(text.contains("the board's in-progress column"), "{text}");
     // Only an administrator may set roles.
     assert!(text.contains("every card counts as open.\n"), "{text}");
     assert!(!text.contains("column-role"), "{text}");
     untyped.can_admin = true;
-    let text = render_with(BoardRoles::of(&untyped, None));
+    let text = render_with(BoardRoles::of(&untyped));
     assert!(
         text.contains("`slopctl board column-role COLUMN ROLE`"),
         "{text}"

@@ -1752,6 +1752,9 @@ message BoardCatalog {
   bool delta = 7;
   // Cards carry no comments or activity; `comment_count` still counts comments.
   bool summary = 8;
+  // The board ID of the calling agent's project; empty for the host and for agents without
+  // a project. `boards` may lack it: disabled, or outside the agent's permissions.
+  string own_board = 9;
 }
 message ProjectBoard {
   string id = 1;

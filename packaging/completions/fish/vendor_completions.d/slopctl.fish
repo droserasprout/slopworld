@@ -149,7 +149,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_se
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -f -a "list" -d 'List active and archived boards'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -f -a "show" -d 'Show a board\'s columns and cards; omit the board when only one is active'
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -f -a "show" -d 'Show a board\'s columns and cards; your project\'s board by default'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -f -a "card" -d 'Show one card: description, checklist, links, pictures and comments'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -f -a "add-card" -d 'Add a card at the end of a column, or before another card'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and not __fish_seen_subcommand_from list show card add-card add-column rename-column move-column remove-column column-role set-prefix move-card remove-card title describe assign unassign link unlink comment edit-comment remove-comment remove-activity priority label unlabel check-add check uncheck check-edit check-remove attach detach archive restore attachment delete-archive help" -f -a "add-column" -d 'Append a column, or insert it before another column'
@@ -209,7 +209,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from card" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l before -d 'Card to insert before' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l description -d 'The description' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l description-file -d 'Read the description from a file, or from stdin with -' -r -F
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l label -d 'A label; repeat for more' -r
@@ -224,33 +224,33 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-card" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l before -d 'Column to insert before' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from add-column" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from rename-column" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l before -d 'Column to insert before' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from move-column" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from remove-column" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from column-role" -s h -l help -d 'Print help'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from set-prefix" -l sidecar -d 'Select the sidecar endpoint and log sources'
@@ -354,7 +354,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from detach" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l column -d 'Archive every card of this column' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l older-than -d 'Archive the cards last updated before a date (YYYY-MM-DD) or a span ago (7d, 2w), on the whole board or in --column. Cards with no known update time stay' -r
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l board -d 'Board name, key prefix or ID' -r
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l board -d 'Board name, key prefix or ID (default: your project\'s board)' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l endpoint -d 'Select endpoints/NAME.toml' -r
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l json -d 'Print JSON instead of human-readable output'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from archive" -l sidecar -d 'Select the sidecar endpoint and log sources'
@@ -374,7 +374,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_s
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -l sidecar -d 'Select the sidecar endpoint and log sources'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from delete-archive" -s h -l help -d 'Print help'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from help" -f -a "list" -d 'List active and archived boards'
-complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from help" -f -a "show" -d 'Show a board\'s columns and cards; omit the board when only one is active'
+complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from help" -f -a "show" -d 'Show a board\'s columns and cards; your project\'s board by default'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from help" -f -a "card" -d 'Show one card: description, checklist, links, pictures and comments'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from help" -f -a "add-card" -d 'Add a card at the end of a column, or before another card'
 complete -c slopctl -n "__fish_slopctl_using_subcommand board; and __fish_seen_subcommand_from help" -f -a "add-column" -d 'Append a column, or insert it before another column'
@@ -918,7 +918,7 @@ complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_su
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from project" -f -a "list" -d 'List configured project names'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from project" -f -a "show" -d 'Show a project\'s full configuration'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from board" -f -a "list" -d 'List active and archived boards'
-complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from board" -f -a "show" -d 'Show a board\'s columns and cards; omit the board when only one is active'
+complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from board" -f -a "show" -d 'Show a board\'s columns and cards; your project\'s board by default'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from board" -f -a "card" -d 'Show one card: description, checklist, links, pictures and comments'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from board" -f -a "add-card" -d 'Add a card at the end of a column, or before another card'
 complete -c slopctl -n "__fish_slopctl_using_subcommand help; and __fish_seen_subcommand_from board" -f -a "add-column" -d 'Append a column, or insert it before another column'

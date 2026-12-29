@@ -8,7 +8,9 @@ contract](../docs/src/reference/api.md#project-boards).
 
 A project ID identifies its board, and the accepted project configuration decides which
 boards exist. Disabling a board hides it and keeps its contents. Removing a project archives
-its board.
+its board. A board's name is set on its own, so never match it to a project's name: a
+catalog reply names the calling agent's board in `own_board`, the default of `slopctl board`
+and `slopctl prime`.
 
 Agent permissions combine an access level with a dynamic project selection and explicit
 board IDs. The daemon scopes reads, writes, mutation replies and reverse task lookups to

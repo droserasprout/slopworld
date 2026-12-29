@@ -104,6 +104,10 @@ async fn access(app: App, cap: Cap, request: Request) -> ApiResult<wire::BoardCa
                 .map_or(BoardAccess::Admin, |(p, _)| p.board_access);
             catalog.can_write = level >= BoardAccess::Write;
             catalog.can_admin = level == BoardAccess::Admin;
+            catalog.own_board = scope
+                .as_ref()
+                .and_then(|(_, project)| project.clone())
+                .unwrap_or_default();
             // Reads are filtered in the store; an edit's reply is filtered here and
             // carries no revision, as its scope is not part of it.
             if let Some((permissions, project)) = scope.filter(|_| is_edit) {
