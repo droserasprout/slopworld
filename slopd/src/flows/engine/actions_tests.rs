@@ -4,22 +4,11 @@ use super::super::harness::{Harness, WAITER, agent};
 use super::*;
 use crate::flows::store::{FlowMode, Outcome};
 
-fn waiting(h: &Harness) {
-    h.exec().wait(
-        "task.wait",
-        WaitSpec::Task {
-            task: "t1".to_owned(),
-            gated: false,
-        },
-        None,
-    );
-}
-
 #[tokio::test]
 async fn cancelling_a_waiting_run_ends_it_and_has_the_executor_withdraw_and_cancel() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
 
     let by = Actor::Agent {
@@ -67,7 +56,7 @@ async fn cancelling_a_waiting_run_ends_it_and_has_the_executor_withdraw_and_canc
 async fn a_run_cancelled_while_its_grant_is_read_is_no_longer_granted() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     h.settle().await;
     let reads = h
@@ -92,7 +81,7 @@ async fn a_run_cancelled_while_its_grant_is_read_is_no_longer_granted() {
 async fn retry_and_skip_apply_only_to_an_uncertain_call() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     for action in [RunAction::Retry, RunAction::Skip] {
         let refused = h.engine.act(&run, action, &Actor::Host).await.unwrap_err();
@@ -146,7 +135,7 @@ flow(name="Deployer", on=start(), main=main)
 async fn reassign_sets_the_agent_the_next_calls_see() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     let row = h.run(&run).await;
     let resolved = h.engine.resolve_agent(&row, "slop-2").await.unwrap();
@@ -178,7 +167,7 @@ async fn reassign_sets_the_agent_the_next_calls_see() {
 async fn a_failed_cleanup_stays_pending_and_the_recheck_retries_it_until_done() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     h.exec()
         .cancel_failures
@@ -212,7 +201,7 @@ async fn a_failed_cleanup_stays_pending_and_the_recheck_retries_it_until_done() 
 async fn a_crash_between_the_cancel_and_its_cleanup_is_cleaned_up_at_restart() {
     let mut h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     // The cancel committed; the daemon died before the executor's cleanup.
     let id = run.clone();
@@ -353,10 +342,10 @@ flow(name="Deployer", on=start(), main=main)
 async fn removing_runs_moves_the_revision_and_pushes_only_those_that_went() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let ended = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     // Each queued wait parks one run.
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let live = h.start("waiter", json!({"wt": "w2"})).await.unwrap().id;
     h.engine
         .act(&ended, RunAction::Cancel, &Actor::Host)
@@ -412,9 +401,9 @@ async fn a_cancelled_run_is_kept_until_its_call_returned_and_its_cleanup_ran() {
 async fn removing_a_parent_pushes_the_child_that_lost_it() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let parent = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let child = h.start("waiter", json!({"wt": "w2"})).await.unwrap().id;
     let link = (child.clone(), parent.clone());
     h.engine
@@ -447,7 +436,7 @@ async fn a_caller_dropped_during_an_action_still_leaves_it_announced() {
         ("w2", RunAction::Cancel),
     ];
     for (worktree, action) in actions {
-        waiting(&h);
+        h.exec().wait_for_task("t1");
         let run = h.start("waiter", json!({"wt": worktree})).await.unwrap().id;
         h.settle().await;
         h.host.changed.lock().unwrap().clear();

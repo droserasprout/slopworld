@@ -1,14 +1,6 @@
 use super::*;
 use crate::config::SessionCfg;
-
-/// An isolated run with its own home directory.
-fn isolated_home() -> Option<PathBuf> {
-    let root = crate::test_support::isolated_with_env(|command, root| {
-        std::fs::create_dir_all(root.join("home")).unwrap();
-        command.env("HOME", root.join("home"));
-    })?;
-    Some(root.join("home"))
-}
+use crate::test_support::isolated_home;
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();

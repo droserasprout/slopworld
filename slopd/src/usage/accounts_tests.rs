@@ -1,13 +1,6 @@
 use super::*;
+use crate::test_support::isolated_home;
 use std::path::Path;
-
-fn isolated_home() -> Option<PathBuf> {
-    let root = crate::test_support::isolated_with_env(|command, root| {
-        std::fs::create_dir_all(root.join("home")).unwrap();
-        command.env("HOME", root.join("home"));
-    })?;
-    Some(root.join("home"))
-}
 
 fn login(app: &str, profile: &str, file: &str, body: &serde_json::Value) {
     let table = crate::presets::Table::builtins();

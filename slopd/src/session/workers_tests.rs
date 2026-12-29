@@ -1,7 +1,6 @@
 use super::*;
-use crate::agent_templates::AgentTemplate;
 use crate::application::workers::Workers;
-use crate::application::workers::tests::allocation_fixture;
+use crate::application::workers::tests::{allocation_fixture, template};
 use crate::application::workers::{
     WorkerCheckout, WorkerRequest, WorkerSpawn, worker_session_from_template,
 };
@@ -9,23 +8,6 @@ use crate::application::worktrees::WorktreeRequest;
 use crate::application::worktrees::Worktrees;
 use crate::config::{Config, Daemon, Limits, ProjectCfg, SessionCfg};
 use std::path::PathBuf;
-
-fn template(name: &str) -> AgentTemplate {
-    serde_json::from_value(serde_json::json!({
-        "name": name,
-        "defaults": {
-            "cmd": "codex --full-auto",
-            "sandbox": [],
-            "persistent_tmp": true,
-            "network": "private",
-            "dns": {"mode": "resolved"},
-            "limits": {"memory_mb": 1024, "pids": 64, "nofile": 128, "cpu_pct": 75},
-            "autostart": true,
-            "auto_resume": true
-        }
-    }))
-    .unwrap()
-}
 
 #[tokio::test]
 async fn an_agent_that_may_spawn_uses_any_template() {

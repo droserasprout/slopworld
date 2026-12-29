@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::Value;
 
-const REAL: &str = r#"{
+pub(in crate::usage) const REAL: &str = r#"{
         "five_hour": {"utilization": 52.0, "resets_at": "2100-07-26T09:59:59.621619+00:00",
                       "limit_dollars": null, "used_dollars": null},
         "seven_day": {"utilization": 55.0, "resets_at": "2100-07-26T19:59:59.621640+00:00"},

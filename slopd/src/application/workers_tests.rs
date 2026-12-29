@@ -1,7 +1,7 @@
 use super::*;
 use crate::config::{DnsConfig, Limits};
 
-fn template(name: &str) -> AgentTemplate {
+pub(crate) fn template(name: &str) -> AgentTemplate {
     serde_json::from_value(serde_json::json!({
         "name": name,
         "defaults": {

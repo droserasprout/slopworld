@@ -1,18 +1,6 @@
 use super::*;
+use crate::usage::parsing::tests::REAL;
 use crate::usage::{CLAUDE_SESSION, OPENAI_SESSION, OPENAI_WEEK, Window, parse, parse_openai};
-
-const REAL: &str = r#"{
-        "five_hour": {"utilization": 52.0, "resets_at": "2100-07-26T09:59:59.621619+00:00",
-                      "limit_dollars": null, "used_dollars": null},
-        "seven_day": {"utilization": 55.0, "resets_at": "2100-07-26T19:59:59.621640+00:00"},
-        "seven_day_oauth_apps": null,
-        "seven_day_opus": null,
-        "seven_day_sonnet": null,
-        "limits": [],
-        "extra_usage": {"is_enabled": true, "monthly_limit": 10000, "utilization": 20.93},
-        "spend": {"percent": 21, "severity": "normal"},
-        "member_dashboard_available": false
-    }"#;
 
 #[test]
 fn poll_reporting_keeps_retry_wording_and_retained_values() {

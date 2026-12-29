@@ -63,14 +63,7 @@ fn queued_wakes_collapse_to_one_recheck_but_actions_always_queue() {
 async fn the_loop_resumes_runs_reads_events_and_stops_at_shutdown() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    h.exec().wait(
-        "task.wait",
-        WaitSpec::Task {
-            task: "t1".to_owned(),
-            gated: false,
-        },
-        None,
-    );
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
 
@@ -104,14 +97,7 @@ async fn the_loop_resumes_runs_reads_events_and_stops_at_shutdown() {
 async fn isolated_evaluation_steps_a_run_like_the_daemon_does() {
     let h = Harness::isolated();
     h.host.save("waiter", WAITER, FlowMode::On);
-    h.exec().wait(
-        "task.wait",
-        WaitSpec::Task {
-            task: "t1".to_owned(),
-            gated: false,
-        },
-        None,
-    );
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
     h.exec().ready(&run, Outcome::Value(task("t1", "done")));

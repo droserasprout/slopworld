@@ -4,18 +4,7 @@ use super::super::harness::{Harness, PROJECT, WAITER};
 use super::super::runs;
 use super::*;
 use crate::flows::engine::host::EngineHost;
-use crate::flows::store::{RunStatus, WaitSpec};
-
-fn waiting(h: &Harness) {
-    h.exec().wait(
-        "task.wait",
-        WaitSpec::Task {
-            task: "t1".to_owned(),
-            gated: false,
-        },
-        None,
-    );
-}
+use crate::flows::store::RunStatus;
 
 fn event_request(flow: &str, event: WorkspaceEvent) -> StartRequest {
     StartRequest {
@@ -47,7 +36,7 @@ flow(name="OnTask", on=task.finished(), main=main)
 async fn a_second_start_with_a_live_key_is_refused_naming_the_live_run() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let first = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
     assert_eq!(first.key.as_deref(), Some("w1"));
     assert_eq!(
@@ -62,7 +51,7 @@ async fn a_second_start_with_a_live_key_is_refused_naming_the_live_run() {
     );
     assert!(matches!(refused, StartError::KeyHeld { .. }));
 
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let other = h.start("waiter", json!({"wt": "w2"})).await;
     assert!(other.is_ok(), "another key starts");
 
@@ -75,7 +64,7 @@ async fn a_second_start_with_a_live_key_is_refused_naming_the_live_run() {
         )
         .await
         .unwrap();
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     h.start("waiter", json!({"wt": "w1"})).await.unwrap();
 }
 
@@ -87,7 +76,7 @@ async fn live_runs_per_flow_are_capped() {
         &WAITER.replace("key=\"wt\",", "limits=limits(live_runs=1),"),
         FlowMode::On,
     );
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     h.start("capped", json!({"wt": "w1"})).await.unwrap();
     let refused = h.start("capped", json!({"wt": "w2"})).await.unwrap_err();
     assert!(matches!(refused, StartError::Limit(_)));
@@ -358,7 +347,7 @@ flow(name="Child", on=start(), inputs={"n": param.int()}, main=main)
         FlowMode::On,
     );
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let parent = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
     let ctx = super::super::step::context(&parent, Default::default(), h.host.now_ms());
     let started = h.engine.start_child(&ctx, "child", &json!({"n": 21})).await;
@@ -406,7 +395,7 @@ fn key_text_takes_ids_of_typed_values() {
 async fn a_typed_input_from_a_caller_is_read_again_and_only_a_parents_is_trusted() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let forged = json!({"$type": "Worktree", "id": "w9", "name": "forged", "path": "/etc"});
     let run = h.start("waiter", json!({"wt": forged})).await.unwrap();
     let read: Vec<Json> = h
@@ -479,7 +468,7 @@ flow(name="Child", on=start(), inputs={"wt": param.worktree()}, main=main)
 async fn a_run_starts_any_approved_flow_of_its_project() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let parent = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
     h.host.save("child", CHILD_WT, FlowMode::On);
     h.host.save("unapproved", CHILD_WT, FlowMode::On);
@@ -623,7 +612,7 @@ async fn runs_act_within_the_limits_they_pinned() {
         &WAITER.replace("key=\"wt\",", "key=\"wt\", limits=limits(board=\"read\"),"),
         FlowMode::On,
     );
-    waiting(&h);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
     // Replaced with other limits while the run waits.
     h.host.save(

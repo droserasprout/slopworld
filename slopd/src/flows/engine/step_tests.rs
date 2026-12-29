@@ -280,7 +280,7 @@ async fn cancelling_an_uncertain_call_by_its_decision_cancels_the_run() {
 async fn a_repeatable_call_cut_off_by_a_crash_runs_again_without_asking() {
     let mut h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    h.exec().wait("task.wait", task_wait(), None);
+    h.exec().wait_for_task("t1");
     // Hold the second read (task.get): the first one resolves the input.
     let (entered, _release) = h.exec().hold("task.get");
     let run = h.begin("waiter", json!({"wt": "w1"})).await;
@@ -311,7 +311,7 @@ flow(name="Slow", on=start(), inputs={"wt": param.worktree()}, limits=limits(wal
 "#,
         FlowMode::On,
     );
-    h.exec().wait("task.wait", task_wait(), None);
+    h.exec().wait_for_task("t1");
     let run = h.start("slow", json!({"wt": "w1"})).await.unwrap().id;
     // The time limit holds although the grant cannot be read any more.
     h.host.grant_broken.lock().unwrap().push("slow".into());
@@ -359,7 +359,7 @@ async fn turning_a_flow_off_keeps_its_live_runs_but_deleting_it_fails_them() {
 
     let second = {
         h.host.set_mode("waiter", FlowMode::On);
-        h.exec().wait("task.wait", task_wait(), None);
+        h.exec().wait_for_task("t1");
         h.start("waiter", json!({"wt": "w2"})).await.unwrap().id
     };
     h.host.flows.lock().unwrap().clear();
@@ -470,7 +470,7 @@ async fn a_cancel_while_a_call_executes_stops_the_run_and_cleans_up_again() {
 async fn a_flow_in_dry_run_starts_dry_runs_whose_calls_execute_dry() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::DryRun);
-    h.exec().wait("task.wait", task_wait(), None);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap();
     assert_eq!(run.mode, FlowMode::DryRun);
     assert!(
@@ -637,7 +637,7 @@ async fn a_run_failed_while_a_call_opened_a_decision_withdraws_it_after_the_call
 async fn reassign_reads_its_agent_without_failing_the_run() {
     let h = Harness::new();
     h.host.save("waiter", WAITER, FlowMode::On);
-    h.exec().wait("task.wait", task_wait(), None);
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     // Past its wall time: only the lane may fail it.
     h.host.advance(8 * 86_400_000);

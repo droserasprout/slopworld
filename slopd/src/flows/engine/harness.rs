@@ -628,6 +628,15 @@ impl FakeExecutor {
         );
     }
 
+    /// The next `task.wait` waits for `task`, without a deadline.
+    pub(crate) fn wait_for_task(&self, task: &str) {
+        let spec = WaitSpec::Task {
+            task: task.to_owned(),
+            gated: false,
+        };
+        self.wait("task.wait", spec, None);
+    }
+
     pub(crate) fn ready(&self, run: &str, outcome: Outcome) {
         lock(&self.ready).insert(run.to_owned(), outcome);
     }

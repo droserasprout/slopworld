@@ -270,4 +270,4 @@ fn wire_number(value: f64) -> f32 {
 
 #[cfg(test)]
 #[path = "parsing_tests.rs"]
-mod tests;
+pub(in crate::usage) mod tests;

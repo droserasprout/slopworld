@@ -112,10 +112,7 @@ async fn profiles_are_listed_created_imported_and_deleted() {
 /// user and refuses deletion while it runs.
 #[tokio::test]
 async fn a_profile_a_running_temporary_worker_mounts_is_in_use_and_not_deleted() {
-    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
-        std::fs::create_dir_all(root.join("home")).unwrap();
-        command.env("HOME", root.join("home"));
-    }) else {
+    let Some(_) = crate::test_support::isolated_home() else {
         return;
     };
     let manager = crate::application::test_application(crate::config::Config::default());
@@ -169,10 +166,7 @@ pub(super) fn pause_removal() {
 
 #[tokio::test]
 async fn deleting_a_profile_removes_its_tree_without_holding_the_session_boundary() {
-    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
-        std::fs::create_dir_all(root.join("home")).unwrap();
-        command.env("HOME", root.join("home"));
-    }) else {
+    let Some(_) = crate::test_support::isolated_home() else {
         return;
     };
     let manager = crate::application::test_application(crate::config::Config::default());
@@ -221,10 +215,7 @@ async fn deleting_a_profile_removes_its_tree_without_holding_the_session_boundar
 
 #[test]
 fn leftover_profile_creates_and_deletes_are_found_for_the_startup_sweep() {
-    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
-        std::fs::create_dir_all(root.join("home")).unwrap();
-        command.env("HOME", root.join("home"));
-    }) else {
+    let Some(_) = crate::test_support::isolated_home() else {
         return;
     };
     let table = crate::presets::table();

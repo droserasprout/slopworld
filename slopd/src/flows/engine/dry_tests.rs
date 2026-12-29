@@ -3,7 +3,6 @@ use serde_json::json;
 use super::super::harness::{Harness, PROJECT, WAITER};
 use super::*;
 use crate::flows::events::EventKind;
-use crate::flows::store::WaitSpec;
 
 /// Rows in every table of `flows.sqlite3`, by table.
 async fn rows(h: &Harness) -> Vec<(String, i64)> {
@@ -44,14 +43,7 @@ async fn a_dry_run_reports_its_calls_and_touches_nothing() {
     let h = Harness::new();
     // Even a flow that is off can be tried.
     h.host.save("waiter", WAITER, FlowMode::Off);
-    h.exec().wait(
-        "task.wait",
-        WaitSpec::Task {
-            task: "t1".to_owned(),
-            gated: false,
-        },
-        None,
-    );
+    h.exec().wait_for_task("t1");
     let before = rows(&h).await;
 
     let report = h.engine.dry_run(request("waiter", None)).await.unwrap();

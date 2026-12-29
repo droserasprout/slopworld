@@ -141,14 +141,7 @@ async fn a_relevant_event_wakes_a_waiting_run_with_the_event() {
     let h = Harness::new();
     h.read_events().await;
     h.host.save("waiter", WAITER, FlowMode::On);
-    h.exec().wait(
-        "task.wait",
-        WaitSpec::Task {
-            task: "t1".to_owned(),
-            gated: false,
-        },
-        None,
-    );
+    h.exec().wait_for_task("t1");
     let run = h.start("waiter", json!({"wt": "w1"})).await.unwrap().id;
     h.host.workspace.push(
         EventKind::TaskFinished {

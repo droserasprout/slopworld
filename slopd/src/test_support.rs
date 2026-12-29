@@ -34,6 +34,15 @@ pub(crate) fn isolated() -> Option<PathBuf> {
     isolated_with_env(|_, _| {})
 }
 
+/// An isolated run with its own home directory, which is returned.
+pub(crate) fn isolated_home() -> Option<PathBuf> {
+    let root = isolated_with_env(|command, root| {
+        std::fs::create_dir_all(root.join("home")).unwrap();
+        command.env("HOME", root.join("home"));
+    })?;
+    Some(root.join("home"))
+}
+
 /// Configure the child's environment before its test harness or runtime starts threads.
 pub(crate) fn isolated_with_env(
     configure: impl FnOnce(&mut std::process::Command, &std::path::Path),

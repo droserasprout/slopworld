@@ -449,10 +449,7 @@ async fn default_configuration_does_not_poll_any_provider() {
 
 #[test]
 fn a_poller_follows_its_account_when_another_account_logs_out() {
-    let Some(_) = crate::test_support::isolated_with_env(|command, root| {
-        std::fs::create_dir_all(root.join("home")).unwrap();
-        command.env("HOME", root.join("home"));
-    }) else {
+    let Some(_) = crate::test_support::isolated_home() else {
         return;
     };
     let table = crate::presets::Table::builtins();
