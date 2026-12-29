@@ -211,6 +211,8 @@ pub struct Task {
 /// Only the task that launched a hook-enabled worker owns its turns.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub(crate) struct WorkerTurn {
+    #[serde(default)]
+    pub(crate) prompt: String,
     pub(crate) id: String,
     pub(crate) reminded: bool,
     pub(crate) mailbox: bool,
@@ -337,7 +339,10 @@ impl Task {
         if (status.is_terminal() || matches!(status, Status::Checking | Status::Queued))
             && let Some(turn) = &mut self.turn
         {
-            *turn = WorkerTurn::default();
+            *turn = WorkerTurn {
+                prompt: std::mem::take(&mut turn.prompt),
+                ..Default::default()
+            };
         }
         self.set_aside = None;
         self.status = status;

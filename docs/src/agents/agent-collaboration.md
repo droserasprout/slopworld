@@ -26,12 +26,19 @@ Open** in the command palette shows it to you.
 Workers that change files should get their own
 [worktree](../workspace/project-worktrees.md#create-and-use-a-worktree).
 
-A worker is told to run `slopctl task accept`, which prints the task and [how to report on
-it](../reference/slopctl.md#task-commands). Agents also get a
-[briefing](../reference/slopctl.md#agent-briefing) with the house rules, which you can
-[edit](../customization/settings.md#instructions). Claude Code and Codex read it by
-themselves when they start, if the `briefing` app feature is on. Others are told to run
-`slopctl prime`.
+With the Claude Code or Codex `briefing` feature on, the worker starts with your task
+and the project's instructions. Its last message becomes the result. If it asks a
+question, answer with a follow-up and wait on the same task ID for the new answer.
+One-shot workers make a choice and tell you what they assumed.
+
+While the task is open, a turn you steer in the terminal can also supply the result.
+Once the task ends, chatting leaves the answer alone. Interrupting a turn or an API
+error leaves the task open. Claude can pause for background work. After ten idle
+minutes the last message it left becomes the answer.
+
+Other workers and agents receiving delegated tasks use `slopctl task accept` and
+[report explicitly](../reference/slopctl.md#task-commands). You can
+[edit their briefing](../customization/settings.md#instructions).
 
 [Workers and templates](../reference/slopctl.md#workers-and-templates) covers cleanup,
 one-shot workers and retries.

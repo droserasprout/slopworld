@@ -599,6 +599,22 @@ pub(crate) async fn worker_turn(
     Proto(q): Proto<wire::WorkerTurnReq>,
 ) -> ApiResult<wire::WorkerTurnReply> {
     let who = task_participant(&m, &cap, &headers).await?;
+    if q.event == "SessionStart" {
+        let task = m
+            .sessions
+            .task_store()
+            .task_for_async(&who.identity, &q.task)
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        let prompt = task
+            .filter(|task| task.recipient_is(&who.identity))
+            .and_then(|task| task.turn)
+            .map(|turn| turn.prompt);
+        return Ok(Proto(wire::WorkerTurnReply {
+            prompt,
+            retry: None,
+        }));
+    }
     let retry = crate::application::worker_turn::handle(
         &m,
         who,
@@ -610,5 +626,8 @@ pub(crate) async fn worker_turn(
     )
     .await
     .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    Ok(Proto(wire::WorkerTurnReply { retry }))
+    Ok(Proto(wire::WorkerTurnReply {
+        retry,
+        prompt: None,
+    }))
 }

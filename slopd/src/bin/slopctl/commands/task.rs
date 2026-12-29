@@ -769,24 +769,46 @@ mod tests;
 pub(super) fn hook(endpoint: &Endpoint, session: &str, task: Option<&str>) -> Result<(), String> {
     let input: Value =
         serde_json::from_reader(std::io::stdin().lock()).map_err(|e| e.to_string())?;
-    let stop = input.get("hook_event_name").and_then(Value::as_str) == Some("Stop");
-    let mut output = json!({});
-    if let Some(task) = task {
-        let reply = request(
-            endpoint,
-            session,
-            "POST",
-            routes::WORKER_TURN,
-            Some(hook_request(&input, task)),
-        )?;
-        if let Some(reason) = reply.get("retry").and_then(Value::as_str) {
-            output = json!({"decision":"block","reason":reason});
-        }
+    if input.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart")
+        && task.is_none()
+    {
+        return super::prime::run_prime(endpoint, session, false, None);
     }
-    if stop {
-        outln!("{output}");
+    if let Some(text) = hook_output(&input, task, |body| {
+        request(endpoint, session, "POST", routes::WORKER_TURN, Some(body))
+    })? {
+        outln!("{text}");
     }
     Ok(())
+}
+
+fn hook_output(
+    input: &Value,
+    task: Option<&str>,
+    post: impl FnOnce(Value) -> Result<Value, String>,
+) -> Result<Option<String>, String> {
+    let start = input["hook_event_name"] == "SessionStart";
+    if start && input["source"] != "compact" {
+        return Ok(None);
+    }
+    let reply = task
+        .map(|id| post(hook_request(input, id)))
+        .transpose()?
+        .unwrap_or_default();
+    if start {
+        return Ok(reply
+            .get("prompt")
+            .and_then(Value::as_str)
+            .map(str::to_owned));
+    }
+    if input["hook_event_name"] != "Stop" {
+        return Ok(None);
+    }
+    let decision = match reply.get("retry").and_then(Value::as_str) {
+        Some(reason) => json!({"decision":"block","reason":reason}),
+        None => json!({}),
+    };
+    Ok(Some(decision.to_string()))
 }
 
 fn hook_request(input: &Value, task: &str) -> Value {

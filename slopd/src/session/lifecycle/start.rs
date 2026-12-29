@@ -312,7 +312,18 @@ impl SessionRuntime {
     async fn start_inner(self: &Arc<Self>, name: &str, resume: bool) -> Result<()> {
         let terminal = self.terminal_boundary(name).write_owned().await;
         let plan = self.prepare_start(name, resume).await?;
-        self.start_prepared(name, plan, terminal).await
+        let prompt = match crate::application::worker_prompt::initial(self, &plan.session).await {
+            Ok(prompt) => prompt,
+            Err(error) => {
+                self.revoke_failed_start_credential(name).await;
+                return Err(error);
+            }
+        };
+        self.start_prepared(name, plan, terminal).await?;
+        if let Some(text) = prompt {
+            self.queue_delivery(name, text).await;
+        }
+        Ok(())
     }
 
     async fn start_prepared(

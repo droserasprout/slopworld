@@ -156,3 +156,49 @@ fn truncation_keeps_the_marker_inside_the_utf8_byte_limit() {
     assert!(text.ends_with("[Result truncated at 16 KiB]"));
     assert!(text.len() <= MAX_TEXT && text.len() > MAX_TEXT - 4);
 }
+
+#[tokio::test]
+async fn prompt_includes_instructions_checkout_and_only_the_declared_finish_command() {
+    let (app, id) = setup(true).await;
+    let mut task = read(&app, &id).await;
+    let text = crate::application::worker_prompt::compose(
+        &task,
+        Some(("tree".into(), "feature".into())),
+        "Project rules",
+    );
+    assert!(text.starts_with("task\n\nProject rules\n\nYou are in the worktree tree on branch feature. Commit your work there."));
+    assert!(text.contains("ask for it in that message and stop."));
+    assert_eq!(text.matches("slopctl").count(), 1);
+    assert!(text.contains(&command(&task)));
+    task.worker.as_mut().unwrap().durable = false;
+    task.result.clear();
+    let short = crate::application::worker_prompt::compose(&task, None, "");
+    assert!(short.starts_with("task\n\nYour last message"));
+    assert!(short.ends_with("choose and say what you assumed."));
+    assert!(!short.contains("slopctl"));
+}
+
+#[tokio::test]
+async fn restart_skips_the_accepted_prompt_and_compaction_can_still_read_it() {
+    let (app, id) = setup(false).await;
+    let key = id.clone();
+    let accepted = app
+        .sessions
+        .task_store()
+        .run(move |tasks| tasks.accept_worker(&key, "worker", "first prompt".into()))
+        .await
+        .unwrap();
+    assert_eq!(accepted.status, Status::Accepted);
+    let mut session = crate::config::SessionCfg::named("worker");
+    session.task_id = id.clone();
+    session.worker = true;
+    session.state_id = "worker".into();
+    assert!(
+        crate::application::worker_prompt::initial(&app.sessions, &session)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    assert_eq!(read(&app, &id).await.turn.unwrap().prompt, "first prompt");
+}

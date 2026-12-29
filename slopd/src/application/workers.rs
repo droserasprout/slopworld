@@ -768,6 +768,15 @@ impl Workers {
         }
 
         self.launch(&session, durable).await?;
+        let task = if task.turn.is_some() {
+            sessions
+                .task_store()
+                .task_any_async(&task.id)
+                .await?
+                .unwrap_or(task)
+        } else {
+            task
+        };
         Ok((
             WorkerSpawn {
                 task,
@@ -795,9 +804,16 @@ impl Workers {
             return Err(error);
         }
         sessions.announce_sessions().await;
-        sessions
-            .queue_delivery(&session.name, WORKER_PROMPT.into())
-            .await;
+        if sessions
+            .task_store()
+            .task_any_async(&session.task_id)
+            .await?
+            .is_some_and(|task| task.turn.is_none())
+        {
+            sessions
+                .queue_delivery(&session.name, WORKER_PROMPT.into())
+                .await;
+        }
         Ok(())
     }
 
@@ -1135,7 +1151,7 @@ impl Workers {
         }
         let queued = matches!(
             self.app.sessions.task_store().task_any_async(&entry.key.task).await,
-            Ok(Some(task)) if task.status == crate::tasks::Status::Queued
+            Ok(Some(task)) if task.status == crate::tasks::Status::Queued && task.turn.is_none()
         );
         if queued {
             self.app

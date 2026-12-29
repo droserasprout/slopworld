@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- Claude and Codex workers start with the task and project instructions and accept automatically.
+
 - Claude and Codex workers return their last message as the task result.
 - Task lists show the first line of a result.
 - `task wait` warns when a worker sits idle without returning a result.

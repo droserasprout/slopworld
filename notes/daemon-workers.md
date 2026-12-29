@@ -62,9 +62,12 @@ owns the new checkout until the start.
 
 ## First message and briefing
 
-A worker's first message is fixed (`WORKER_PROMPT`) and names one command, `slopctl task
-accept`. The app [`briefing` features](daemon-presets.md#app-features) run `slopctl prime`
-at session start.
+For workers with [turn hooks](agent-tasks.md#worker-turns), `application/worker_prompt.rs`
+composes the task, project instructions, checkout and result instructions. Session start
+accepts only a newly queued launch task, including a direct start under the cap. The task
+record keeps that prompt for compaction. A restart never submits it again.
+
+Other workers get `WORKER_PROMPT`, pointing them to `slopctl task accept`.
 
 `application/briefing.rs` chooses the rules that prime prints, so an agent never reads a
 rule it may not follow. `slopctl` keeps the whole briefing under the size at which Claude
@@ -104,7 +107,7 @@ rechecks authority, task state and run. If readiness is lost there, the follow-u
 instead of waiting again. The foreground command is checked before the paste and before
 Enter, so nothing is typed into a shell after the agent has exited.
 
-The text is delivered as written. A follow-up that reopens a finished task also appends a
+The text is delivered as written. For tasks without turn hooks, reopening also appends a
 fixed notice asking for `accept`, which prints the task and its commands again.
 
 ## When a worker ends

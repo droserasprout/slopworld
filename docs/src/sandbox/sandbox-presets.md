@@ -84,7 +84,7 @@ the CLI's format) merge, objects by key and lists joined, and pass once after
 
 Supplied `codex` and `claude` features:
 
-- `briefing`: runs `slopctl prime` at session start. Codex also gets
+- `briefing`: briefs standing agents and returns a spawned worker’s last message to its sender. Codex also gets
   `--dangerously-bypass-hook-trust`, so every enabled hook in the
   [profile](#agent-configuration) runs unreviewed.
 - `calm-ui`: no decorative motion or spinner tips.

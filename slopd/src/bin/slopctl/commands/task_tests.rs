@@ -92,3 +92,21 @@ fn both_apps_send_the_turn_id_and_claude_reports_background_work() {
     assert_eq!(body["message"], "done");
     assert_eq!(body["background"], false);
 }
+
+#[test]
+fn worker_start_is_silent_and_compaction_restores_the_whole_prompt() {
+    let start = |source: &str| json!({"hook_event_name":"SessionStart","source":source});
+    assert_eq!(
+        hook_output(&start("startup"), Some("task"), |_| panic!()).unwrap(),
+        None
+    );
+    assert_eq!(
+        hook_output(&start("compact"), Some("task"), |body| {
+            assert_eq!(body["task"], "task");
+            Ok(json!({"prompt":"the task\n\nfull instructions"}))
+        })
+        .unwrap()
+        .as_deref(),
+        Some("the task\n\nfull instructions")
+    );
+}

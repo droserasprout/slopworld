@@ -306,6 +306,23 @@ impl Tasks {
         }
         Ok(())
     }
+    /// Persist acceptance and the exact prompt together. The history also
+    /// distinguishes a newly queued spawn from a queued follow-up on restart.
+    pub(crate) fn accept_worker(&mut self, id: &str, who: &str, prompt: String) -> Result<Task> {
+        let entry = self.entry(id).context("Worker task disappeared")?;
+        let mut task = entry.task;
+        ensure!(
+            task.recipient_is(who) && task.status == Status::Queued && task.history.is_empty(),
+            "Worker task changed before launch"
+        );
+        task.turn
+            .as_mut()
+            .context("Worker has no turn hook")?
+            .prompt = prompt;
+        task.record_update(Writer::DAEMON.into(), Status::Accepted, None);
+        self.persist(task, entry.order, &Writer::Daemon)
+    }
+
     /// Hook requests and follow-ups hold exclusive session admission. Keep the
     /// binding across daemon adoption without adding synthetic task updates.
     pub(crate) fn bind_turn(&mut self, id: &str, turn: super::WorkerTurn) -> Result<()> {

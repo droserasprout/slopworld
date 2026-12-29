@@ -529,6 +529,7 @@ message WorkerTurnReq {
 }
 message WorkerTurnReply {
   optional string retry = 1;
+  optional string prompt = 2;
 }
 
 message Task {
