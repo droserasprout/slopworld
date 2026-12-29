@@ -29,6 +29,8 @@ one agent's edit runs in the others' sandboxes but not on the host.
 Conversation state stays private to the agent, and [auto-resume](agent-auto-resume.md) reads
 it there. Codex keeps its thread index in private `/tmp/codex-state` through
 `CODEX_SQLITE_HOME`, because a shared index would list rollouts that this agent cannot open.
+Claude Code's scratch files are private too, in `/tmp/claude-state` through
+`CLAUDE_CODE_TMPDIR`, because a resumed conversation refers to them.
 
 OpenCode's configuration is private and writable, because its background server writes
 `service.json` there. The seed excludes the host's copy of that file, so each agent starts

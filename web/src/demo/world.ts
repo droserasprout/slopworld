@@ -91,7 +91,7 @@ interface BoardList {
 }
 /** Each agent preset's private transcript paths, as its preset lists them. */
 const PRIVATE: Record<string, string[]> = {
-  claude: ["~/.claude/projects", "/tmp/claude-0"],
+  claude: ["~/.claude/projects", "/tmp/claude-state"],
   codex: ["~/.codex/sessions", "~/.codex/archived_sessions"],
 };
 

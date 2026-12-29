@@ -14,9 +14,13 @@ description = "Claude Code configuration and login from a SlopWorld profile; pri
 # Claude Code rewrites ~/.claude.json in place when it is a bind mount; a new profile
 # starts it as `{}`.
 profile = ["~/.claude", "~/.claude.json"]
-# Claude Code stores temporary work in /tmp/claude-0/; keep it across restarts.
-private = ["~/.claude/projects", "/tmp/claude-0"]
+private = ["~/.claude/projects", "/tmp/claude-state"]
 env = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]
+
+# Claude Code keeps scratch files and background output in a `claude-<uid>` directory here,
+# by default in /tmp. A resumed conversation refers to them, so they outlive a restart.
+[sandbox.setenv]
+CLAUDE_CODE_TMPDIR = "/tmp/claude-state"
 
 [[command]]
 name = "claude"
