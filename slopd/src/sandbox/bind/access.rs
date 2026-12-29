@@ -7,9 +7,9 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::config::Config;
 #[cfg(test)]
 use crate::config::ProjectCfg;
-use crate::config::{Config, expand};
 use crate::sandbox::ResolvedMount;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +103,7 @@ pub(super) fn other_projects(
             // Temporary projects live under /tmp, which the sandbox replaces.
             continue;
         }
-        let checkout = expand(&project.dir);
+        let checkout = project.directory();
         if checkout.is_empty() {
             continue;
         }

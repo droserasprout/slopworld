@@ -2,7 +2,7 @@
 //! Application operations retain runtime leases through commit and rollback; session
 //! adapters supply identity reservation, attachments and configuration transactions.
 use crate::config::transactions::{ConfigMutation, PreparedConfigChange};
-use crate::config::{Config, ProjectCfg, check_project, expand, validate_mount_paths};
+use crate::config::{Config, ProjectCfg, check_project, validate_mount_paths};
 use crate::worktrees::{Store, Worktree, WorktreePhase, directories::CreatedDirectories};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
@@ -163,7 +163,7 @@ impl From<crate::config::ProjectCfg> for ProjectView {
         // for them.
         config.flows.clear();
         Self {
-            expanded_dir: crate::config::expand(&config.dir),
+            expanded_dir: config.directory(),
             config,
         }
     }
@@ -337,7 +337,7 @@ impl Projects {
         let mut directories = CreatedDirectories::default();
         if p.name != name {
             crate::config::project_name_component(&p.name)?;
-            let local_root = PathBuf::from(expand(&old_project.dir)).join(".worktrees");
+            let local_root = PathBuf::from(old_project.directory()).join(".worktrees");
             let local_root = local_root.canonicalize().unwrap_or(local_root);
             for (i, w) in store
                 .worktrees

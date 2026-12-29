@@ -1,6 +1,6 @@
 //! Non-interactive host file actions; callers supply an accepted checkout scope.
 use super::{absolute_path, project_action_path};
-use crate::config::{Config, ProjectCfg, SessionCfg, expand};
+use crate::config::{Config, ProjectCfg, SessionCfg};
 use crate::process::{self, CaptureLimits};
 use anyhow::{Result, anyhow, bail};
 use std::time::Duration;
@@ -105,7 +105,7 @@ pub(crate) async fn execute_file_action(
     // File actions execute on the host as user operations.
     // Project scope validates their paths without restricting execution to the project sandbox.
     let argv = crate::sandbox::host_argv(cfg, s, p)?;
-    let output = run_file_action_command(&argv, &expand(&p.dir)).await?;
+    let output = run_file_action_command(&argv, &p.directory()).await?;
     format_file_action_result(
         &output.stdout,
         &output.stderr,

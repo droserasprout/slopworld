@@ -329,6 +329,7 @@ pub(crate) fn trust_folder(
     presets: &[&SandboxPreset],
     environment: &crate::desktop::Environment,
     folder: &str,
+    worktree_root: Option<&Path>,
 ) -> Result<()> {
     let Some(preset) = presets
         .iter()
@@ -343,13 +344,15 @@ pub(crate) fn trust_folder(
         return Ok(());
     };
     let state = path_in(&dir("claude", name_of(s))?, &host)?;
-    trust_folder_in_state(&state, &trust_key(folder))
+    trust_folder_in_state(&state, &trust_key(folder, worktree_root))
 }
 
 /// The folder Claude checks. It keys trust on its physical working directory, so resolve
-/// links and trailing slashes. Temporary projects share one entry for their root (parents
-/// count): one write in total, where an entry per errand would grow the file forever.
-fn trust_key(folder: &str) -> String {
+/// links and trailing slashes. Parents count, so temporary projects share one entry for their
+/// root and a project's worktrees one for theirs. Another Claude of the profile can rewrite
+/// the file from an older copy and drop a new entry; a shared one is written once, not at
+/// every launch, and an entry per errand or worktree would grow the file forever.
+fn trust_key(folder: &str, worktree_root: Option<&Path>) -> String {
     let physical = |path: &str| {
         std::fs::canonicalize(path)
             .map(|path| path.to_string_lossy().into_owned())
@@ -357,11 +360,13 @@ fn trust_key(folder: &str) -> String {
     };
     let folder = physical(folder);
     let temp_root = physical(crate::paths::TEMP_ROOT);
-    if Path::new(&folder).starts_with(&temp_root) {
-        temp_root
-    } else {
-        folder
-    }
+    let worktree_root = worktree_root.map(|root| physical(&root.to_string_lossy()));
+    // A registered checkout can live outside the project's worktree root.
+    [Some(temp_root), worktree_root]
+        .into_iter()
+        .flatten()
+        .find(|root| Path::new(&folder).starts_with(root))
+        .unwrap_or(folder)
 }
 
 /// Set `projects[folder].hasTrustDialogAccepted` unless the folder or a parent is trusted.

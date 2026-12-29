@@ -47,7 +47,7 @@ pub(crate) fn prepare_prompt(
         .filter(|b| b.kind == crate::config::LibraryItemKind::Prompt)
         .ok_or_else(|| anyhow!("no such prompt: {prompt}"))?;
     let command = cfg.command_of(s);
-    let directory = crate::config::expand(&p.dir);
+    let directory = p.directory();
     let vars = PromptVars {
         agent: &s.name,
         project: &p.name,

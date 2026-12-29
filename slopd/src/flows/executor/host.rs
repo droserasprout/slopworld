@@ -157,7 +157,7 @@ async fn run(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execute
             .map_err(|error| anyhow!("timeout: {error:#}"))?;
     let project = project(app, ctx).await?;
     let cwd = match args.cwd.as_deref() {
-        None | Some("") => PathBuf::from(crate::config::expand(&project.dir)),
+        None | Some("") => PathBuf::from(project.directory()),
         Some(selector) => PathBuf::from(record(app, &project, selector)?.path),
     };
     let mut command = tokio::process::Command::new(program);

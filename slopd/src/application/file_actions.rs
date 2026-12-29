@@ -39,7 +39,7 @@ impl FileActions {
             let project = cfg
                 .project(&request.project)
                 .ok_or_else(|| anyhow!("missing project"))?;
-            crate::config::expand(&project.dir)
+            project.directory()
         };
         // A dropped request must not kill git mid-commit: hooks that stash or hold locks
         // would leave the checkout half-done. The client sees the outcome on the next

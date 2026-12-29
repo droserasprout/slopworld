@@ -72,7 +72,7 @@ fn link_worktrees(
     let main = WorktreeTarget {
         id: "main".into(),
         name: "main".into(),
-        path: crate::config::expand(&project.dir),
+        path: project.directory(),
         head: ReviewHead::Unavailable,
     };
     let records = app.workspace.configuration.records.worktrees().worktrees;

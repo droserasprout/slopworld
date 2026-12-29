@@ -123,7 +123,7 @@ impl Worktrees {
                     id: "main".into(),
                     project_id: p.id.clone(),
                     name: "main".into(),
-                    path: expand(&p.dir),
+                    path: p.directory(),
                     phase: WorktreePhase::Ready,
                     ..Default::default()
                 },
@@ -279,7 +279,7 @@ impl Worktrees {
             .project(&q.project)
             .cloned()
             .ok_or_else(|| anyhow!("no project {}", q.project))?;
-        let root = PathBuf::from(expand(&project.dir)).canonicalize()?;
+        let root = PathBuf::from(project.directory()).canonicalize()?;
         let repository = git(
             &root,
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -398,7 +398,7 @@ impl Worktrees {
         // the project has a record, would file this checkout under another repository.
         let inspected = &prepared.project;
         let same_place = |p: &ProjectCfg| {
-            expand(&p.dir) == expand(&inspected.dir)
+            p.directory() == inspected.directory()
                 && crate::worktrees::project_root(p) == crate::worktrees::project_root(inspected)
         };
         if !cfg
@@ -816,7 +816,7 @@ impl Worktrees {
             .sessions
             .resolve_worktree(project, &selected)
             .await?;
-        Ok(PathBuf::from(expand(&project.dir)))
+        Ok(PathBuf::from(project.directory()))
     }
 
     pub(crate) async fn create_worktree(&self, q: WorktreeRequest) -> Result<Worktree> {

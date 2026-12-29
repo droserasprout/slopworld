@@ -42,7 +42,7 @@ impl Launches {
             let project = project_path
                 .as_ref()
                 .ok_or_else(|| anyhow!("Project {:?} does not exist.", selection.project_name))?;
-            let path = crate::config::expand(&project.dir);
+            let path = project.directory();
             self.host_records
                 .remember(&self.sessions, &slot.name, &slot.project, &path)
                 .await?;

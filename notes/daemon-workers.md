@@ -80,7 +80,9 @@ it unsubmitted.
 A trust dialog would block an unattended start. For a direct Codex command,
 `sandbox/codex.rs` passes trust for the allocated path at launch and edits no configuration.
 Claude has no such option, so every sandboxed launch with the Claude profile marks the
-project folder trusted in the profile's `.claude.json` (`profiles::trust_folder`).
+project folder trusted in the profile's `.claude.json` (`profiles::trust_folder`). A running
+Claude can rewrite that file from an older copy and drop a new entry. A project's worktrees
+therefore share one entry for their root, which later launches find and do not write again.
 
 ## Never type into a dialog
 

@@ -13,7 +13,7 @@
 use crate::application::Application;
 use crate::application::boards::LandingCard;
 use crate::application::worktrees::Admission;
-use crate::config::{ProjectCfg, expand};
+use crate::config::ProjectCfg;
 use crate::worktrees::land::{self, GitCall, GitLog, LandCommit, Observation, PATH_LIMIT};
 use crate::worktrees::{LandedTip, Worktree, WorktreePhase};
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -897,7 +897,7 @@ impl Landing {
             .into_iter()
             .find(|w| w.id == id && w.project_id == project.id && !project.id.is_empty())
             .ok_or_else(|| anyhow!("no worktree {selector} in project {}", project.name))?;
-        let checkout = PathBuf::from(expand(&project.dir));
+        let checkout = PathBuf::from(project.directory());
         Ok(Selected {
             project,
             worktree,

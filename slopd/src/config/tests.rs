@@ -701,3 +701,21 @@ fn a_shell_name_runs_that_shell_without_a_preset() {
     };
     assert_eq!(cfg.command_of(&unknown), "");
 }
+
+#[test]
+fn a_selected_worktree_directory_is_literal_while_a_configured_one_expands() {
+    let configured = ProjectCfg::at("repo", "~/repo");
+    let home = dirs::home_dir().unwrap().join("repo");
+    assert_eq!(configured.directory(), home.to_string_lossy());
+
+    // What `worktrees::resolution` hands to a launch: a recorded path, never an expression.
+    let selected = ProjectCfg {
+        worktree_repository: Some("/srv/app/.git".into()),
+        ..ProjectCfg::at("repo", "/srv/app/.worktrees/a$HOME")
+    };
+    assert_eq!(selected.directory(), "/srv/app/.worktrees/a$HOME");
+    assert_eq!(
+        super::mount_target(&selected, "target"),
+        "/srv/app/.worktrees/a$HOME/target"
+    );
+}

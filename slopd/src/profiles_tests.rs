@@ -451,12 +451,30 @@ fn trust_is_keyed_on_the_physical_folder_and_shared_by_temporary_projects() {
     std::os::unix::fs::symlink(&real, root.join("link")).unwrap();
     let real = std::fs::canonicalize(&real).unwrap();
     let real = real.to_str().unwrap();
-    assert_eq!(trust_key(root.join("link").to_str().unwrap()), real);
-    assert_eq!(trust_key(&format!("{real}/")), real);
+    assert_eq!(trust_key(root.join("link").to_str().unwrap(), None), real);
+    assert_eq!(trust_key(&format!("{real}/"), None), real);
     // A temporary project is covered by its root, so errands never add entries.
     let temp = crate::paths::temp_dir("errand");
     let temp_root = std::fs::canonicalize(crate::paths::TEMP_ROOT)
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| crate::paths::TEMP_ROOT.to_owned());
-    assert_eq!(trust_key(&temp), temp_root);
+    assert_eq!(trust_key(&temp, None), temp_root);
+}
+
+#[test]
+fn worktrees_of_a_project_share_one_trust_entry() {
+    let root = crate::test_support::fixture("profile-trust-key");
+    let worktrees = root.join("app/.worktrees");
+    let elsewhere = root.join("elsewhere");
+    for dir in [&worktrees.join("one"), &worktrees.join("two"), &elsewhere] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let physical = |path: &Path| path.canonicalize().unwrap().to_string_lossy().into_owned();
+    let key = |path: &Path, root| trust_key(&path.to_string_lossy(), root);
+    let shared = physical(&worktrees);
+    assert_eq!(key(&worktrees.join("one"), Some(&worktrees)), shared);
+    assert_eq!(key(&worktrees.join("two"), Some(&worktrees)), shared);
+    // A checkout registered from another place is trusted on its own, as is a main checkout.
+    assert_eq!(key(&elsewhere, Some(&worktrees)), physical(&elsewhere));
+    assert_eq!(key(&root.join("app"), None), physical(&root.join("app")));
 }

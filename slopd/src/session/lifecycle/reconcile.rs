@@ -143,10 +143,11 @@ impl SessionRuntime {
             };
             let path = if tab.path.trim().is_empty() {
                 cfg.project(&tab.project)
-                    .map(|p| crate::config::expand(&p.dir))
+                    .map(|p| p.directory())
                     .unwrap_or_default()
             } else {
-                crate::config::expand(&tab.path)
+                // Saved from a shell's reported directory: `$` belongs to the name.
+                crate::config::expand_home(&tab.path)
             };
             if let Some(l) = live.get_mut(&tab.name) {
                 if !l.role.is_host() {

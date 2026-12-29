@@ -263,7 +263,7 @@ pub(crate) fn validate(project: &ProjectCfg, mount: &Mount) -> Result<PathBuf> {
     if let Some(what) = super::refused(&value) {
         bail!("cache source reaches {what}");
     }
-    if super::paths::overlaps(&value, &expand(&project.dir)) {
+    if super::paths::overlaps(&value, &project.directory()) {
         bail!("cache source must be outside the project checkout");
     }
     let worktrees = if project.worktree_root.is_empty() {

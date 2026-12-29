@@ -112,9 +112,9 @@ impl SessionRuntime {
             ),
         };
         let dir = if role.is_host() && !host_path.trim().is_empty() {
-            let remembered = expand(&host_path);
-            if std::path::Path::new(&remembered).is_dir() {
-                remembered
+            // The path a shell reported or reconciliation expanded: a literal one, `$` included.
+            if std::path::Path::new(&host_path).is_dir() {
+                host_path
             } else {
                 prepare_project_dir(&project)?
             }
@@ -498,7 +498,7 @@ impl SessionRuntime {
 
 /// Create temporary project directories and check the launch path.
 pub(in crate::session) fn prepare_project_dir(project: &ProjectCfg) -> Result<String> {
-    let dir = expand(&project.dir);
+    let dir = project.directory();
     if project.temp {
         std::fs::create_dir_all(&dir)
             .with_context(|| format!("The daemon could not create project directory {dir}."))?;

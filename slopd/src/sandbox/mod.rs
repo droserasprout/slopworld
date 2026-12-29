@@ -91,6 +91,14 @@ pub(crate) async fn prepare_launch_in(
     .context("launch preparation task failed")?
 }
 
+/// Where the project of a selected worktree keeps its worktrees. Read from the configured
+/// project: the resolved one names the checkout as its directory.
+pub(crate) fn worktree_root(cfg: &Config, selected: &ProjectCfg) -> Option<std::path::PathBuf> {
+    selected.worktree_repository.as_ref()?;
+    cfg.project(&selected.name)
+        .map(crate::worktrees::project_root)
+}
+
 fn prepare_launch_blocking(
     cfg: &Config,
     s: &SessionCfg,
@@ -102,7 +110,13 @@ fn prepare_launch_blocking(
     let presets = presets_with_environment(cfg, s, p, table, environment)?;
     network::prepare(cfg, s, p, &presets, environment)?;
     // Delivery refuses to type into Claude's trust question; this keeps it from appearing.
-    if let Err(error) = crate::profiles::trust_folder(s, &presets, environment, &expand(&p.dir)) {
+    if let Err(error) = crate::profiles::trust_folder(
+        s,
+        &presets,
+        environment,
+        &p.directory(),
+        worktree_root(cfg, p).as_deref(),
+    ) {
         tracing::warn!(session = %s.name, "could not record folder trust in the Claude profile: {error:#}");
     }
     let plan = build_plan(cfg, s, p, &presets, worktrees, environment)?;
@@ -132,7 +146,7 @@ pub(crate) fn build_plan(
         agent_argv.first().is_some_and(|arg| !arg.is_empty()),
         "agent command has no executable"
     );
-    let dir = expand(&p.dir);
+    let dir = p.directory();
     if s.worker {
         codex::trust_workspace(&mut agent_argv, &dir);
     }
@@ -226,7 +240,7 @@ pub(crate) fn build_check_plan(
     anyhow::ensure!(!command.trim().is_empty(), "the check has no command");
     let dns = cfg.dns_of(s, p);
     let agent_shell = agent_shell_path(cfg)?;
-    let dir = expand(&p.dir);
+    let dir = p.directory();
     let home = dirs::home_dir()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| "/root".into());

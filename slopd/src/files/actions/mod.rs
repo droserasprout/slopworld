@@ -1,7 +1,7 @@
 //! File-action path containment and terminal holding; execution owns bounded host commands.
 //! Clients prepare command templates once; daemon entry points preserve prepared command text.
 pub(crate) mod execution;
-use crate::config::{ProjectCfg, expand, normalize_path};
+use crate::config::{ProjectCfg, normalize_path};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 
@@ -15,7 +15,7 @@ pub(crate) fn absolute_path(raw: &str) -> Result<PathBuf> {
 
 /// The project directory is a configuration expression and expands like other config paths.
 fn project_root(project: &ProjectCfg) -> Result<PathBuf> {
-    let dir = expand(&project.dir);
+    let dir = project.directory();
     if dir.trim().is_empty() {
         bail!("Project {:?} has no directory.", project.name);
     }

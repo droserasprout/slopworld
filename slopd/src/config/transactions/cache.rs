@@ -101,7 +101,7 @@ fn remove_obsolete_links(
         }
         let mut retired = project.clone();
         retired.mounts = obsolete;
-        let main = PathBuf::from(expand(&project.dir));
+        let main = PathBuf::from(project.directory());
         if main.is_dir() {
             removed.extend(cache::remove_links(&retired, &main)?);
         }
@@ -157,7 +157,7 @@ fn reconcile_project_links(
         if !project.mounts.iter().any(is_relative_cache) || links_unchanged(old, project, relink) {
             continue;
         }
-        let main = PathBuf::from(expand(&project.dir));
+        let main = PathBuf::from(project.directory());
         if main.is_dir() {
             reconcile_checkout_links(project, &main, added)?;
         }

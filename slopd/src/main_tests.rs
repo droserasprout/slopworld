@@ -707,6 +707,29 @@ fn fetch_mode(destination: &str) -> &'static str {
 }
 
 /// Follow-ups need the root generation `auth` attaches; without it this is 401, not 404.
+/// The label of a second paired browser, which is never the caller's own.
+const OTHER_BROWSER: &str = "other phone";
+
+async fn pair_other_browser(owner: &application::Application, generation: u64) {
+    let browsers = &owner.services.browser_sessions;
+    let (_, root_token) = owner.config_authority.root_identity().await;
+    let code = browsers.mint(generation).unwrap();
+    browsers
+        .exchange(generation, &root_token, &code, OTHER_BROWSER)
+        .unwrap();
+}
+
+fn own_session_id(
+    browsers: &application::browser_sessions::BrowserSessions,
+    generation: u64,
+) -> String {
+    let sessions = browsers.list(generation).unwrap();
+    let own = sessions
+        .into_iter()
+        .find(|session| session.label != OTHER_BROWSER);
+    own.unwrap().id
+}
+
 async fn assert_browser_followups_are_admitted_as_root(
     app: &axum::Router,
     address: std::net::SocketAddr,
@@ -759,7 +782,10 @@ async fn assert_browser_followups_are_admitted_as_root(
                 .await
                 .unwrap();
             let listed = wire::BrowserSessions::decode(body).unwrap().sessions;
-            assert_eq!(listed.iter().filter(|session| session.current).count(), 1);
+            let current: Vec<_> = listed.iter().filter(|session| session.current).collect();
+            assert_eq!(listed.len(), 2);
+            assert_eq!(current.len(), 1);
+            assert_ne!(current[0].label, OTHER_BROWSER);
         }
     }
 }
@@ -979,11 +1005,12 @@ async fn pairing_authenticates_http_and_same_origin_sockets_until_revoked() {
         .unwrap();
     assert!(socket.next().await.unwrap().unwrap().is_binary());
 
+    pair_other_browser(&owner, generation).await;
     assert_browser_followups_are_admitted_as_root(&app, address, &origin, &cookie, &proof).await;
 
-    let sessions = browsers.list(generation).unwrap();
+    let own = own_session_id(browsers, generation);
     assert_eq!(
-        browsers.revoke(generation, &sessions.first().unwrap().id),
+        browsers.revoke(generation, &own),
         crate::application::browser_sessions::Revocation::Revoked
     );
     tokio::time::timeout(std::time::Duration::from_secs(20), async {

@@ -82,7 +82,7 @@ use validation::{free_name, free_project_name, slug};
 #[cfg(test)]
 use input::INPUT_BATCH;
 
-use crate::config::{Config, NetworkMode, ProjectCfg, SessionCfg, expand};
+use crate::config::{Config, NetworkMode, ProjectCfg, SessionCfg};
 use crate::emu::{Frame, SessionEmu};
 use crate::tmux::Tmux;
 

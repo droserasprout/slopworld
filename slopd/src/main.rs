@@ -159,7 +159,7 @@ async fn run() -> Result<()> {
         .projects
         .iter()
         .filter(|project| !project.dir.is_empty())
-        .map(|project| std::path::PathBuf::from(crate::config::expand(&project.dir)))
+        .map(|project| std::path::PathBuf::from(project.directory()))
         .collect();
     let bind = cfg.daemon.bind.clone();
     let listener = storage::startup::serving_listener(reservations, &bind).await?;

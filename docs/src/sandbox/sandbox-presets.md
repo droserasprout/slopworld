@@ -171,7 +171,7 @@ prompts, MCP servers, hooks and notify commands; hooks run inside each agent's
 sandbox. Give an agent its own profile to isolate it.
 
 Claude launches mark their project trusted in the profile's `~/.claude.json`
-(temporary projects share `/tmp/slopworld`); startup prompts wait for the composer.
+(a project's worktrees share one entry, and temporary projects share `/tmp/slopworld`); startup prompts wait for the composer.
 Conversations stay private per agent: `~/.claude/projects` (with default auto
 memory), `~/.codex/sessions`, `~/.codex/archived_sessions` and the thread index
 (`CODEX_SQLITE_HOME`).

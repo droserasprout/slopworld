@@ -1835,3 +1835,62 @@ async fn recovery_settles_relocations_with_one_tree_and_forced_removal_forgets_t
     .unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn a_checkout_with_a_dollar_in_its_path_launches_where_it_is() {
+    use crate::config::{Config, ProjectCfg, SessionCfg};
+    let root = repo();
+    let checkout = root.with_extension("a$HOME");
+    crate::test_support::run_git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "feature",
+            checkout.to_str().unwrap(),
+        ],
+    );
+    let project = ProjectCfg {
+        id: uuid::Uuid::new_v4().to_string(),
+        ..ProjectCfg::at("repo", root.to_string_lossy().into_owned())
+    };
+    let store = Store {
+        worktrees: vec![Worktree {
+            id: "0123456789abcdef".into(),
+            project_id: project.id.clone(),
+            name: "dollar".into(),
+            path: checkout.to_string_lossy().into_owned(),
+            repository: root.join(".git").to_string_lossy().into_owned(),
+            phase: WorktreePhase::Ready,
+            ..Default::default()
+        }],
+    };
+    let selected = resolution::resolve(&store, &project, "0123456789abcdef")
+        .await
+        .unwrap();
+    let cfg = Config {
+        projects: vec![project],
+        ..Default::default()
+    };
+    let session = SessionCfg {
+        cmd: Some("/usr/bin/true".into()),
+        ..SessionCfg::named("worker").in_project("repo")
+    };
+    let args = crate::sandbox::build_argv(&cfg, &session, &selected).unwrap();
+    let path = checkout.to_str().unwrap();
+    assert!(
+        args.windows(3)
+            .any(|v| v[0] == "--bind" && v[1] == path && v[2] == path),
+        "{args:?}"
+    );
+    // Trust covers the project's worktrees, not a folder inside this checkout.
+    assert_eq!(
+        crate::sandbox::worktree_root(&cfg, &selected),
+        Some(root.join(".worktrees"))
+    );
+    assert_eq!(crate::sandbox::worktree_root(&cfg, &cfg.projects[0]), None);
+    std::fs::remove_dir_all(root).unwrap();
+    std::fs::remove_dir_all(checkout).unwrap();
+}

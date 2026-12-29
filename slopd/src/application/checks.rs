@@ -11,7 +11,7 @@ use super::{Application, flow_events};
 use crate::checks::runner::{self, Ended, Job};
 use crate::checks::store::Store;
 use crate::checks::{CheckRun, RunStatus, TAIL_BYTES, Trigger, tree};
-use crate::config::{CheckCfg, ProjectCfg, expand};
+use crate::config::{CheckCfg, ProjectCfg};
 use crate::flows::events::{Actor, EventKind};
 use crate::worktrees::{Worktree, WorktreePhase};
 use anyhow::{Result, anyhow, bail};
@@ -157,7 +157,7 @@ impl Checks {
             bail!("project {} has no check {name}", target.project.name);
         }
         let changed = tree::changed_paths(
-            Path::new(&expand(&target.project.dir)),
+            Path::new(&target.project.directory()),
             Path::new(&target.worktree.path),
         )
         .await?;

@@ -171,7 +171,7 @@ pub(crate) fn mount_target(project: &ProjectCfg, raw: &str) -> String {
     let path = if std::path::Path::new(&expanded).is_absolute() {
         std::path::PathBuf::from(expanded)
     } else {
-        std::path::Path::new(&expand(&project.dir)).join(expanded)
+        std::path::Path::new(&project.directory()).join(expanded)
     };
     normalize_path(&path).to_string_lossy().into_owned()
 }

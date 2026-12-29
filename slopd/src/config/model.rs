@@ -83,6 +83,18 @@ pub struct ProjectCfg {
     pub flows: std::collections::BTreeMap<String, super::FlowSettingsCfg>,
 }
 
+impl ProjectCfg {
+    /// The project's directory on disk. The configured `dir` is an expression with `~` and
+    /// variables; a selected worktree brings a recorded path, where `$` is a name character.
+    pub(crate) fn directory(&self) -> String {
+        if self.worktree_repository.is_some() {
+            self.dir.clone()
+        } else {
+            super::expand(&self.dir)
+        }
+    }
+}
+
 /// The finish gate (SW-518): a worker's finish runs the needed checks on its worktree,
 /// and failures go back to the same worker up to `retries` times.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

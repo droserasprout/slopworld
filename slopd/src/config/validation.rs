@@ -159,7 +159,7 @@ fn validate_hidden_mount(project: &ProjectCfg, mount: &super::Mount) -> Result<s
         );
     }
     let target = std::path::PathBuf::from(mount_target(project, &mount.to));
-    let dir = std::path::PathBuf::from(super::expand(&project.dir));
+    let dir = std::path::PathBuf::from(project.directory());
     let home = dirs::home_dir();
     if !target.is_absolute()
         || target == Path::new("/")
@@ -261,7 +261,7 @@ pub(crate) fn validate_mount_paths(project: &ProjectCfg) -> Result<()> {
             }
             relative_cache_targets.push(target.to_path_buf());
         }
-        let primary = std::path::PathBuf::from(super::expand(&project.dir));
+        let primary = std::path::PathBuf::from(project.directory());
         if cache {
             crate::sandbox::cache::validate(project, mount)?;
             if target == primary || target.components().any(|c| c.as_os_str() == ".git") {
@@ -528,7 +528,7 @@ pub(crate) fn check_project(p: &ProjectCfg) -> Result<()> {
     if p.dir.trim().is_empty() {
         bail!("Set a directory for project {:?}.", p.name);
     }
-    let dir = super::expand(&p.dir);
+    let dir = p.directory();
     if let Some(what) = crate::sandbox::refused(&dir) {
         bail!(
             "Project {:?} cannot use directory {dir}. The path overlaps a protected location: {what}.",

@@ -179,7 +179,7 @@ pub(crate) async fn allocate(root: &Path, path: &Path, branch: &str, base: &str)
 /// Explicit roots retain their project-name subdivision for shared storage.
 pub(crate) fn project_root(project: &crate::config::ProjectCfg) -> PathBuf {
     if project.worktree_root.is_empty() {
-        PathBuf::from(crate::config::expand(&project.dir)).join(".worktrees")
+        PathBuf::from(project.directory()).join(".worktrees")
     } else {
         PathBuf::from(crate::config::expand(&project.worktree_root)).join(&project.name)
     }

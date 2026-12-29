@@ -43,7 +43,7 @@ pub(crate) fn selected_id(store: &Store, p: &ProjectCfg, selector: &str) -> Resu
 }
 pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<ProjectCfg> {
     if id.is_empty() || id == "main" {
-        super::validated_metadata_paths(Path::new(&expand(&p.dir)), None)?;
+        super::validated_metadata_paths(Path::new(&p.directory()), None)?;
         let mut primary = p.clone();
         primary.worktree_repository = None;
         return Ok(primary);
@@ -54,7 +54,7 @@ pub(crate) async fn resolve(store: &Store, p: &ProjectCfg, id: &str) -> Result<P
         .find(|w| w.id == id && w.project_id == p.id && !p.id.is_empty())
         .ok_or_else(|| anyhow!("no worktree {id} in project {}", p.name))?;
     verify_checkout(w).await?;
-    let original = std::path::PathBuf::from(expand(&p.dir)).canonicalize()?;
+    let original = std::path::PathBuf::from(p.directory()).canonicalize()?;
     for mount in &p.mounts {
         // The sandbox expands destinations, so `~/...` and `$HOME/...` are absolute too.
         let fixed_in_original = Path::new(&expand(&mount.to)).is_absolute()
