@@ -279,6 +279,14 @@ const notificationsSearch: readonly SearchEntry[] = [
     keywords: ["alert", "notify"],
   },
   {
+    label: "Flow run failed: in the workspace",
+    keywords: ["alert", "notify", "error"],
+  },
+  {
+    label: "Flow run failed: system notification",
+    keywords: ["alert", "notify", "error"],
+  },
+  {
     label: "Minimum turn length before notifying (seconds)",
     keywords: ["threshold", "delay"],
   },
