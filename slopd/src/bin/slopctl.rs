@@ -46,7 +46,7 @@ const TASK_WAIT_INTERVAL: Duration = Duration::from_secs(1);
 enum Failure {
     Usage(StyledStr),
     Run(StyledStr),
-    /// A command's own exit status (`decision wait`).
+    /// A command's own exit status (`decision wait`, `task wait`).
     Status(u8, StyledStr),
 }
 

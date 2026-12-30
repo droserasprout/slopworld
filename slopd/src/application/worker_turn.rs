@@ -7,6 +7,14 @@ use anyhow::{Context, Result, ensure};
 use std::time::Duration;
 
 const IDLE_MS: u64 = 600_000;
+/// Idle time after which a worker without a result gets a warning.
+const WARN_MS: u64 = 30_000;
+/// The same for a worker that has not taken its prompt yet: a slow start also looks idle.
+const START_MS: u64 = 300_000;
+/// Commands named in the question about those a turn left running.
+const MAX_COMMANDS: usize = 5;
+/// Longest provider error kept on a task, in characters.
+const MAX_ERROR: usize = 400;
 /// Longest last message kept as a result, in bytes: room for a long report, not for pasted logs.
 const MAX_RESULT: usize = 64 * 1024;
 
@@ -30,6 +38,28 @@ fn bounded(message: String) -> String {
     let (start, _) = message.split_at(message.floor_char_boundary(half));
     let (_, end) = message.split_at(message.ceil_char_boundary(message.len() - half));
     format!("{start}{CUT}{end}")
+}
+
+/// One line that names a provider error, as `rate_limit: API Error: ...`.
+fn provider_error(kind: &str, message: &str) -> String {
+    let words = |text: &str| {
+        text.split(|c: char| c.is_whitespace() || c.is_control())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let line = match (words(kind), words(message)) {
+        (kind, message) if message.is_empty() => kind,
+        (kind, message) if kind.is_empty() => message,
+        (kind, message) => format!("{kind}: {message}"),
+    };
+    if line.is_empty() {
+        return "no details".into();
+    }
+    match line.char_indices().nth(MAX_ERROR) {
+        Some((cut, _)) => format!("{}…", line.split_at(cut).0),
+        None => line,
+    }
 }
 
 pub(crate) fn command(task: &Task) -> String {
@@ -70,6 +100,8 @@ pub(crate) async fn handle(
         message,
         background,
         delivery,
+        error,
+        running,
     } = request;
     let Some(task) = app
         .sessions
@@ -87,28 +119,43 @@ pub(crate) async fn handle(
         "Missing or invalid worker turn ID"
     );
     let mut turn = task.turn.clone().context("Missing worker turn")?;
-    // A lost reply can replay the same hook. Preserve mailbox exclusion and
-    // replay a field reminder without spending the worker's second attempt.
+    // A lost reply can replay the same hook. Preserve mailbox exclusion and repeat the
+    // answer without spending the worker's second attempt.
     ensure!(delivery.len() <= 64, "Invalid hook delivery ID");
     if !delivery.is_empty() && turn.delivery == delivery {
-        return Ok(
-            (event == "Stop" && turn.reminded && turn.pending.is_none()).then(|| reminder(&task))
-        );
+        return Ok(turn.reply);
     }
     turn.delivery = delivery;
+    turn.reply = None;
     match event.as_str() {
         "UserPromptSubmit" => {
-            if turn.mailbox {
+            // A turn that finished background work started is not the follow-up a mailbox
+            // exclusion waits for.
+            if turn.mailbox && !background {
                 turn.mailbox = false;
                 turn.id.clear();
             } else {
+                // A prompt that steers the running turn does not give it a second question.
+                turn.asked &= turn.id == turn_id;
                 turn.id = turn_id;
             }
             turn.pending = None;
+            turn.error = None;
             save(app, &task, turn).await?;
         }
         "Stop" if turn.id == turn_id => {
             let message = bounded(message);
+            turn.error = None;
+            // Codex does not wake up when a command ends, so ask once per turn. The turn goes
+            // on, so its message is not an answer yet.
+            if !running.is_empty() && !turn.asked {
+                turn.asked = true;
+                turn.pending = None;
+                turn.reply = Some(still_running(&task, &running));
+                let reply = turn.reply.clone();
+                save(app, &task, turn).await?;
+                return Ok(reply);
+            }
             if !background {
                 return complete(app, &task, turn, who, message).await;
             }
@@ -117,9 +164,40 @@ pub(crate) async fn handle(
             save(app, &task, turn.clone()).await?;
             watch(app, task.id, turn.stopped_ms);
         }
+        // The turn is over without an answer, and what an earlier one said while it waited for
+        // background work is none either. Keep the task open for a follow-up.
+        "StopFailure" if turn.id == turn_id => {
+            turn.pending = None;
+            turn.error = Some(provider_error(&error, &message));
+            save(app, &task, turn).await?;
+        }
         _ => {}
     }
     Ok(None)
+}
+
+fn still_running(task: &Task, commands: &[String]) -> String {
+    let mut names = commands
+        .iter()
+        .take(MAX_COMMANDS)
+        .map(|command| format!("`{command}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = commands.len().saturating_sub(MAX_COMMANDS);
+    if more > 0 {
+        names.push_str(&format!(" and {more} more"));
+    }
+    // A declared result comes with the finish command instead.
+    let repeat = if task.result.is_empty() {
+        " Your last message is the result, so give it in full again."
+    } else {
+        ""
+    };
+    format!(
+        "Commands from this session still run in the background: {names}. If your result needs \
+         their output, wait for them now: nothing wakes you when they end. Otherwise end your \
+         turn again and leave them running.{repeat}"
+    )
 }
 
 fn reminder(task: &Task) -> String {
@@ -147,8 +225,10 @@ async fn complete(
     } else {
         turn.reminded = true;
         turn.pending = None;
+        turn.reply = Some(reminder(task));
+        let reply = turn.reply.clone();
         save(app, task, turn).await?;
-        return Ok(Some(reminder(task)));
+        return Ok(reply);
     };
     let id = task.id.clone();
     let saved = app
@@ -174,16 +254,58 @@ async fn idle_since(app: &Application, task: &Task) -> Option<u64> {
     app.sessions.worker_idle_since(&task.to_id, &task.id).await
 }
 
-pub(crate) async fn warning(app: &Application, task: &Task) -> Option<String> {
+/// What a reader of an open task should know about its idle worker.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Warning {
+    pub(crate) text: String,
+    /// No result will come by itself, so a wait on the task should end.
+    pub(crate) stalled: bool,
+}
+
+/// The worker left an answer that becomes the result unless background work brings a newer one.
+pub(crate) fn paused(task: &Task) -> bool {
+    open(task)
+        && task
+            .turn
+            .as_ref()
+            .is_some_and(|turn| turn.pending.is_some())
+}
+
+/// Whether a wait on the task cannot end by itself. A paused worker's can, even when its
+/// background work opened the dialog that holds it.
+pub(crate) fn stalled(task: &Task, warning: Option<&Warning>, held: bool) -> bool {
+    warning.is_some_and(|warning| warning.stalled) || (held && !paused(task))
+}
+
+pub(crate) async fn warning(app: &Application, task: &Task) -> Option<Warning> {
     if !open(task) {
         return None;
     }
     let since = idle_since(app, task).await?;
-    if task.turn.as_ref()?.pending.is_some() {
-        return Some("worker paused for background work".into());
+    idle_warning(task, since, crate::clock::unix_ms())
+}
+
+fn idle_warning(task: &Task, since: u64, now: u64) -> Option<Warning> {
+    let turn = task.turn.as_ref()?;
+    if paused(task) {
+        return Some(Warning {
+            text: "worker paused for background work".into(),
+            stalled: false,
+        });
     }
-    (crate::clock::unix_ms().saturating_sub(since.max(task.updated_ms)) >= 30_000)
-        .then(|| "worker idle without a result, check its terminal or send a follow-up".into())
+    // The app said that the turn is over, so there is no idle time to wait for. Background work
+    // may still start another turn, whose Stop finishes the task as usual.
+    if let Some(error) = &turn.error {
+        return Some(Warning {
+            text: format!("worker stopped on a provider error: {error}"),
+            stalled: true,
+        });
+    }
+    let idle = now.saturating_sub(since.max(task.updated_ms));
+    (idle >= WARN_MS).then(|| Warning {
+        text: "worker idle without a result, check its terminal or send a follow-up".into(),
+        stalled: !turn.id.is_empty() || idle >= START_MS,
+    })
 }
 
 pub(super) fn rearm(app: &Application, task: &Task) {

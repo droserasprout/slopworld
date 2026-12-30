@@ -89,6 +89,11 @@ the first answer it treats connection failures, timeouts, gateway pages, 5xx and
 statuses as transient. On a 401 it rereads the endpoint descriptor for a bounded time,
 because the daemon publishes a rotated token before it rewrites the descriptor.
 
+The wait also ends, with exit status 3, when the task cannot end by itself. The daemon
+decides that (`stalled` on a task read by ID), and slopctl waits until several reads in a
+row agree, so one odd read never ends it. A paused worker is never stalled, not even while
+its background work holds a dialog, because its pending answer settles the task.
+
 `SLOPWORLD_TASK_ID` is fixed at launch, but a durable agent can receive more tasks. Without
 an ID, `show`, updates and `prime` resolve to the caller's one open received task. They fall
 back to the launch task when none is open, and refuse to choose between several. `wait`,
@@ -107,7 +112,7 @@ A worker whose launch command has the [turn hooks](daemon-presets.md#app-feature
 run `task finish`: the last message of its turn becomes the result. Only the task that
 launched the worker is bound to its turns, and the binding is saved with the task.
 
-The hidden `slopctl worker-hook` reports each prompt submit and each Stop.
+The hidden `slopctl worker-hook` reports each prompt submit, each Stop and each StopFailure.
 `application/worker_turn.rs` matches them to the task under exclusive session admission.
 
 - A Stop counts only for the turn whose submit was bound, so a late one cannot answer a
@@ -122,6 +127,23 @@ The hidden `slopctl worker-hook` reports each prompt submit and each Stop.
 - A Stop while Claude still has background work only holds the message. It becomes the
   result after a long idle time, unless a final Stop brings a newer one first. Startup
   resumes this wait.
+- Any new turn drops the held message, also one that background work started. If that turn
+  ends in a provider error, the message must not become the result: it only said what the
+  worker was waiting for.
+- Codex starts no turn when a background command ends, and tells no hook that one runs. Its
+  Stop hook therefore reads the process list, and slopd holds the first Stop of a turn that
+  left commands running, with their names. The next Stop counts, so a server left running
+  never holds the task. The first message is dropped, since the turn goes on. This attempt
+  and the reminder for missing fields are separate. An unreadable list holds nothing.
+- Codex's commands, hooks, MCP servers and helpers are all direct children of `codex`. Only
+  `CODEX_TOOL_CALL_ID` in the environment tells a command from the others: a hook also has
+  its own session and no terminal (`commands/codex_commands.rs`).
+- A StopFailure keeps the task open and records the error for the reader's warning, until
+  the next submit or follow-up. Codex 0.180 has no such event: a turn that ends in a
+  provider error, such as a usage limit, runs no hook at all, and only idleness shows it.
+- Claude's StopFailure does not name background work, which can still start a turn with a
+  result. The task stalls anyway: ending a wait early costs one more wait, while a server
+  left running would delay every report of a usage limit.
 
 The hook retries for a bounded time while the daemon is unavailable, with one delivery ID
 for all its attempts. The daemon uses the ID to recognize a repeat after a lost reply.
@@ -129,4 +151,5 @@ Counting an event twice would spend the reminder, or bind a turn that belongs to
 task. A refusal ends the hook at once.
 
 If no Stop arrives, the task stays open. Reading that single task then shows a warning once
-the worker has been idle for a while, so a waiter knows to look.
+the worker has been idle for a while, and marks the task `stalled`. A worker that has not
+submitted its prompt yet gets longer, since a slow start also looks idle.

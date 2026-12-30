@@ -33,9 +33,14 @@ same task ID for the new answer. A one-shot worker does not ask: it makes a choi
 you what it assumed.
 
 Once the task has ended, chatting with the worker does not change the answer. If you
-interrupt a turn, or it ends with an API error, the task stays open. Claude can pause while
-it waits for background work. If it then stays idle for ten minutes, its last message
-becomes the answer.
+interrupt a turn, or it ends with an API error, the task stays open. `slopctl task wait`
+then ends with [exit status 3](../reference/slopctl.md#waiting). If background work wakes
+Claude later, that turn can still give the result, so you can wait again.
+
+Claude can pause while it waits for background work. If it then stays idle for ten minutes,
+its last message becomes the answer. Codex does not wake up when a command ends. A Codex
+worker that ends its turn while its commands still run is therefore asked once to wait for
+them if the result needs their output.
 
 Other workers and agents receiving delegated tasks use `slopctl task accept` and
 [report explicitly](../reference/slopctl.md#task-commands). You can

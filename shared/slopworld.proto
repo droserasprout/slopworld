@@ -527,8 +527,13 @@ message WorkerTurnReq {
   string turn = 2;
   string event = 3;
   string message = 4;
+  // On Stop: Claude still has background work. On a submit: that work started this turn.
   bool background = 5;
   string delivery = 6;
+  // The app's name for the provider error that ended the turn (StopFailure).
+  string error = 7;
+  // On a Codex Stop: the commands the turn left running. Claude reports `background`.
+  repeated string running = 8;
 }
 message WorkerTurnReply {
   optional string retry = 1;
@@ -559,6 +564,10 @@ message Task {
   // The recipient's finished fields as a JSON object, checked against `result`; absent until a
   // finish supplies them.
   optional string fields_json = 16;
+  // The task cannot end by itself: its worker sits idle without a result, or its recipient
+  // waits on a dialog. False while a worker is paused for background work. Set only when the
+  // task is read by ID, with worker_warning or recipient_held as the reason.
+  bool stalled = 18;
   reserved 7;
   reserved "summary";
 }

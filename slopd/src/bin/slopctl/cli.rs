@@ -277,9 +277,9 @@ enum TaskCommand {
         /// Task ID
         id: Option<String>,
     },
-    /// Wait for a terminal result; print status changes to stderr
+    /// Wait until the task ends or stalls; print status changes to stderr
     #[command(
-        after_help = "The final result goes to stdout. Do not use a status loop or a short timeout.\nThe wait retries while the daemon is unreachable and exits 0 for done, failed and canceled.\nID is required; it does not default to SLOPWORLD_TASK_ID."
+        after_help = "The final result goes to stdout. Do not use a status loop or a short timeout.\nThe wait retries while the daemon is unreachable.\n\nExit status:\n  0  The task is done, failed or canceled.\n  1  The wait itself failed, for example because the task was removed.\n  3  The task is still open but stalled: its worker sits idle without a result, or a dialog\n     holds the recipient. Stderr says which. For a dialog, ask the user to answer it. For an\n     idle worker, look at it, then send a follow-up and wait again, or cancel the task and\n     spawn a worker from another template.\n\nID is required; it does not default to SLOPWORLD_TASK_ID."
     )]
     Wait {
         /// Task ID

@@ -163,6 +163,296 @@ async fn an_endless_background_job_returns_the_held_answer_after_idle() {
     assert_eq!(result.note.as_deref(), Some("the held answer"));
 }
 
+/// One hook report of Claude's background work or of a provider error.
+async fn report(app: &Application, id: &str, turn: &str, event: &str, text: &str, error: &str) {
+    handle(
+        app,
+        worker(),
+        WorkerTurnReq {
+            task: id.into(),
+            turn: turn.into(),
+            event: event.into(),
+            message: text.into(),
+            background: error.is_empty(),
+            error: error.into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+}
+
+async fn turn(app: &Application, id: &str) -> WorkerTurn {
+    read(app, id).await.turn.unwrap()
+}
+
+#[tokio::test]
+async fn a_provider_error_keeps_the_task_open_with_its_reason_until_the_next_turn() {
+    let (app, id) = setup(false).await;
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    let text = "API Error:\n rejected\u{1b} (429)";
+    for _ in 0..2 {
+        report(&app, &id, "a", "StopFailure", text, "rate_limit").await;
+    }
+    let task = read(&app, &id).await;
+    assert!(!task.status.is_terminal());
+    let warning = idle_warning(&task, 0, task.updated_ms).unwrap();
+    assert!(warning.stalled);
+    assert_eq!(
+        warning.text,
+        "worker stopped on a provider error: rate_limit: API Error: rejected (429)"
+    );
+    send(&app, &id, "b", "UserPromptSubmit", "").await;
+    assert_eq!(turn(&app, &id).await.error, None);
+    // The failure of an older turn says nothing about this one.
+    report(&app, &id, "a", "StopFailure", "late", "server_error").await;
+    assert_eq!(turn(&app, &id).await.error, None);
+    send(&app, &id, "b", "Stop", "answer").await;
+    // Nor does one after the end touch the result.
+    report(&app, &id, "b", "StopFailure", "late", "server_error").await;
+    let task = read(&app, &id).await;
+    assert_eq!(task.status, Status::Done);
+    assert_eq!(task.note.as_deref(), Some("answer"));
+}
+
+#[tokio::test]
+async fn a_provider_error_after_background_work_stalls_and_never_answers_with_the_pause() {
+    let (app, id) = setup(false).await;
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    report(&app, &id, "a", "Stop", "waiting for the tests", "").await;
+    let paused_at = turn(&app, &id).await.stopped_ms;
+    // Claude submits the notification of the finished work itself, as a new turn.
+    report(&app, &id, "b", "UserPromptSubmit", "", "").await;
+    report(&app, &id, "b", "StopFailure", "API Error", "overloaded").await;
+    let task = read(&app, &id).await;
+    assert!(!task.status.is_terminal() && !paused(&task));
+    let warning = idle_warning(&task, 0, task.updated_ms).unwrap();
+    assert!(
+        warning.stalled && warning.text.contains("overloaded: API Error"),
+        "{warning:?}"
+    );
+    // The watch on the pause ends without a result.
+    assert!(expire(&app, &id, paused_at).await.unwrap());
+    assert!(!read(&app, &id).await.status.is_terminal());
+    // Other background work may still wake the worker, and that turn can answer.
+    report(&app, &id, "c", "UserPromptSubmit", "", "").await;
+    send(&app, &id, "c", "Stop", "answer").await;
+    assert_eq!(read(&app, &id).await.note.as_deref(), Some("answer"));
+}
+
+#[tokio::test]
+async fn a_failed_turn_with_new_instructions_does_not_answer_with_the_old_message() {
+    let (app, id) = setup(false).await;
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    report(&app, &id, "a", "Stop", "paused", "").await;
+    send(&app, &id, "b", "UserPromptSubmit", "").await;
+    report(&app, &id, "b", "StopFailure", "API Error", "overloaded").await;
+    let task = read(&app, &id).await;
+    assert!(!paused(&task));
+    assert!(idle_warning(&task, 0, task.updated_ms).unwrap().stalled);
+}
+
+#[test]
+fn a_delivered_followup_drops_the_error_and_the_answer_of_the_turn_before() {
+    let mut turn = WorkerTurn {
+        id: "a".into(),
+        reminded: true,
+        pending: Some("paused".into()),
+        error: Some("rate_limit".into()),
+        ..Default::default()
+    };
+    turn.expect_followup(true);
+    assert!(turn.mailbox && turn.reminded && turn.id.is_empty());
+    assert_eq!((turn.pending, turn.error), (None, None));
+}
+
+#[tokio::test]
+async fn finished_background_work_does_not_pass_for_a_followup_about_another_task() {
+    let (app, id) = setup(false).await;
+    let task = read(&app, &id).await;
+    let mailbox = WorkerTurn {
+        mailbox: true,
+        ..Default::default()
+    };
+    save(&app, &task, mailbox).await.unwrap();
+    report(&app, &id, "wake", "UserPromptSubmit", "", "").await;
+    let bound = turn(&app, &id).await;
+    assert!(bound.mailbox && bound.id == "wake");
+    send(&app, &id, "other", "UserPromptSubmit", "").await;
+    send(&app, &id, "other", "Stop", "about the other task").await;
+    report(&app, &id, "other", "StopFailure", "API Error", "overloaded").await;
+    let task = read(&app, &id).await;
+    assert!(!task.status.is_terminal());
+    assert_eq!(task.turn.unwrap().error, None);
+}
+
+#[tokio::test]
+async fn only_an_idle_worker_that_took_its_prompt_stalls_after_the_short_wait() {
+    let (app, id) = setup(false).await;
+    let mut task = read(&app, &id).await;
+    let start = task.updated_ms;
+    let stalled = |task: &Task, idle| idle_warning(task, 0, start + idle).map(|w| w.stalled);
+    assert_eq!(stalled(&task, WARN_MS - 1), None);
+    assert_eq!(stalled(&task, WARN_MS), Some(false), "still starting");
+    assert_eq!(stalled(&task, START_MS), Some(true));
+    task.turn.as_mut().unwrap().id = "a".into();
+    assert_eq!(stalled(&task, WARN_MS - 1), None);
+    assert_eq!(stalled(&task, WARN_MS), Some(true));
+    // Output restarts the idle time.
+    assert_eq!(idle_warning(&task, start + 1, start + WARN_MS), None);
+    // A dialog stalls the task at once, unless a pending answer will settle it.
+    assert!(super::stalled(&task, None, true) && !super::stalled(&task, None, false));
+    task.turn.as_mut().unwrap().pending = Some("paused".into());
+    assert_eq!(stalled(&task, START_MS), Some(false));
+    assert!(!super::stalled(&task, None, true));
+    task.status = Status::Checking;
+    assert!(warning(&app, &task).await.is_none() && !paused(&task));
+}
+
+/// A Codex Stop with commands still running.
+async fn stop_codex(app: &Application, id: &str, text: &str, running: &[&str]) -> Option<String> {
+    stop_codex_turn(app, id, "a", text, running).await
+}
+
+async fn stop_codex_turn(
+    app: &Application,
+    id: &str,
+    turn: &str,
+    text: &str,
+    running: &[&str],
+) -> Option<String> {
+    let request = WorkerTurnReq {
+        task: id.into(),
+        turn: turn.into(),
+        event: "Stop".into(),
+        message: text.into(),
+        running: running.iter().map(|&command| command.into()).collect(),
+        ..Default::default()
+    };
+    handle(app, worker(), request).await.unwrap()
+}
+
+#[tokio::test]
+async fn running_commands_hold_a_stop_once_per_turn() {
+    let (app, id) = setup(false).await;
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    let asked = stop_codex(&app, &id, "PAUSED", &["sleep 75", "npm run dev"])
+        .await
+        .unwrap();
+    assert!(
+        asked.contains("background: `sleep 75`, `npm run dev`. If"),
+        "{asked}"
+    );
+    assert!(asked.contains("give it in full again"), "{asked}");
+    // Its message is no answer. If a usage limit or a dialog ends the turn now, the task stalls.
+    let task = read(&app, &id).await;
+    assert!(!task.status.is_terminal() && !paused(&task));
+    let idle = idle_warning(&task, 0, task.updated_ms + WARN_MS).unwrap();
+    assert!(idle.stalled && super::stalled(&task, None, true));
+    // The server it leaves running does not hold the second Stop.
+    assert_eq!(
+        stop_codex(&app, &id, "finished-42", &["npm run dev"]).await,
+        None
+    );
+    let task = read(&app, &id).await;
+    assert_eq!(task.status, Status::Done);
+    assert_eq!(task.note.as_deref(), Some("finished-42"));
+}
+
+#[tokio::test]
+async fn each_turn_is_asked_about_its_commands_anew() {
+    let (app, id) = setup(true).await;
+    for turn in ["a", "b", "a"] {
+        send(&app, &id, turn, "UserPromptSubmit", "").await;
+        let asked = stop_codex_turn(&app, &id, turn, "one", &["make"]).await;
+        let asked = asked.unwrap();
+        assert!(asked.contains("`make`"), "{asked}");
+        assert!(
+            !asked.contains("last message"),
+            "fields come with the finish command"
+        );
+    }
+    // A prompt that steers the same turn does not renew it: this is the fields' reminder.
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    let steered = stop_codex(&app, &id, "one", &["make"]).await.unwrap();
+    assert!(!steered.contains("`make`"), "{steered}");
+    // A late Stop of another turn neither asks nor answers.
+    send(&app, &id, "b", "UserPromptSubmit", "").await;
+    assert_eq!(stop_codex(&app, &id, "late", &["make"]).await, None);
+    assert_eq!(turn(&app, &id).await.pending, None);
+}
+
+#[tokio::test]
+async fn running_commands_and_missing_fields_each_have_their_own_attempt() {
+    for commands_first in [true, false] {
+        let (app, id) = setup(true).await;
+        send(&app, &id, "a", "UserPromptSubmit", "").await;
+        let mut order = [&["make"][..], &[]];
+        if !commands_first {
+            order.reverse();
+        }
+        for running in order {
+            let reply = stop_codex(&app, &id, "text", running).await.unwrap();
+            assert_eq!(reply.contains("`make`"), !running.is_empty(), "{reply}");
+            assert_eq!(
+                reply.contains("--field answer"),
+                running.is_empty(),
+                "{reply}"
+            );
+        }
+        assert!(!read(&app, &id).await.status.is_terminal());
+        assert_eq!(stop_codex(&app, &id, "text", &["make"]).await, None);
+        assert_eq!(read(&app, &id).await.status, Status::Failed);
+    }
+}
+
+#[tokio::test]
+async fn replaying_a_lost_reply_repeats_the_question_about_commands() {
+    let (app, id) = setup(true).await;
+    send(&app, &id, "a", "UserPromptSubmit", "").await;
+    let mut stop = WorkerTurnReq {
+        task: id.clone(),
+        event: "Stop".into(),
+        turn: "a".into(),
+        delivery: "first".into(),
+        running: vec!["make".into()],
+        ..Default::default()
+    };
+    let first = handle(&app, worker(), stop.clone()).await.unwrap();
+    assert!(first.as_ref().unwrap().contains("`make`"));
+    assert_eq!(handle(&app, worker(), stop.clone()).await.unwrap(), first);
+    assert!(
+        !turn(&app, &id).await.reminded,
+        "the reminder is still unspent"
+    );
+    // The next Stop spends it, and a repeat of that one gives the reminder.
+    stop.delivery = "second".into();
+    let second = handle(&app, worker(), stop.clone()).await.unwrap();
+    assert!(second.as_ref().unwrap().contains("--field answer"));
+    assert_eq!(handle(&app, worker(), stop).await.unwrap(), second);
+    assert!(!read(&app, &id).await.status.is_terminal());
+}
+
+#[tokio::test]
+async fn a_long_list_of_commands_is_counted() {
+    let (app, id) = setup(false).await;
+    let task = read(&app, &id).await;
+    let commands = vec!["make".to_owned(); MAX_COMMANDS + 2];
+    let text = still_running(&task, &commands);
+    assert_eq!(text.matches("`make`").count(), MAX_COMMANDS);
+    assert!(text.contains(" and 2 more."), "{text}");
+}
+
+#[test]
+fn a_provider_error_is_one_short_line() {
+    assert_eq!(provider_error("", ""), "no details");
+    assert_eq!(provider_error("rate_limit", ""), "rate_limit");
+    assert_eq!(provider_error("", "a\tb"), "a b");
+    let long = provider_error("unknown", &"🍐".repeat(MAX_ERROR));
+    assert_eq!(long.chars().count(), MAX_ERROR + 1);
+    assert!(long.ends_with('…'));
+}
+
 #[test]
 fn a_long_result_keeps_its_start_and_its_end_inside_the_utf8_byte_limit() {
     let text = bounded(format!("start {} the answer", "🍐".repeat(MAX_RESULT)));

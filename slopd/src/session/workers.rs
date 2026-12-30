@@ -206,6 +206,27 @@ impl SessionRuntime {
         }
     }
 
+    /// Let a registered worker show a Claude permission prompt, or an empty screen, and
+    /// look idle since long ago.
+    #[cfg(test)]
+    pub(crate) async fn show_dialog_for_test(&self, name: &str, open: bool) {
+        let screen = if open {
+            " Edit file\r\n src/main.rs\r\n\r\n Do you want to make this edit to main.rs?\r\n \
+             \u{276f} 1. Yes\r\n   2. Yes, allow all edits during this session (shift+tab)\r\n   \
+             3. No\r\n\r\n Esc to cancel \u{b7} Tab to amend"
+        } else {
+            ""
+        };
+        let mut emu = crate::emu::SessionEmu::new(80, 24);
+        emu.feed(screen.as_bytes());
+        self.apply_frame(name, emu.render()).await;
+        if let Some(live) = self.live.write().await.get_mut(name) {
+            live.cfg.cmd = Some("claude".into());
+            live.state = State::Idle;
+            live.state_since = 0;
+        }
+    }
+
     /// Update an unsaved worker's access. The tmux snapshot is written only while the
     /// worker holds a process; a stopped or queued worker gets it at its next start, which
     /// writes the snapshot from the live row.

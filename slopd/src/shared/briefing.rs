@@ -54,8 +54,10 @@ pub(crate) const DELEGATION: Rule = Rule {
     text: "Hand work to another agent with `slopctl worker spawn --template NAME --worktree ID \
         TASK` (template names: `slopctl template list`; the worktree is optional), not your \
         app's built-in subagents. Then run `slopctl task wait ID` once, \
-        without a short timeout; it returns when the task ends. Do not poll `task show`, \
-        `task list` or `status`.",
+        without a short timeout; it returns when the task ends. Exit status 3 means that the \
+        worker stalled: look at it, then send a follow-up and wait again, or cancel the task \
+        and spawn from another template. If a dialog holds the worker, ask the user to answer \
+        it. Do not poll `task show`, `task list` or `status`.",
     without: Some("You cannot spawn workers. Do the work yourself."),
 };
 

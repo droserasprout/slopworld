@@ -16,9 +16,10 @@ one, which files, copies and source labels use. Claude Code honors only the last
 `--settings` flag, so a feature must never append its own.
 
 The `briefing` features run the hidden `slopctl worker-hook` at session start, prompt submit
-and Stop. For a standing agent the hook prints the `slopctl prime` briefing at session start
-and again after compaction. For a worker it restores the prompt after compaction and reports
-[worker turns](agent-tasks.md#worker-turns).
+and Stop, and for Claude also at StopFailure. For a standing agent the hook prints the
+`slopctl prime` briefing at session start and again after compaction. For a worker it
+restores the prompt after compaction and reports [worker
+turns](agent-tasks.md#worker-turns).
 
 Codex skips untrusted hooks, and a hook passed with `-c` is never trusted. Its feature
 therefore bypasses hook trust for the whole launch, which also runs hooks that other agents

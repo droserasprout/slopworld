@@ -119,6 +119,83 @@ async fn host_can_open_agent_tasks_but_agent_visibility_and_missing_tasks_stay_r
     );
 }
 
+/// Create a raw worker's task and register its idle worker under the same name.
+async fn idle_worker_task(app: &App, name: &str, turn: crate::tasks::WorkerTurn) -> String {
+    use crate::tasks::{Participant, TaskOptions, WorkerTask};
+    let who = Participant::named(name.into());
+    let worker = WorkerTask {
+        session: name.into(),
+        parent: crate::tasks::HOST.into(),
+        durable: true,
+    };
+    let options = TaskOptions {
+        raw: true,
+        ..Default::default()
+    };
+    let host = Participant::named(crate::tasks::HOST.into());
+    let store = app.sessions.task_store();
+    let id = store
+        .run(move |tasks| {
+            let task = tasks.create_with(host, who, "work".into(), Some(worker), options)?;
+            tasks.bind_turn(&task.id, turn)?;
+            Ok(task.id)
+        })
+        .await
+        .unwrap();
+    let mut session = crate::config::SessionCfg::named(name);
+    session.worker = true;
+    session.state_id = name.into();
+    session.task_id.clone_from(&id);
+    app.sessions.register_temporary_worker(&session).await;
+    app.sessions.mark_running_for_test(name).await;
+    id
+}
+
+#[tokio::test]
+async fn a_task_read_by_id_says_whether_its_wait_can_still_end() {
+    use crate::tasks::WorkerTurn;
+    let app = mailbox_manager();
+    let open = WorkerTurn {
+        id: "turn".into(),
+        ..Default::default()
+    };
+    let failed = WorkerTurn {
+        error: Some("rate_limit".into()),
+        ..open.clone()
+    };
+    let paused = WorkerTurn {
+        pending: Some("so far".into()),
+        ..open.clone()
+    };
+    for (name, turn, dialog, stalled, warning) in [
+        ("limited", failed, false, true, Some("rate_limit")),
+        ("paused", paused.clone(), false, false, Some("paused")),
+        ("paused-dialog", paused, true, false, Some("paused")),
+        ("dialog", open.clone(), true, true, None),
+        ("busy", open, false, false, None),
+    ] {
+        let id = idle_worker_task(&app, name, turn).await;
+        if dialog {
+            app.sessions.show_dialog_for_test(name, true).await;
+        }
+        let Proto(reply) = one_task(
+            State(app.clone()),
+            Extension(Cap::Root),
+            caller(crate::tasks::HOST),
+            Path(id),
+        )
+        .await
+        .unwrap();
+        let task = reply.task.unwrap();
+        assert_eq!(task.stalled, stalled, "{name}");
+        assert_eq!(task.recipient_held.is_some(), dialog, "{name}");
+        match warning {
+            Some(part) => assert!(task.worker_warning.unwrap().contains(part), "{name}"),
+            None => assert_eq!(task.worker_warning, None, "{name}"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn completed_assignment_is_read_through_its_card_link_and_reverse_lookup() {
     use crate::api::handlers::{BoardFilter, edit_board, get_boards};

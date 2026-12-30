@@ -1,9 +1,10 @@
-//! Task requests, inbox argument schema/filtering, and terminal-result waits.
+//! Task requests, inbox argument schema/filtering, and waits for a result or a stall.
 //! `cli` owns task subcommands and task-ID resolution.
 
 use super::super::TASK_WAIT_INTERVAL;
 use super::super::format::{emit, emit_created, one_line, print_json, print_outcome, task_header};
 use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, Timeouts, request, send};
+use super::Exit;
 use super::common::encode_component;
 use crate::shared::protocol::{enums::task_status, routes};
 use serde_json::{Value, json};
@@ -219,13 +220,76 @@ pub(super) fn run_wait(
     session: &str,
     json: bool,
     id: &str,
-) -> Result<(), String> {
+) -> Result<(), Exit> {
     let v = wait_for_task(endpoint, session, id, TASK_WAIT_INTERVAL)?;
+    wait_outcome(&v, json, id)
+}
+
+fn wait_outcome(v: &Value, json: bool, id: &str) -> Result<(), Exit> {
     match v.get("task").filter(|_| !json) {
         Some(task) => print_outcome(task),
-        None => emit(&v, json),
+        None => emit(v, json),
     }
-    Ok(())
+    if is_terminal(task_status(v)?) {
+        return Ok(());
+    }
+    Err(Exit {
+        status: STALLED_EXIT,
+        message: stalled_message(&v["task"], id),
+    })
+}
+
+/// `task wait` ended without a result: the worker stalled or a dialog holds the recipient.
+/// Apart from 1 (the wait failed) and 2 (usage).
+pub(crate) const STALLED_EXIT: u8 = 3;
+
+/// What was seen, and what the waiting agent can do about it.
+fn stalled_message(task: &Value, id: &str) -> String {
+    if let Some(held) = task["recipient_held"].as_str() {
+        return format!(
+            "Task {id} has no result yet: {held}. Ask the user to answer it in that terminal, \
+             then run `slopctl task wait {id}` again."
+        );
+    }
+    let warning = task["worker_warning"].as_str().unwrap_or("worker stalled");
+    // A provider's error text often ends its own sentence.
+    let warning = warning.trim_end_matches('.');
+    format!(
+        "Task {id} has no result: {warning}.\n\
+         Look at the worker first. Background work it left running may still wake it: then just \
+         wait again. Otherwise send `slopctl task followup --id {id} TEXT` and wait again, or \
+         run `slopctl task cancel {id}` and spawn a worker from another template."
+    )
+}
+
+/// Reads in a row, one a second, that must report the same stall before the wait ends: a
+/// worker can look idle for a moment while it takes a prompt.
+const STALLED_READS: u32 = 10;
+/// The same for a dialog, which the user may be answering already.
+const HELD_READS: u32 = 30;
+
+/// Consecutive reads of one kind of stall.
+#[derive(Default)]
+struct Stall {
+    held: bool,
+    reads: u32,
+}
+
+impl Stall {
+    /// Count a read; true once the stall has lasted.
+    fn lasted(&mut self, v: &Value) -> bool {
+        let task = &v["task"];
+        if task["stalled"].as_bool() != Some(true) {
+            self.reads = 0;
+            return false;
+        }
+        let held = task["recipient_held"].is_string();
+        if held != self.held {
+            *self = Self { held, reads: 0 };
+        }
+        self.reads += 1;
+        self.reads >= if held { HELD_READS } else { STALLED_READS }
+    }
 }
 
 const WAIT_BACKOFF_LIMIT: Duration = Duration::from_secs(15);
@@ -233,8 +297,9 @@ const WAIT_BACKOFF_LIMIT: Duration = Duration::from_secs(15);
 /// waiting agent's context.
 pub(super) const WAIT_HEARTBEAT: Duration = Duration::from_secs(600);
 
-/// Once the endpoint has answered, outages back off and retry; one that never answered
-/// fails at once. A 401 re-reads the descriptor, which token rotation rewrites.
+/// The task once it ended or its stall has lasted. Once the endpoint has answered, outages
+/// back off and retry; one that never answered fails at once. A 401 re-reads the descriptor,
+/// which token rotation rewrites.
 pub(crate) fn wait_for_task(
     endpoint: &Endpoint,
     session: &str,
@@ -246,6 +311,7 @@ pub(crate) fn wait_for_task(
     let mut progress = WaitProgress::new(id);
     let mut failures: u32 = 0;
     let mut contacted = false;
+    let mut stall = Stall::default();
     loop {
         let pause = match send(&endpoint, session, "GET", &path, None, TIMEOUTS) {
             Ok(v) => {
@@ -256,6 +322,9 @@ pub(crate) fn wait_for_task(
                     return Ok(v);
                 }
                 progress.print(&wait_state(&v, status), None);
+                if stall.lasted(&v) {
+                    return Ok(v);
+                }
                 interval
             }
             Err(error) if error.kind == FailureKind::Unauthorized => {
@@ -268,6 +337,7 @@ pub(crate) fn wait_for_task(
                     return Err(error.message);
                 }
                 failures = failures.saturating_add(1);
+                stall = Stall::default();
                 progress.print("daemon unreachable", Some(&error.message));
                 if let Some(Ok(reloaded)) = endpoint.reload()
                     && (reloaded.url != endpoint.url || reloaded.token != endpoint.token)
@@ -782,7 +852,18 @@ pub(super) fn hook(endpoint: &Endpoint, session: &str, task: Option<&str>) -> Re
     {
         return super::prime::run_prime(endpoint, session, false, None);
     }
-    if let Some(text) = hook_output(&input, task, |body| post_hook(endpoint, session, &body))? {
+    let running = if codex_stop(&input) && task.is_some() {
+        super::codex_commands::running()
+    } else {
+        Vec::new()
+    };
+    let post = |mut body: Value| {
+        if let Some(body) = body.as_object_mut() {
+            body.insert("running".to_owned(), json!(running));
+        }
+        post_hook(endpoint, session, &body)
+    };
+    if let Some(text) = hook_output(&input, task, post)? {
         outln!("{text}");
     }
     Ok(())
@@ -791,7 +872,11 @@ pub(super) fn hook(endpoint: &Endpoint, session: &str, task: Option<&str>) -> Re
 // Submit holds up the model and Claude cancels it at 30 seconds. Give the
 // last message longer to survive an outage. Include HTTP time in both budgets.
 fn hook_budget(event: &str) -> Duration {
-    Duration::from_secs(if event == "Stop" { 45 } else { 8 })
+    Duration::from_secs(if matches!(event, "Stop" | "StopFailure") {
+        45
+    } else {
+        8
+    })
 }
 
 fn post_hook(endpoint: &Endpoint, session: &str, body: &Value) -> Result<Value, String> {
@@ -867,6 +952,16 @@ fn hook_output(
     Ok(Some(decision.to_string()))
 }
 
+/// Codex names its turns `turn_id`, Claude `prompt_id`.
+fn codex_stop(input: &Value) -> bool {
+    input["hook_event_name"] == "Stop"
+        && input["turn_id"].is_string()
+        && input["prompt_id"].is_null()
+}
+
+/// The start of the prompt that wakes Claude Code when its background work ends.
+const WAKE_PROMPT: &str = "<task-notification>";
+
 fn hook_request(input: &Value, task: &str) -> Value {
     let pending = |key: &str| input[key].as_array().is_some_and(|items| !items.is_empty());
     json!({
@@ -875,6 +970,9 @@ fn hook_request(input: &Value, task: &str) -> Value {
         "event":input["hook_event_name"],
         "delivery":uuid::Uuid::new_v4().to_string(),
         "message":input["last_assistant_message"].as_str().unwrap_or_default(),
-        "background":pending("background_tasks") || pending("session_crons"),
+        "background":pending("background_tasks")
+            || pending("session_crons")
+            || input["prompt"].as_str().is_some_and(|text| text.starts_with(WAKE_PROMPT)),
+        "error":input["error"].as_str().unwrap_or_default(),
     })
 }

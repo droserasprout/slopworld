@@ -73,4 +73,4 @@ settings = '{"autoMemoryDirectory":"~/.claude/memory"}'
 [[command.features]]
 name = "briefing"
 description = "Brief agents and return workers’ final messages to their senders"
-settings = '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}],"Stop":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}]}}'
+settings = '{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}],"Stop":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}],"StopFailure":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}],"SessionStart":[{"hooks":[{"type":"command","command":"slopctl worker-hook"}]}]}}'

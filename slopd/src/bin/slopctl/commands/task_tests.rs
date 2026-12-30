@@ -21,6 +21,132 @@ fn a_wait_prints_changes_and_not_the_state_it_already_printed() {
     assert_eq!(progress.report("daemon unreachable", Some("refused")), None);
 }
 
+fn read(stalled: bool, held: bool) -> Value {
+    let mut task = json!({"id": "t-1", "status": "accepted", "stalled": stalled});
+    if held {
+        task["recipient_held"] = json!("bob waits on a permission prompt");
+    }
+    json!({ "task": task })
+}
+
+#[test]
+fn a_stall_lasts_only_when_consecutive_reads_agree_on_it() {
+    let mut stall = Stall::default();
+    let count = |stall: &mut Stall, v: &Value, reads: u32| (0..reads).any(|_| stall.lasted(v));
+    assert!(!count(&mut stall, &read(true, false), STALLED_READS - 1));
+    assert!(!stall.lasted(&read(false, false)), "the worker went on");
+    assert!(!count(&mut stall, &read(true, false), STALLED_READS - 1));
+    // A dialog is another stall, with a longer count of its own.
+    assert!(!count(&mut stall, &read(true, true), HELD_READS - 1));
+    assert!(stall.lasted(&read(true, true)));
+    // A dialog of a paused worker is reported but does not count.
+    assert!(!count(
+        &mut Stall::default(),
+        &read(false, true),
+        HELD_READS * 2
+    ));
+    // A daemon that does not know the field never ends the wait.
+    let old = json!({"task": {"status": "accepted", "worker_warning": "idle"}});
+    assert!(!count(&mut Stall::default(), &old, HELD_READS * 2));
+}
+
+#[test]
+fn a_stalled_wait_says_what_was_seen_and_what_to_do() {
+    let mut task =
+        json!({"id": "t-1", "worker_warning": "worker stopped on a provider error: Wait."});
+    let text = stalled_message(&task, "t-1");
+    for part in [
+        "has no result: worker stopped on a provider error: Wait.\n",
+        "`slopctl task followup --id t-1 TEXT`",
+        "`slopctl task cancel t-1`",
+        "another template",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    task["recipient_held"] = json!("bob waits on a permission prompt");
+    assert_eq!(
+        stalled_message(&task, "t-1"),
+        "Task t-1 has no result yet: bob waits on a permission prompt. Ask the user to answer \
+         it in that terminal, then run `slopctl task wait t-1` again."
+    );
+}
+
+#[test]
+fn a_wait_ends_on_a_lasting_stall_with_its_own_exit_status() {
+    use crate::tests::http_fixture::serve_sequence;
+    let stalled = || {
+        (
+            "200 OK",
+            r#"{"task":{"id":"t-1","from":"a","to":"b","status":"accepted","stalled":true,"worker_warning":"worker idle"}}"#.to_owned(),
+        )
+    };
+    let working = || {
+        (
+            "200 OK",
+            r#"{"task":{"id":"t-1","status":"working"}}"#.to_owned(),
+        )
+    };
+    let done = r#"{"task":{"id":"t-1","from":"a","to":"b","status":"failed"}}"#;
+    let reads = STALLED_READS as usize;
+    // One odd read, then an outage in the middle of a stall: neither ends the wait.
+    let mut replies = vec![stalled(), working()];
+    replies.extend((1..reads).map(|_| stalled()));
+    replies.push((
+        "503 Service Unavailable",
+        r#"{"error":"restarting"}"#.into(),
+    ));
+    replies.extend((1..reads).map(|_| stalled()));
+    replies.push(("200 OK", done.into()));
+    let (endpoint, server) = serve_sequence(replies);
+    let v = wait_for_task(&endpoint, "caller", "t-1", Duration::ZERO).unwrap();
+    server.join().unwrap().unwrap();
+    assert_eq!(v["task"]["status"], "failed");
+
+    let (endpoint, server) = serve_sequence((0..reads).map(|_| stalled()).collect());
+    let v = wait_for_task(&endpoint, "caller", "t-1", Duration::ZERO).unwrap();
+    server.join().unwrap().unwrap();
+    assert_eq!(v["task"]["status"], "accepted");
+    let exit = wait_outcome(&v, true, "t-1").unwrap_err();
+    assert_eq!(exit.status, STALLED_EXIT);
+    assert!(exit.message.contains("worker idle"), "{}", exit.message);
+    let ended: Value = serde_json::from_str(done).unwrap();
+    assert_eq!(wait_outcome(&ended, true, "t-1"), Ok(()));
+}
+
+#[test]
+fn a_provider_error_and_a_wake_up_reach_the_daemon_as_claude_reports_them() {
+    let failed = json!({"prompt_id":"p","hook_event_name":"StopFailure","error":"rate_limit",
+        "last_assistant_message":"API Error: 429"});
+    let body = hook_request(&failed, "task");
+    assert_eq!(body["event"], "StopFailure");
+    assert_eq!(body["error"], "rate_limit");
+    assert_eq!(body["message"], "API Error: 429");
+    assert_eq!(body["background"], false);
+    // Claude ignores what this hook prints, so it prints nothing.
+    assert_eq!(
+        hook_output(&failed, Some("task"), |_| Ok(json!({}))),
+        Ok(None)
+    );
+    assert_eq!(hook_budget("StopFailure"), hook_budget("Stop"));
+    let submit = |prompt: &str| {
+        hook_request(
+            &json!({"prompt_id":"p","hook_event_name":"UserPromptSubmit","prompt":prompt}),
+            "task",
+        )["background"]
+            .clone()
+    };
+    assert_eq!(submit("<task-notification>\n<task-id>b1</task-id>"), true);
+    assert_eq!(submit("Explain <task-notification>"), false);
+}
+
+#[test]
+fn only_a_codex_stop_looks_for_running_commands() {
+    let hook = |event: &str, key: &str| codex_stop(&json!({"hook_event_name": event, key: "x"}));
+    assert!(hook("Stop", "turn_id"));
+    assert!(!hook("Stop", "prompt_id"));
+    assert!(!hook("UserPromptSubmit", "turn_id"));
+}
+
 #[test]
 fn accept_explains_how_to_report_on_a_task_without_result_fields() {
     assert_eq!(

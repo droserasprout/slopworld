@@ -7,6 +7,7 @@ mod board_resolve;
 mod board_text;
 pub(crate) use board::BoardArgs;
 mod check;
+mod codex_commands;
 pub(crate) use check::CheckArgs;
 mod common;
 mod config;
@@ -47,7 +48,7 @@ pub(crate) use worker::run_spawn;
 pub(crate) use worktree::WorktreeArgs;
 
 /// A failed command and the exit status it ends with: 1, unless a command documents another
-/// (`decision wait`: 1 withdrawn, 2 timed out).
+/// (`decision wait`: 1 withdrawn, 2 timed out; `task wait`: 3 stalled).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Exit {
     pub(crate) status: u8,
@@ -154,6 +155,7 @@ impl RemoteCommand {
     ) -> Result<(), Exit> {
         let result = match self {
             Self::Decision(args) => decision::run(endpoint, session, json_output, args),
+            Self::Wait { id } => task::run_wait(endpoint, session, json_output, &id),
             command => command
                 .run(endpoint, session, json_output)
                 .map_err(Exit::from),
@@ -174,9 +176,10 @@ impl RemoteCommand {
         json_output: bool,
     ) -> Result<(), String> {
         match self {
-            Self::Decision(args) => {
-                decision::run(endpoint, session, json_output, args).map_err(|exit| exit.message)
-            }
+            // These have exit statuses of their own.
+            command @ (Self::Decision(_) | Self::Wait { .. }) => command
+                .execute(endpoint, session, json_output)
+                .map_err(|exit| exit.message),
             Self::Flow(args) => flow::run(endpoint, session, json_output, args),
             Self::Config(args) => config::run(endpoint, session, json_output, args),
             Self::Worktree(args) => worktree::run(endpoint, session, json_output, args),
@@ -231,7 +234,6 @@ impl RemoteCommand {
                 let id = id.resolve(endpoint, session)?;
                 task::run_task(endpoint, session, json_output, &id)
             }
-            Self::Wait { id } => task::run_wait(endpoint, session, json_output, &id),
             Self::Update {
                 action,
                 id,

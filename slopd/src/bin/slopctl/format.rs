@@ -125,7 +125,10 @@ fn print_warnings(t: &Value) {
     if let Some(ahead) = t["worker_slot_ahead"].as_u64() {
         outln!("  waiting for a worker slot ({ahead} ahead)");
     }
-    if let Some(warning) = t["worker_warning"].as_str() {
+    // A follow-up, which the warning suggests, cannot pass a dialog.
+    if let Some(warning) = t["worker_warning"].as_str()
+        && t["recipient_held"].is_null()
+    {
         outln!("  {warning}");
     }
     if let Some(held) = t["recipient_held"].as_str() {

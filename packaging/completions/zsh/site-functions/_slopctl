@@ -4689,7 +4689,7 @@ _slopctl__subcmd__help__subcmd__task_commands() {
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
 'show:Show one task by its exact ID; without one, your one open task' \
-'wait:Wait for a terminal result; print status changes to stderr' \
+'wait:Wait until the task ends or stalls; print status changes to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result. When the project'\''s finish gate is on, the checks run first and a failure comes back as your next input' \
@@ -4967,7 +4967,7 @@ _slopctl__subcmd__task_commands() {
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
 'show:Show one task by its exact ID; without one, your one open task' \
-'wait:Wait for a terminal result; print status changes to stderr' \
+'wait:Wait until the task ends or stalls; print status changes to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result. When the project'\''s finish gate is on, the checks run first and a failure comes back as your next input' \
@@ -5016,7 +5016,7 @@ _slopctl__subcmd__task__subcmd__help_commands() {
 'delegate:Send TASK to AGENT' \
 'list:List newest tasks first; terminal tasks are hidden unless --all or --status is used' \
 'show:Show one task by its exact ID; without one, your one open task' \
-'wait:Wait for a terminal result; print status changes to stderr' \
+'wait:Wait until the task ends or stalls; print status changes to stderr' \
 'accept:Accept a queued task, with an optional note' \
 'progress:Set an accepted task to working, with an optional note' \
 'finish:Mark a task done, with an optional result. When the project'\''s finish gate is on, the checks run first and a failure comes back as your next input' \

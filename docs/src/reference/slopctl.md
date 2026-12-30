@@ -155,9 +155,24 @@ and `--received` show one side. They still find your tasks after you were rename
 
 #### Waiting
 
-`slopctl task wait ID` returns when the task has ended. It prints the task's status line and
-the whole result, without your own text. With `--json` it prints the whole task. It exits 0
-whatever the status is.
+`slopctl task wait ID` returns when the task has ended or stalled. It prints the task's
+status line and the whole result, without your own text. With `--json` it prints the whole
+task. Its exit status is:
+
+- `0`: the task is `done`, `failed` or `canceled`.
+- `1`: the wait itself failed, for example because the task was removed.
+- `3`: the task is still open but stalled, and stderr says why. Either the worker sits idle
+  without a result, for example after a provider error or a usage limit, or a dialog holds
+  the recipient. For a dialog, ask the user to answer it and wait again. For an idle worker,
+  look at it, then send a follow-up and wait again, or cancel the task and spawn a worker
+  from another template.
+
+A stall must last before it ends the wait: 30 seconds for a dialog, about 40 seconds for an
+idle worker, and 5 minutes for a worker that has not taken its prompt yet. A provider error
+ends the wait after about 10 seconds, even if background work may wake Claude later: then
+wait again. A worker that paused for background work, or whose checks are running, has not
+stalled. Only workers whose last message is their result can stall by being idle; see
+[Workers and templates](#workers-and-templates).
 
 If its first request fails, the command fails. After that it keeps trying through daemon
 restarts, token changes and lost connections, and prints `daemon unreachable` on stderr
@@ -420,7 +435,9 @@ and its last message becomes the result, after the [finish gate](#finish-gate).
 
 - `task show` and `task wait` print the result. If it is longer than 64 KiB, the middle is
   cut out and marked. Lists show its first line.
-- If the worker sits idle for 30 seconds without a result, you get a warning.
+- If the worker sits idle for 30 seconds without a result, you get a warning, and
+  [`task wait`](#waiting) ends soon after. If a provider error ended Claude's turn, the
+  warning names the error. Codex does not report such errors.
 - A worker whose task has [result
   fields](../agents/agent-collaboration.md#structured-results) must use the `task finish`
   command it was given. If it stops without the fields, it is reminded once. The second time

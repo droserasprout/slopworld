@@ -264,9 +264,7 @@ pub(crate) async fn followup(
                         && task.status != crate::tasks::Status::Checking
                         && let Some(mut turn) = task.turn
                     {
-                        turn.id.clear();
-                        turn.pending = None;
-                        turn.mailbox = task.id != id;
+                        turn.expect_followup(task.id != id);
                         sessions
                             .task_store()
                             .run(move |tasks| tasks.bind_turn(&task.id, turn))

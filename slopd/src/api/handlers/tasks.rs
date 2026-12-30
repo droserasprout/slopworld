@@ -43,6 +43,7 @@ fn task_view(task: crate::tasks::Task) -> wire::Task {
         worker_slot_ahead: None,
         worker_warning: None,
         recipient_held: None,
+        stalled: false,
         gate: task.gate.map(|gate| wire::TaskGate {
             attempts: gate.attempts,
             runs: gate.runs,
@@ -404,8 +405,10 @@ pub(crate) async fn one_task(
         })?;
     let warning = crate::application::worker_turn::warning(&m, &task).await;
     let held = recipient_held(&m, &task).await;
+    let stalled = crate::application::worker_turn::stalled(&task, warning.as_ref(), held.is_some());
     let mut view = task_view_queued(&m, task);
-    view.worker_warning = warning;
+    view.stalled = stalled;
+    view.worker_warning = warning.map(|warning| warning.text);
     view.recipient_held = held;
     Ok(Proto(wire::TaskResult { task: Some(view) }))
 }

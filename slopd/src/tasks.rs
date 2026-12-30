@@ -224,6 +224,27 @@ pub(crate) struct WorkerTurn {
     pub(crate) mailbox: bool,
     pub(crate) pending: Option<String>,
     pub(crate) stopped_ms: u64,
+    /// The provider error that ended the bound turn, until the next submit or Stop.
+    #[serde(default)]
+    pub(crate) error: Option<String>,
+    /// The bound turn was asked once about the commands it left running. Apart from
+    /// `reminded`, so that neither question spends the other's attempt.
+    #[serde(default)]
+    pub(crate) asked: bool,
+    /// What the hook of `delivery` was told, for a repeat after a lost reply.
+    #[serde(default)]
+    pub(crate) reply: Option<String>,
+}
+
+impl WorkerTurn {
+    /// A follow-up was delivered: whatever the last turn left no longer counts. With
+    /// `mailbox` the follow-up is about another task, so its turn does not count either.
+    pub(crate) fn expect_followup(&mut self, mailbox: bool) {
+        self.id.clear();
+        self.pending = None;
+        self.error = None;
+        self.mailbox = mailbox;
+    }
 }
 
 /// A reopened task's previous finish, beyond the status and note its history keeps.
