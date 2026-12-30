@@ -79,10 +79,9 @@ slopctl board link SW-42 worktree WORKTREE
 slopctl board add-card Backlog Follow-up found in review --description-file notes.md --label bug --link card:SW-42
 ```
 
-Give the card to another agent, or to a new worker:
+Give the card to a new worker:
 
 ```sh
-slopctl task delegate --card SW-42 AGENT review the change
 slopctl worker spawn --card SW-42 --project PROJECT --template TEMPLATE review the change
 ```
 

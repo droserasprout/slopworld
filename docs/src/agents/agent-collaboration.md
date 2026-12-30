@@ -42,7 +42,7 @@ its last message becomes the answer. Codex does not wake up when a command ends.
 worker that ends its turn while its commands still run is therefore asked once to wait for
 them if the result needs their output.
 
-Other workers and agents receiving delegated tasks use `slopctl task accept` and
+Other workers, and agents that get a task from a flow, use `slopctl task accept` and
 [report explicitly](../reference/slopctl.md#task-commands). You can
 [edit their briefing](../customization/settings.md#instructions).
 
@@ -93,14 +93,9 @@ workers.
 
 ## Task mailboxes
 
-To hand a task to an agent that already runs:
-
-```sh
-slopctl task delegate AGENT "description"
-```
-
-The task waits in the agent's mailbox and does not interrupt it. Send a follow-up if you
-want it noticed now. The sender needs the **Send follow-ups** permission for that agent.
+A task is a record that its sender and its recipient share. To give the same worker more to
+do, send a [follow-up](#follow-ups). Only a [flow](../workspace/flows.md) can send a new
+task to an agent that already runs.
 
 Only the recipient can update a task. Canceling a task does not stop the agent's process. A
 task keeps all its updates until it is removed, and `slopctl task show ID` prints them. More

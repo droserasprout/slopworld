@@ -2,7 +2,7 @@
 //! `cli` owns task subcommands and task-ID resolution.
 
 use super::super::TASK_WAIT_INTERVAL;
-use super::super::format::{emit, emit_created, one_line, print_json, print_outcome, task_header};
+use super::super::format::{emit, one_line, print_json, print_outcome, task_header};
 use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, Timeouts, request, send};
 use super::Exit;
 use super::common::encode_component;
@@ -150,28 +150,6 @@ pub(super) fn current_task(open: &[Value], launch: Option<&str>) -> Result<Strin
                 .join(", ")
         )),
     }
-}
-
-pub(super) fn run_delegate(
-    endpoint: &Endpoint,
-    session: &str,
-    json: bool,
-    to: &str,
-    body: &str,
-    card: Option<&str>,
-    result: &[ResultSpec],
-) -> Result<(), String> {
-    let target = super::board_resolve::attachment_target(endpoint, session, card)?;
-    let mut message = serde_json::Map::new();
-    message.insert("to".into(), json!(to));
-    message.insert("body".into(), json!(body));
-    if !result.is_empty() {
-        message.insert("result".into(), ResultSpec::json(result));
-    }
-    let message = Value::Object(message);
-    let v = request(endpoint, session, "POST", routes::TASKS, Some(message))?;
-    emit_created(&v, json);
-    super::board_resolve::attach_created(endpoint, session, target, &v)
 }
 
 pub(super) fn run_inbox(

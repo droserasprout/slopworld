@@ -28,7 +28,7 @@ pub(crate) enum Command {
     styles = crate::cli_styles::styles(),
     about = "Delegate work and inspect SlopWorld diagnostics",
     version = env!("SLOPWORLD_VERSION"),
-    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's paths, descriptor and logs; SLOPD_ENDPOINT relocates that descriptor, and SLOPD_URL is refused with it.\ncompletions takes neither flag; logs and paths other than paths endpoint refuse --endpoint.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID names the launch task; without --id, task show and updates act on your one open task, else on it.\n\nKeep the task ID returned by task delegate or worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task show, task list or status while it waits."
+    after_long_help = "Connection precedence: --endpoint, SLOPD_URL/SLOPD_TOKEN, SLOPD_ENDPOINT, local.\n--sidecar selects the sidecar's paths, descriptor and logs; SLOPD_ENDPOINT relocates that descriptor, and SLOPD_URL is refused with it.\ncompletions takes neither flag; logs and paths other than paths endpoint refuse --endpoint.\nSave peers with slopctl endpoint add NAME [URL]; list them with slopctl endpoint list.\nSLOPWORLD_SESSION identifies the caller (default: host; requires the root token).\nSLOPWORLD_PROJECT supplies the default for --project.\nSLOPWORLD_TASK_ID names the launch task; without --id, task show and updates act on your one open task, else on it.\n\nKeep the task ID returned by worker spawn, then run task wait ID.\nWait has no short timeout; do not poll task show, task list or status while it waits."
 )]
 struct Cli {
     /// Print JSON instead of human-readable output
@@ -255,21 +255,6 @@ enum SandboxCommand {
 
 #[derive(Debug, Subcommand)]
 enum TaskCommand {
-    /// Send TASK to AGENT
-    Delegate {
-        /// Link the new task to this card
-        #[arg(long, value_name = "KEY")]
-        card: Option<String>,
-        /// Declare a structured result field the recipient finishes with --field; KIND is
-        /// text, int, bool or a|b|c (repeatable)
-        #[arg(long = "result", value_name = "NAME=KIND", value_parser = ResultSpec::parse)]
-        result: Vec<ResultSpec>,
-        /// Recipient, as `slopctl peers` lists it
-        agent: String,
-        /// Task text, including all following words and flags
-        #[arg(required = true, num_args = 1.., trailing_var_arg = true)]
-        task: Vec<String>,
-    },
     /// List newest tasks first; terminal tasks are hidden unless --all or --status is used
     List(InboxFilter),
     /// Show one task by its exact ID; without one, your one open task
@@ -575,22 +560,11 @@ impl TaskCommand {
         let explicit = |value: Option<String>, name: &str| {
             value.ok_or_else(|| {
                 format!(
-                    "task {name} needs the task ID returned by task delegate or worker spawn; it does not default to SLOPWORLD_TASK_ID"
+                    "task {name} needs the task ID returned by worker spawn; it does not default to SLOPWORLD_TASK_ID"
                 )
             })
         };
         Ok(match self {
-            Self::Delegate {
-                agent,
-                task,
-                card,
-                result,
-            } => RemoteCommand::Delegate {
-                card,
-                to: agent,
-                body: task.join(" "),
-                result,
-            },
             Self::Followup(args) => {
                 if args.note.is_empty() {
                     return Err("task followup needs a message".into());

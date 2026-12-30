@@ -28,7 +28,6 @@ fn task_text_keeps_global_options_and_help_literal() {
     for globals in ["", "--json --sidecar --endpoint tank"] {
         for (prefix, update) in [
             ("worker spawn --project p --template t", false),
-            ("task delegate agent", false),
             ("task finish --id task-7", true),
         ] {
             for body in [
@@ -57,9 +56,6 @@ fn task_text_keeps_global_options_and_help_literal() {
                 let expected = body.strip_prefix("-- ").unwrap_or(body);
                 match parsed.command {
                     Command::Remote(RemoteCommand::Spawn(args)) => assert_eq!(args.body, expected),
-                    Command::Remote(RemoteCommand::Delegate { body, .. }) => {
-                        assert_eq!(body, expected)
-                    }
                     Command::Remote(RemoteCommand::Update { id, note, .. }) if update => {
                         assert_eq!(id, TaskRef::Id("task-7".into()));
                         assert_eq!(note.as_deref(), Some(expected));
@@ -151,7 +147,6 @@ fn help_works_before_task_text_with_global_options() {
     for input in [
         "--json worker spawn --help",
         "worker spawn --sidecar --help",
-        "task delegate agent --help",
         "task finish --endpoint tank --help",
         "config set --help",
     ] {

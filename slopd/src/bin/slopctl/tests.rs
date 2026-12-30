@@ -81,16 +81,7 @@ fn agent_actions_and_project_queries_use_the_named_routes() {
 }
 
 #[test]
-fn command_parser_builds_delegation_and_update_commands() {
-    assert_eq!(
-        parse_command(&words("task delegate agent fix the pane")),
-        Ok(Command::Remote(RemoteCommand::Delegate {
-            card: None,
-            to: "agent".to_string(),
-            body: "fix the pane".to_string(),
-            result: Vec::new(),
-        }))
-    );
+fn command_parser_builds_update_commands() {
     assert_eq!(
         parse_command(&words("task finish --id task-7 shipped safely")),
         Ok(Command::Remote(RemoteCommand::Update {
@@ -184,6 +175,7 @@ fn command_parser_builds_delegation_and_update_commands() {
 fn compatibility_command_aliases_are_rejected() {
     for command in [
         "delegate agent fix the pane",
+        "task delegate agent fix the pane",
         "spawn --project repo --template codex inspect the build",
         "wait task-7",
         "accept task-7 accepted",
@@ -208,7 +200,7 @@ fn compatibility_command_aliases_are_rejected() {
 fn task_commands_require_explicit_subcommands() {
     assert_eq!(
         parse_command(&words("task wait")).unwrap_err(),
-        "task wait needs the task ID returned by task delegate or worker spawn; it does not default to SLOPWORLD_TASK_ID"
+        "task wait needs the task ID returned by worker spawn; it does not default to SLOPWORLD_TASK_ID"
     );
     assert_eq!(
         parse_command(&words("task show task-7")),
@@ -316,17 +308,12 @@ fn command_tree_has_group_and_leaf_help() {
 #[test]
 fn task_text_preserves_help_words_and_flags() {
     for text in ["help", "please help me", "--help", "-h"] {
-        let mut args = words("task delegate agent --");
+        let mut args = words("worker spawn --project repo --template agent --");
         args.extend(words(text));
-        assert_eq!(
-            parse_command(&args),
-            Ok(Command::Remote(RemoteCommand::Delegate {
-                card: None,
-                to: "agent".into(),
-                body: text.into(),
-                result: Vec::new(),
-            }))
-        );
+        let Ok(Command::Remote(RemoteCommand::Spawn(spawn))) = parse_command(&args) else {
+            panic!("expected worker spawn")
+        };
+        assert_eq!(spawn.body, text);
         for (command, action) in [
             ("accept", UpdateAction::Accept),
             ("progress", UpdateAction::Progress),
@@ -1042,43 +1029,31 @@ fn a_created_task_prints_without_the_text_the_caller_passed() {
         "body":"The long brief.\nIts second line.","created_ms":1,"updated_ms":1,
         "result":[{"name":"verdict","kind":"text"}],"worker_slot_ahead":2,
         "worker":{"session":"bob","parent":"alice","durable":true}}"#;
-    let commands = [
-        (
-            "worker spawn --project repo --template agent review",
-            format!(r#"{{"task":{task},"worker":{{"name":"bob","session":"bob"}}}}"#),
-        ),
-        ("task delegate bob review", format!(r#"{{"task":{task}}}"#)),
-    ];
+    let reply = format!(r#"{{"task":{task},"worker":{{"name":"bob","session":"bob"}}}}"#);
     let output = printed(
         "tests::a_created_task_prints_without_the_text_the_caller_passed",
         || {
-            for ((command, reply), json) in commands.iter().flat_map(|c| [(c, false), (c, true)]) {
-                let Command::Remote(command) = parse_command(&words(command)).unwrap() else {
+            for json in [false, true] {
+                let words = words("worker spawn --project repo --template agent review");
+                let Command::Remote(command) = parse_command(&words).unwrap() else {
                     panic!("expected command")
                 };
-                print_reply(command, json, reply);
+                print_reply(command, json, &reply);
                 println!("NEXT");
             }
         },
     );
-    let parts: Vec<&str> = output.split_terminator("NEXT\n").collect();
-    assert_eq!(parts.len(), 4);
-    for (shown, worker) in [(parts[0], "worker   bob\n"), (parts[2], "")] {
-        let (status, rest) = shown.split_once('\n').unwrap();
-        assert!(status.starts_with("t1  alice -> bob  [queued]"), "{status}");
-        assert_eq!(
-            rest,
-            format!(
-                "  waiting for a worker slot (2 ahead)\n{worker}next     slopctl task wait t1\n"
-            )
-        );
-    }
-    for whole in [parts[1], parts[3]] {
-        assert!(
-            whole.contains("The long brief.\\nIts second line."),
-            "{whole}"
-        );
-    }
+    let (shown, whole) = output.split_once("NEXT\n").unwrap();
+    let (status, rest) = shown.split_once('\n').unwrap();
+    assert!(status.starts_with("t1  alice -> bob  [queued]"), "{status}");
+    assert_eq!(
+        rest,
+        "  waiting for a worker slot (2 ahead)\nworker   bob\nnext     slopctl task wait t1\n"
+    );
+    assert!(
+        whole.contains("The long brief.\\nIts second line."),
+        "{whole}"
+    );
 }
 
 #[test]
@@ -1122,17 +1097,14 @@ fn template_lookup_respects_caller_scope_and_encodes_project() {
 #[test]
 fn command_dispatch_propagates_daemon_rejection() {
     let (endpoint, server) = serve("403 Forbidden", r#"{"error":"outside grant"}"#);
-    let result = RemoteCommand::Delegate {
-        card: None,
-        to: "other".into(),
+    let result = RemoteCommand::Followup {
+        id: "t1".into(),
         body: "do work".into(),
-        result: Vec::new(),
     }
     .run(&endpoint, "agent", true);
     let request = server.join().unwrap().unwrap();
     assert!(result.unwrap_err().contains("outside grant"));
     let body: Value = serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
-    assert_eq!(body["to"], "other");
     assert_eq!(body["body"], "do work");
 }
 
@@ -1730,12 +1702,9 @@ fn worker_spawn_accepts_custom_name_before_task_text() {
 }
 
 #[test]
-fn linked_spawn_and_delegation_report_created_task_if_linking_fails() {
-    for command in [
-        "worker spawn --project repo --template agent --card SW-42 review",
-        "task delegate --card SW-42 agent review",
-    ] {
-        let (endpoint, server) = http_fixture::serve_sequence(vec![
+fn linked_spawn_reports_created_task_if_linking_fails() {
+    let command = "worker spawn --project repo --template agent --card SW-42 review";
+    let (endpoint, server) = http_fixture::serve_sequence(vec![
             (
                 "200 OK",
                 r#"{"can_write":true,"boards":[{"id":"project","columns":[{"cards":[{"key":"SW-42"}]}]}]}"#.into(),
@@ -1743,24 +1712,24 @@ fn linked_spawn_and_delegation_report_created_task_if_linking_fails() {
             ("200 OK", r#"{"task":{"id":"existing"}}"#.into()),
             ("403 Forbidden", r#"{"error":"denied"}"#.into()),
         ]);
-        let Command::Remote(cmd) = parse_command(&words(command)).unwrap() else {
-            panic!("expected command")
-        };
-        let error = cmd.run(&endpoint, "agent", true).unwrap_err();
-        assert!(error.contains("task existing"), "{error}");
-        let requests = server.join().unwrap().unwrap();
-        assert_eq!(requests.matches("POST ").count(), 2);
-        assert!(requests.contains(r#""text":"existing""#));
-    }
+    let Command::Remote(cmd) = parse_command(&words(command)).unwrap() else {
+        panic!("expected command")
+    };
+    let error = cmd.run(&endpoint, "agent", true).unwrap_err();
+    assert!(error.contains("task existing"), "{error}");
+    let requests = server.join().unwrap().unwrap();
+    assert_eq!(requests.matches("POST ").count(), 2);
+    assert!(requests.contains(r#""text":"existing""#));
 }
 
 #[test]
 fn read_only_card_cannot_start_a_linked_assignment() {
     let (endpoint, server) = serve("200 OK", r#"{"can_write":false,"boards":[]}"#);
-    let Command::Remote(cmd) =
-        parse_command(&words("task delegate --card SW-42 agent review")).unwrap()
-    else {
-        panic!("expected delegation")
+    let Command::Remote(cmd) = parse_command(&words(
+        "worker spawn --project repo --template agent --card SW-42 review",
+    ))
+    .unwrap() else {
+        panic!("expected worker spawn")
     };
     assert_eq!(
         cmd.run(&endpoint, "agent", true).unwrap_err(),
@@ -1948,11 +1917,8 @@ fn single_cancel_fails_for_an_absent_task_and_accepts_an_already_canceled_one() 
 
 #[test]
 fn card_links_post_the_resolved_card_id_for_a_case_insensitive_key() {
-    for command in [
-        "worker spawn --project repo --template agent --card sw-42 review",
-        "task delegate --card sw-42 agent review",
-    ] {
-        let (endpoint, server) = http_fixture::serve_sequence(vec![
+    let command = "worker spawn --project repo --template agent --card sw-42 review";
+    let (endpoint, server) = http_fixture::serve_sequence(vec![
             (
                 "200 OK",
                 r#"{"can_write":true,"boards":[{"id":"project","columns":[{"cards":[{"id":"card-1","key":"SW-42"}]}]}]}"#.into(),
@@ -1960,15 +1926,14 @@ fn card_links_post_the_resolved_card_id_for_a_case_insensitive_key() {
             ("200 OK", r#"{"task":{"id":"created"}}"#.into()),
             ("200 OK", r#"{"can_write":true,"boards":[]}"#.into()),
         ]);
-        let Command::Remote(cmd) = parse_command(&words(command)).unwrap() else {
-            panic!("expected command")
-        };
-        cmd.run(&endpoint, "agent", true).unwrap();
-        let requests = server.join().unwrap().unwrap();
-        let link = requests.rsplit("POST /api/boards ").next().unwrap();
-        assert!(link.contains(r#""card":"card-1""#), "{link}");
-        assert!(!link.contains("sw-42"), "{link}");
-    }
+    let Command::Remote(cmd) = parse_command(&words(command)).unwrap() else {
+        panic!("expected command")
+    };
+    cmd.run(&endpoint, "agent", true).unwrap();
+    let requests = server.join().unwrap().unwrap();
+    let link = requests.rsplit("POST /api/boards ").next().unwrap();
+    assert!(link.contains(r#""card":"card-1""#), "{link}");
+    assert!(!link.contains("sw-42"), "{link}");
 }
 
 #[test]
@@ -2082,7 +2047,7 @@ fn finish_skips_checks_with_a_reason_before_the_result_text() {
 }
 
 #[test]
-fn delegate_and_spawn_declare_results_and_finish_carries_fields() {
+fn spawn_declares_results_and_finish_carries_fields() {
     let verdict = crate::commands::ResultSpec {
         name: "verdict".into(),
         kind: "choice".into(),
@@ -2093,23 +2058,12 @@ fn delegate_and_spawn_declare_results_and_finish_carries_fields() {
         kind: "text".into(),
         choices: Vec::new(),
     };
-    assert_eq!(
-        parse_command(&words(
-            "task delegate --result verdict=approve|changes --result notes=text bob review it --result x=int"
-        )),
-        Ok(Command::Remote(RemoteCommand::Delegate {
-            card: None,
-            to: "bob".into(),
-            body: "review it --result x=int".into(),
-            result: vec![verdict, notes.clone()],
-        }))
-    );
     match parse_command(&words(
-        "worker spawn --project repo --template codex --result notes=text review it",
+        "worker spawn --project repo --template codex --result verdict=approve|changes --result notes=text review it --result x=int",
     )) {
         Ok(Command::Remote(RemoteCommand::Spawn(args))) => {
-            assert_eq!(args.result, vec![notes]);
-            assert_eq!(args.body, "review it");
+            assert_eq!(args.result, vec![verdict, notes]);
+            assert_eq!(args.body, "review it --result x=int");
         }
         other => panic!("unexpected {other:?}"),
     }
@@ -2128,7 +2082,10 @@ fn delegate_and_spawn_declare_results_and_finish_carries_fields() {
             ],
         }))
     );
-    parse_command(&words("task delegate --result verdict bob x")).unwrap_err();
+    parse_command(&words(
+        "worker spawn --project repo --template codex --result verdict x",
+    ))
+    .unwrap_err();
     parse_command(&words("task finish --field =x")).unwrap_err();
     // Only a finish takes fields.
     parse_command(&words("task fail --field a=b")).unwrap_err();

@@ -69,23 +69,22 @@ token with `slopctl endpoint add NAME URL`.
 
 ## Task commands
 
-Send a task and keep its ID. Who may do this is described in [Agent
-collaboration](../agents/agent-collaboration.md#task-mailboxes).
+Start a [worker](#workers-and-templates) for a new task, and send a follow-up to give its
+worker more to do. Who may do this is described in [Agent
+collaboration](../agents/agent-collaboration.md).
 
 ```sh
-slopctl task delegate AGENT "task description"
-slopctl task followup --id ID "Please start this task"   # wakes an idle agent
+slopctl worker spawn --project PROJECT --template TEMPLATE "task description"
 slopctl task wait ID
+slopctl task followup --id ID "Check the fixes too"
 ```
 
-`task delegate` and `worker spawn` print the task's status line and the command to wait for
-it, without your own text (`--json`: the whole task).
+`worker spawn` prints the task's status line and the command to wait for it, without your
+own text (`--json`: the whole task).
 
-Delegating does not wake the agent: without a follow-up, the task stays `queued` until the
-agent next checks its tasks.
-
-The recipient runs `slopctl task accept --id ID`, which prints the task and the commands to
-report on it:
+Some recipients do not [answer with their last
+message](../agents/agent-collaboration.md#worker-delegation). They run
+`slopctl task accept --id ID`, which prints the task, and report on it with these commands:
 
 - `slopctl task progress --id ID "note"`
 - `slopctl task finish --id ID "result"`
@@ -95,9 +94,8 @@ These three print only the task's status line. `slopctl task show ID` prints the
 
 A task can ask for a [structured
 result](../agents/agent-collaboration.md#structured-results) with `--result NAME=KIND` on
-`task delegate` or `worker spawn`. `KIND` is `text`, `int`, `bool` or choices like
-`approve|changes`. The recipient finishes with
-`task finish --field NAME=VALUE ... "result"`.
+`worker spawn`. `KIND` is `text`, `int`, `bool` or choices like `approve|changes`. The
+recipient finishes with `task finish --field NAME=VALUE ... "result"`.
 
 You can leave out the ID in `accept`, `progress`, `finish`, `fail` and `show` while you have
 exactly one unfinished task. With several, the command refuses and lists them, as
@@ -142,8 +140,8 @@ differ:
 
 ### More task commands
 
-`--card KEY` on `task delegate` or `worker spawn` links the new task to a card. A spawn also
-links the selected worktree to the card, and puts the card's key, title, description and
+`--card KEY` on `worker spawn` links the new task to a card. It also links the selected
+worktree to the card, and puts the card's key, title, description and
 open checklist items in the worker's prompt. Comments are not included, so quote the ones
 that matter in the task. Moving the card and commenting on it stay with the sender.
 
@@ -227,7 +225,7 @@ Put options before the text. Everything after its first word is text, even `--js
 before it:
 
 ```sh
-slopctl --json task delegate AGENT "Investigate --sidecar behavior"
+slopctl --json worker spawn --project PROJECT --template TEMPLATE "Investigate --sidecar behavior"
 slopctl task progress --id ID -- --help is now working
 ```
 
