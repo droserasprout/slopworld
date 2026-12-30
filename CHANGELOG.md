@@ -42,9 +42,6 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Changing the source of a project's cache mount no longer fails to save.
 - When the daemon drops a connection, the client and the log say why.
 - Saving in the file editor could overwrite a change an agent made at the same moment.
-
-### Fixed
-
 - Claude workers in a worktree could hang at the folder trust question.
 - Renaming an agent template broke the Library items that use it.
 - **Paired devices** marks the browser you are using.
