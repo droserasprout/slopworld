@@ -5,7 +5,7 @@
 
 use crate::config::{AgentPermissions, BoardAccess, InstructionBlock, InstructionsCfg, ProjectCfg};
 use crate::shared::briefing::{
-    ASKING, BOARD, CHECKS, DELEGATION, FINISHING, LANDING, Rule, TASK_CARD, WORKTREES,
+    ASKING, BOARD, CHECKS, DELEGATION, FINISHING, LANDING, Rule, WORKTREES,
 };
 use crate::shared::wire;
 
@@ -166,9 +166,6 @@ fn text(
     }
     if rule.id == FINISHING.id && granted && reader.may_land() {
         text.push_str(LANDING);
-    }
-    if rule.id == DELEGATION.id && granted && matches!(reader.board(), Access::Granted) {
-        text.push_str(TASK_CARD);
     }
     Some(text)
 }

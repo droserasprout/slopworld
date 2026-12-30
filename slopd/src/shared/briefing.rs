@@ -35,12 +35,9 @@ pub(crate) const WORKTREES: Rule = Rule {
     id: "worktrees",
     title: "Worktrees",
     limit: RULE_LIMIT,
-    text: "Change files only in a worktree, never in the project's main checkout. If your \
-        task names a worktree, use it; otherwise create one with `slopctl worktree create \
-        --name NAME --base BRANCH`. Do not use `git worktree` or your app's own worktree \
-        tools. One worktree may serve several related cards. Remove it with `slopctl \
-        worktree remove ID` (IDs: `slopctl worktree list`); if it refuses because of \
-        ignored build output, run `git clean -fdX` in that worktree first.",
+    text: "Prefer a worktree for changes, since other agents share the main checkout: `slopctl \
+        worktree create --name NAME --base BRANCH`, not `git worktree` or your app's tools. Small \
+        or requested edits in the main checkout are fine.",
     without: Some(
         "Work in the checkout you were started in or the one your task names. You cannot \
         create or remove worktrees.",
@@ -51,35 +48,22 @@ pub(crate) const DELEGATION: Rule = Rule {
     id: "delegation",
     title: "Delegation",
     limit: RULE_LIMIT,
-    text: "Hand work to another agent with `slopctl worker spawn --template NAME --worktree ID \
-        TASK` (template names: `slopctl template list`; the worktree is optional), not your \
-        app's built-in subagents. Then run `slopctl task wait ID` once, \
-        without a short timeout; it returns when the task ends. Exit status 3 means that the \
-        worker stalled: look at it, then send a follow-up and wait again, or cancel the task \
-        and spawn from another template. If a dialog holds the worker, ask the user to answer \
-        it. Do not poll `task show`, `task list` or `status`.",
+    text: "Delegate with `slopctl worker spawn --template NAME [--worktree ID] TASK` (names: \
+        `slopctl template list`), not your app's subagents. Then run `slopctl task wait ID` once, \
+        without a timeout; do not poll. Exit status 3: it stalled; follow up, or cancel and \
+        respawn.",
     without: Some("You cannot spawn workers. Do the work yourself."),
 };
-
-/// Follows the built-in [`DELEGATION`] text for an agent that may edit cards.
-pub(crate) const TASK_CARD: &str =
-    " If the work has a card, put `--card KEY` before TASK to link the new task to it.";
 
 pub(crate) const BOARD: Rule = Rule {
     id: "board",
     title: "Board",
     limit: RULE_LIMIT,
-    text: "Find cards with `slopctl board show --search TEXT` and read one with `slopctl board \
-        card KEY`. Take one with `slopctl board assign KEY` (one assignee per card) and move \
-        it to {{ in_progress }}: `slopctl board move-card KEY --role in_progress` (or name the column). Plan as checklist items \
-        (`slopctl board check-add KEY TEXT`) and tick them as they land (`slopctl board check \
-        KEY ITEM`). Link the worktree, related cards and tasks as soon as they exist: `slopctl \
-        board link KEY worktree ID`. Comment only what a later reader needs: decisions, \
-        findings that change the plan, what was left out. File a finding outside the card's \
-        scope as a new card, after searching for an existing one: `slopctl board add-card \
-        COLUMN TITLE --description-file FILE --label NAME --priority LEVEL --link card:KEY`. \
-        Its key is on the first line printed; never guess it. While a card waits for a \
-        decision, keep it in {{ blocked }}.",
+    text: "Under `slopctl board`: find cards with `show --search TEXT`, read with `card KEY`. Take \
+        one with `assign KEY` and `move-card KEY --role in_progress`. Plan in its checklist \
+        (`check-add`, `check`), link worktrees and tasks (`link`), comment only decisions and \
+        findings. Search before you file a card (`add-card`). Move cards that wait for a decision \
+        to {{ blocked }}.",
     // For read access; an agent that sees no board gets nothing.
     without: Some(
         "You can read cards with `slopctl board card KEY` but not change them. Put findings \
@@ -91,20 +75,17 @@ pub(crate) const FINISHING: Rule = Rule {
     id: "finishing",
     title: "Finishing",
     limit: FINISHING_LIMIT,
-    text: "Commit your work in the worktree, run the project's checks with `slopctl check run \
-        --worktree ID --wait` and fix what fails. If the work has a card, comment what to try \
-        and what you did not verify, then move it to {{ review }}.",
+    text: "Commit, run `slopctl check run --worktree ID --wait` and fix what fails. On the card, \
+        comment what to try and what you did not verify, and move it to {{ review }}.",
     // For an agent that may not edit cards; one that may not run checks gets nothing.
     without: Some(
-        "Commit your work in the worktree, run the project's checks with `slopctl check run \
-        --worktree ID --wait` and fix what fails. Say in your result what to try and what you \
-        did not verify.",
+        "Commit, run `slopctl check run --worktree ID --wait` and fix what fails. Say in your \
+        result what to try and what you did not verify.",
     ),
 };
 
 /// The part of the built-in [`FINISHING`] texts left out for an agent that has no checks to run.
-pub(crate) const CHECKS: &str = ", run the project's checks with `slopctl check run --worktree ID \
-    --wait` and fix what fails";
+pub(crate) const CHECKS: &str = ", run `slopctl check run --worktree ID --wait` and fix what fails";
 
 /// Follows the built-in [`FINISHING`] text for an agent that may land.
 pub(crate) const LANDING: &str = " Land only when the user asks: `slopctl worktree land ID`.";
@@ -113,7 +94,7 @@ pub(crate) const ASKING: Rule = Rule {
     id: "asking",
     title: "Asking the user",
     limit: RULE_LIMIT,
-    text: "When you are blocked or need a decision, do not guess. Ask with `slopctl decision \
-        ask TEXT --choice A --choice B` and wait with `slopctl decision wait ID`.",
+    text: "Do not guess decisions: ask in the chat, or in the Inbox with `slopctl decision ask TEXT \
+        --choice A --choice B` and `slopctl decision wait ID`.",
     without: None,
 };

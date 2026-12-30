@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - A failed flow run raises an Inbox alert.
 - Agent names can no longer contain `#` or `\`, which tmux rewrites, and have at most 100 characters.
 - `{{ relative_path }}` in file actions starts with `./`, so a file name never reads as an option.
-- The agent briefing says where the agent works and how to finish, with a new **Finishing** rule in Settings. It no longer lists flows.
+- The agent briefing says where the agent works and how to finish, with a new **Finishing** rule in Settings. It is about half as long and no longer lists flows.
 - `slopctl` prints less: long board columns, old comments, `task wait` and `worker spawn` are shortened. `board show --json` needs `--full` for descriptions.
 - `slopctl board` commands use the board of the agent's own project when several are visible.
 - `slopctl flow` shows project names instead of IDs.

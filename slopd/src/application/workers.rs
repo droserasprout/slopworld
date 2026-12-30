@@ -11,8 +11,8 @@ use crate::session::SessionRuntime;
 use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
 
-/// A new worker's first message. `task accept` prints the task, how to report on it and
-/// where the briefing is, so apps without session-start hooks need nothing else.
+/// The first message of a worker whose app has no turn hooks. `task accept` prints the task
+/// and how to end it, so such a worker needs nothing else.
 const WORKER_PROMPT: &str =
     "You are a SlopWorld worker. Run `slopctl task accept` and follow what it prints.";
 

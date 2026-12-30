@@ -148,16 +148,11 @@ fn only_a_codex_stop_looks_for_running_commands() {
 }
 
 #[test]
-fn accept_explains_how_to_report_on_a_task_without_result_fields() {
+fn accept_says_how_to_end_a_task_without_result_fields() {
     assert_eq!(
         reporting(&json!({"id": "t-7", "status": "accepted", "body": "Fix it."})),
-        "Report on this task:\n\
-         - `slopctl task progress --id t-7 \"NOTE\"` when something worth knowing happens\n\
-         - `slopctl task finish --id t-7 \"RESULT\"` when it is done\n\
-         - `slopctl task fail --id t-7 \"REASON\"` when it cannot be done\n\
-         If the project checks finished work, a failure comes back as your next message: fix \
-         it and finish again.\n\
-         If no \"SlopWorld briefing\" is in your context, run `slopctl prime` and follow it.\n"
+        "When done: `slopctl task finish --id t-7 \"RESULT\"`, or `slopctl task fail --id t-7 \
+         \"REASON\"`.\n"
     );
 }
 
@@ -170,9 +165,9 @@ fn accept_lists_every_declared_field_quoted_for_a_shell() {
     ]}));
     assert!(
         text.contains(
-            "- `slopctl task finish --id t-7 --field summary='VALUE' --field count='VALUE' \
-             --field verdict='approve|don'\\''t; rm\\n' \"RESULT\"` when it is done; every \
-             field is required\n"
+            "`slopctl task finish --id t-7 --field summary='VALUE' --field count='VALUE' \
+             --field verdict='approve|don'\\''t; rm\\n' \"RESULT\"` (every field is \
+             required), or "
         ),
         "{text}"
     );

@@ -550,8 +550,8 @@ fn updated(task: &Value) -> String {
     out
 }
 
-/// What `task accept` prints after the task: how to report on it, with its ID and declared
-/// result fields filled in, and where the rest of the rules are.
+/// What `task accept` prints after the task: how to end it, with its ID and declared result
+/// fields filled in.
 pub(super) fn reporting(task: &Value) -> String {
     let id = one_line(task["id"].as_str().unwrap_or("ID"));
     let fields: Vec<String> = task["result"]
@@ -565,17 +565,12 @@ pub(super) fn reporting(task: &Value) -> String {
     } else {
         (
             format!("{} ", fields.join(" ")),
-            "; every field is required",
+            " (every field is required)",
         )
     };
     format!(
-        "Report on this task:\n\
-         - `slopctl task progress --id {id} \"NOTE\"` when something worth knowing happens\n\
-         - `slopctl task finish --id {id} {options}\"RESULT\"` when it is done{required}\n\
-         - `slopctl task fail --id {id} \"REASON\"` when it cannot be done\n\
-         If the project checks finished work, a failure comes back as your next message: fix \
-         it and finish again.\n\
-         If no \"SlopWorld briefing\" is in your context, run `slopctl prime` and follow it.\n"
+        "When done: `slopctl task finish --id {id} {options}\"RESULT\"`{required}, or \
+         `slopctl task fail --id {id} \"REASON\"`.\n"
     )
 }
 

@@ -1,7 +1,5 @@
 use super::*;
-use crate::shared::briefing::{
-    ASKING, BOARD, CHECKS, DELEGATION, FINISHING, LANDING, TASK_CARD, WORKTREES,
-};
+use crate::shared::briefing::{ASKING, BOARD, CHECKS, DELEGATION, FINISHING, LANDING, WORKTREES};
 
 fn project() -> ProjectCfg {
     ProjectCfg {
@@ -45,11 +43,6 @@ fn landing() -> String {
     format!("{}{LANDING}", FINISHING.text)
 }
 
-/// The delegation rule of an agent that may edit cards.
-fn delegation() -> String {
-    format!("{}{TASK_CARD}", DELEGATION.text)
-}
-
 fn texts(reply: &wire::BriefingReply) -> Vec<(&str, &str)> {
     reply
         .rules
@@ -85,7 +78,7 @@ fn an_allowed_agent_gets_every_builtin_rule_in_order_and_its_projects_text() {
         texts(&reply),
         [
             (WORKTREES.id, WORKTREES.text),
-            (DELEGATION.id, delegation().as_str()),
+            (DELEGATION.id, DELEGATION.text),
             (BOARD.id, BOARD.text),
             (FINISHING.id, landing().as_str()),
             (ASKING.id, ASKING.text),
@@ -221,7 +214,7 @@ fn finishing_mentions_checks_only_to_an_agent_that_can_run_them() {
         checks: Vec::new(),
         ..project()
     };
-    let start = "Commit your work in the worktree. If the work has a card, comment";
+    let start = "Commit. On the card, comment";
     // A worker checks only the worktree it is attached to; another agent any it may manage.
     for (worker, attached, project, checks) in [
         (true, true, project(), true),
@@ -239,28 +232,9 @@ fn finishing_mentions_checks_only_to_an_agent_that_can_run_them() {
         ..allowed()
     };
     let text = text(true, true, &unchecked, &reader);
-    assert!(
-        text.starts_with("Commit your work in the worktree. Say in"),
-        "{text}"
-    );
+    assert!(text.starts_with("Commit. Say in"), "{text}");
     assert!(FINISHING.text.contains(CHECKS));
     assert!(FINISHING.without.unwrap().contains(CHECKS));
-}
-
-#[test]
-fn delegation_offers_a_card_only_to_an_agent_that_may_edit_it() {
-    for (board_access, expected) in [
-        (BoardAccess::Write, delegation()),
-        (BoardAccess::Read, DELEGATION.text.to_owned()),
-        (BoardAccess::Off, DELEGATION.text.to_owned()),
-    ] {
-        let access = AgentPermissions {
-            board_access,
-            ..allowed()
-        };
-        let reply = agent_briefing(&InstructionsCfg::default(), &access, Some(&project()));
-        assert_eq!(reply.rules[1].text, expected);
-    }
 }
 
 #[test]
@@ -290,7 +264,7 @@ fn the_host_gets_every_enabled_rule_and_no_project_text() {
         texts(&reply),
         [
             (WORKTREES.id, WORKTREES.text),
-            (DELEGATION.id, delegation().as_str()),
+            (DELEGATION.id, DELEGATION.text),
             (BOARD.id, BOARD.text),
             (FINISHING.id, landing().as_str())
         ]

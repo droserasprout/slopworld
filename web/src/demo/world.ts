@@ -116,19 +116,19 @@ const rule = (text: string) => ({ enabled: true, text });
 /** The briefing rules' built-in texts, as in `slopd/src/shared/briefing.rs`. */
 const builtinInstructions = {
   worktrees: rule(
-    "Change files only in a worktree, never in the project's main checkout. If your task names a worktree, use it; otherwise create one with `slopctl worktree create --name NAME --base BRANCH`. Do not use `git worktree` or your app's own worktree tools. One worktree may serve several related cards. Remove it with `slopctl worktree remove ID` (IDs: `slopctl worktree list`); if it refuses because of ignored build output, run `git clean -fdX` in that worktree first.",
+    "Prefer a worktree for changes, since other agents share the main checkout: `slopctl worktree create --name NAME --base BRANCH`, not `git worktree` or your app's tools. Small or requested edits in the main checkout are fine.",
   ),
   delegation: rule(
-    "Hand work to another agent with `slopctl worker spawn --template NAME --worktree ID TASK` (template names: `slopctl template list`; the worktree is optional), not your app's built-in subagents. Then run `slopctl task wait ID` once, without a short timeout; it returns when the task ends. Exit status 3 means that the worker stalled: look at it, then send a follow-up and wait again, or cancel the task and spawn from another template. If a dialog holds the worker, ask the user to answer it. Do not poll `task show`, `task list` or `status`.",
+    "Delegate with `slopctl worker spawn --template NAME [--worktree ID] TASK` (names: `slopctl template list`), not your app's subagents. Then run `slopctl task wait ID` once, without a timeout; do not poll. Exit status 3: it stalled; follow up, or cancel and respawn.",
   ),
   board: rule(
-    "Find cards with `slopctl board show --search TEXT` and read one with `slopctl board card KEY`. Take one with `slopctl board assign KEY` (one assignee per card) and move it to {{ in_progress }}: `slopctl board move-card KEY --role in_progress` (or name the column). Plan as checklist items (`slopctl board check-add KEY TEXT`) and tick them as they land (`slopctl board check KEY ITEM`). Link the worktree, related cards and tasks as soon as they exist: `slopctl board link KEY worktree ID`. Comment only what a later reader needs: decisions, findings that change the plan, what was left out. File a finding outside the card's scope as a new card, after searching for an existing one: `slopctl board add-card COLUMN TITLE --description-file FILE --label NAME --priority LEVEL --link card:KEY`. Its key is on the first line printed; never guess it. While a card waits for a decision, keep it in {{ blocked }}.",
+    "Under `slopctl board`: find cards with `show --search TEXT`, read with `card KEY`. Take one with `assign KEY` and `move-card KEY --role in_progress`. Plan in its checklist (`check-add`, `check`), link worktrees and tasks (`link`), comment only decisions and findings. Search before you file a card (`add-card`). Move cards that wait for a decision to {{ blocked }}.",
   ),
   finishing: rule(
-    "Commit your work in the worktree, run the project's checks with `slopctl check run --worktree ID --wait` and fix what fails. If the work has a card, comment what to try and what you did not verify, then move it to {{ review }}.",
+    "Commit, run `slopctl check run --worktree ID --wait` and fix what fails. On the card, comment what to try and what you did not verify, and move it to {{ review }}.",
   ),
   asking: rule(
-    "When you are blocked or need a decision, do not guess. Ask with `slopctl decision ask TEXT --choice A --choice B` and wait with `slopctl decision wait ID`.",
+    "Do not guess decisions: ask in the chat, or in the Inbox with `slopctl decision ask TEXT --choice A --choice B` and `slopctl decision wait ID`.",
   ),
 };
 

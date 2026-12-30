@@ -3,7 +3,7 @@ use crate::cli::{Command, names_command, parse_command_with_task_id};
 use crate::commands::RemoteCommand;
 use crate::shared::briefing::{
     ASKING, BOARD, DELEGATION, FINISHING, FINISHING_LIMIT, LANDING, PROJECT_TEXT_LIMIT, RULE_LIMIT,
-    Rule, TASK_CARD, WORKTREES,
+    Rule, WORKTREES,
 };
 use crate::shared::wire::BriefingRule;
 use crate::tests::http_fixture::serve_sequence;
@@ -97,14 +97,17 @@ fn briefing_names_columns_by_role_and_asks_untyped_boards_for_roles() {
     let typed = BoardRoles::of(&catalog()).unwrap();
     assert_eq!(typed.in_progress.as_deref(), Some("In progress"));
     let render_with = |roles| {
+        let mut rules = rules();
+        rules.rules[0].text = "Move it to {{ in_progress }}.".into();
         compose(&Briefing {
             project: Some("SlopWorld"),
             roles,
+            rules: Ok(rules),
             ..briefing()
         })
     };
     let text = render_with(Some(typed));
-    assert!(text.contains("move it to *In progress*"), "{text}");
+    assert!(text.contains("Move it to *In progress*."), "{text}");
     // No blocked column: the generic wording stays.
     assert!(text.contains("the board's blocked column"), "{text}");
     assert!(!text.contains("no column roles"), "{text}");
@@ -177,7 +180,6 @@ fn an_idle_agents_briefing_is_its_identity_and_the_rules() {
     let block = |rule: Rule, text: &str| format!("\n### {}\n{text}\n", rule.title);
     let board = BOARD
         .text
-        .replace("{{ in_progress }}", "the board's in-progress column")
         .replace("{{ blocked }}", "the board's blocked column");
     let finishing = FINISHING
         .text
@@ -208,7 +210,7 @@ fn project_instructions_follow_the_rules_and_flows_come_last() {
     });
     let at = |part: &str| text.find(part).unwrap_or_else(|| panic!("{part}: {text}"));
     assert!(at("### Asking the user") < at("\n## Project instructions\nSpeak plainly.\n"));
-    assert!(at("## Project instructions") < at("## Flows in this project"));
+    assert!(at("## Project instructions") < at("This project has"));
     assert!(!compose(&briefing()).contains("## Project instructions"));
 }
 
@@ -239,12 +241,12 @@ fn unreadable_rules_keep_the_fixed_part_and_count_the_flows() {
     });
     assert!(
         text.contains(&format!(
-            "{RULES}\nThe other rules could not be read: not found\\n## Rules\n\n## Flows"
+            "{RULES}\nThe other rules could not be read: not found\\n## Rules\n\nThis project"
         )),
         "{text}"
     );
     assert!(!text.contains("### Worktrees"), "{text}");
-    assert!(text.contains("This project has 1 flow; "), "{text}");
+    assert!(text.contains("This project has 1 flow ("), "{text}");
     assert!(text.ends_with(CLOSING), "{text}");
 }
 
@@ -442,30 +444,41 @@ fn assert_commands_parse(text: &str) {
 
 #[test]
 fn every_command_of_the_rules_parses_as_written() {
-    for rule in [WORKTREES, DELEGATION, BOARD, FINISHING, ASKING] {
+    for rule in [WORKTREES, DELEGATION, FINISHING, ASKING] {
         assert_commands_parse(rule.text);
         assert_commands_parse(rule.without.unwrap_or_default());
     }
+    assert_commands_parse(BOARD.without.unwrap());
     assert_commands_parse(LANDING);
-    let spawn = DELEGATION.text.replace(" TASK`", " --card KEY TASK`");
-    assert_commands_parse(&spawn);
-    assert!(TASK_CARD.contains("`--card KEY` before TASK"));
+    // The Board rule leaves out the `slopctl board` its commands share.
+    let mut named = 0;
+    for span in BOARD.text.split('`').skip(1).step_by(2).skip(1) {
+        let action = span.split_whitespace().next().unwrap();
+        assert_eq!(names_command(&["board", action]), Some(true), "{span}");
+        if span.contains(' ') {
+            assert_commands_parse(&format!("`slopctl board {span}`"));
+        }
+        named += 1;
+    }
+    assert_eq!(named, 8);
 }
 
 #[test]
 fn briefing_texts_and_the_accept_footer_name_only_real_commands() {
     let mut checked = 0;
-    for rule in [WORKTREES, DELEGATION, BOARD, FINISHING, ASKING] {
+    // `every_command_of_the_rules_parses_as_written` covers the Board rule.
+    for rule in [WORKTREES, DELEGATION, FINISHING, ASKING] {
         checked += assert_real_commands(rule.text);
         checked += rule.without.map_or(0, assert_real_commands);
     }
-    assert!(checked >= 19, "only {checked} commands in the rules");
-    assert_eq!(assert_real_commands(RULES), 4);
-    assert_eq!(assert_real_commands(CLOSING), 1);
+    checked += assert_real_commands(BOARD.without.unwrap());
+    assert_eq!(checked, 9);
+    assert_eq!(assert_real_commands(RULES), 0);
+    assert_eq!(assert_real_commands(CLOSING), 0);
     assert_eq!(assert_real_commands(LANDING), 1);
     assert_eq!(assert_real_commands(START_TASK), 1);
     let footer = super::super::task::reporting(&json!({"id": "t-7"}));
-    assert_eq!(assert_real_commands(&footer), 4);
+    assert_eq!(assert_real_commands(&footer), 2);
 }
 
 #[test]
@@ -479,15 +492,14 @@ fn flows_are_one_line_with_when_to_start_one() {
     let text = with(13);
     assert!(
         text.ends_with(&format!(
-            "\n## Flows in this project\nThis project has 13 flows; `slopctl flow list` lists \
-             them. Start one only when the user or your task asks for it.\n{CLOSING}"
+            "\nThis project has 13 flows (`slopctl flow list`). Start one only when asked.\n{CLOSING}"
         )),
         "{text}"
     );
-    let (_, section) = text.split_once("## Flows").unwrap();
-    assert_eq!(assert_real_commands(section), 2);
-    assert!(with(1).contains("This project has 1 flow; `slopctl flow list` lists it. "));
-    assert!(!with(0).contains("## Flows"));
+    let (_, line) = text.split_once("This project has").unwrap();
+    assert_eq!(assert_real_commands(line), 1);
+    assert!(with(1).contains("This project has 1 flow (`"));
+    assert!(!with(0).contains("flow list"));
 }
 
 #[test]
@@ -653,7 +665,7 @@ fn the_longest_briefing_fits_with_its_lists_counted_and_every_rule_whole() {
         "## Project instructions\n{}\n",
         "é".repeat(PROJECT_TEXT_LIMIT)
     )));
-    assert!(text.contains("This project has 100 flows; "), "{text}");
+    assert!(text.contains("This project has 100 flows ("), "{text}");
     assert!(text.contains(&format!(
         "## Your cards\n{} cards; `slopctl board show --assignee me` lists those assigned to you.\n",
         CARD_LIMIT + 1

@@ -30,19 +30,15 @@ const CARD_LIMIT: usize = 8;
 /// Card titles are cut here.
 const TITLE_LIMIT: usize = 120;
 
-/// The fixed start of the rules; the daemon's rules follow as `### Title` sections.
+/// The fixed start of the rules; the daemon's rules follow as `### Title` sections. How to
+/// report on a task is not here: `task accept` prints it to the few agents that need it.
 const RULES: &str = "\
 ## How work is done in SlopWorld
-Your task comes first, then the project's own instructions, then these rules.
-
-### Tasks
-Start an assigned task with `slopctl task accept`: it prints the task and how to report on \
-it. Report with `slopctl task progress`; end with `slopctl task finish` or `slopctl task \
-fail`. With several tasks open, pass `--id ID`.
+Your task and the project's instructions override these rules.
 ";
 
 const CLOSING: &str = "
-Details: `slopctl COMMAND --help`. Run `slopctl prime` again to refresh this briefing.
+Details: `slopctl COMMAND --help`.
 ";
 
 const START_TASK: &str = "Start with `slopctl task accept`; it prints the whole task.\n";
@@ -427,7 +423,7 @@ fn render(briefing: &Briefing<'_>, detail: Detail) -> String {
     match &briefing.cards {
         Ok(cards) if cards.is_empty() => {}
         Ok(cards) if !detail.cards => {
-            let (count, _) = counted(cards.len(), "card");
+            let count = counted(cards.len(), "card");
             writeln!(
                 out,
                 "\n## Your cards\n{count}; `slopctl board show --assignee me` lists those assigned to you."
@@ -532,22 +528,17 @@ fn render_rules(
     }
 }
 
-/// `1 card` and `it`, `3 cards` and `them`.
-fn counted(count: usize, what: &str) -> (String, &'static str) {
-    if count == 1 {
-        (format!("1 {what}"), "it")
-    } else {
-        (format!("{count} {what}s"), "them")
-    }
+/// `1 card`, `3 cards`.
+fn counted(count: usize, what: &str) -> String {
+    format!("{count} {what}{}", if count == 1 { "" } else { "s" })
 }
 
 /// The flows in one line: most are the user's to start, and `flow list` describes them.
 fn count_flows(out: &mut String, flows: usize) {
     if flows > 0 {
-        let (count, them) = counted(flows, "flow");
+        let count = counted(flows, "flow");
         out.push_str(&format!(
-            "\n## Flows in this project\nThis project has {count}; `slopctl flow list` lists {them}. \
-             Start one only when the user or your task asks for it.\n"
+            "\nThis project has {count} (`slopctl flow list`). Start one only when asked.\n"
         ));
     }
 }

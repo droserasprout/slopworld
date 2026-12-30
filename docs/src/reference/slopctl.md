@@ -84,7 +84,7 @@ own text (`--json`: the whole task).
 
 Some recipients do not [answer with their last
 message](../agents/agent-collaboration.md#worker-delegation). They run
-`slopctl task accept --id ID`, which prints the task, and report on it with these commands:
+`slopctl task accept --id ID`, which prints the task and how to end it, and report with:
 
 - `slopctl task progress --id ID "note"`
 - `slopctl task finish --id ID "result"`
@@ -494,9 +494,9 @@ prints it for the agent that calls it:
 - its name, project and checkout, and its open tasks, or the task it was started for;
 - the cards linked to those tasks, assigned to it or linked to its worktree, except cards
   that are done;
-- a fixed part about tasks, then the [rules](../customization/settings.md#instructions) for
-  worktrees, delegation, the board, finishing and asking the user. If the agent lacks the
-  permission for a rule, it gets a fixed line instead, or nothing;
+- the [rules](../customization/settings.md#instructions) for worktrees, delegation, the
+  board, finishing and asking the user. If the agent lacks the permission for a rule, it
+  gets a fixed line instead, or nothing;
 - the project's own [instructions](../workspace/configuring-projects.md#project-setup);
 - how many flows the project has.
 
