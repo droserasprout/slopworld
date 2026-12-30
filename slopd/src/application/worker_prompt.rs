@@ -80,15 +80,17 @@ pub(super) fn compose(
     text.push_str("\n\n");
     let mut closing_start = text.len();
     if let Some((name, branch)) = checkout {
-        text.push_str(&format!("You are in the worktree {name}"));
-        if branch != "HEAD" {
-            text.push_str(&format!(" on branch {branch}"));
+        if branch == "HEAD" {
+            text.push_str(&format!("Commit changes in worktree {name}. "));
+        } else {
+            text.push_str(&format!(
+                "Commit changes on branch {branch} (worktree {name}). "
+            ));
         }
-        text.push_str(". If you change files, commit them there.\n");
     }
-    text.push_str("Your last message is returned to whoever gave you this task, so put the full result in it. ");
+    text.push_str("Your last message is the result, so make it complete. ");
     if task.worker.as_ref().is_some_and(|worker| worker.durable) {
-        text.push_str("If you need a decision, ask for it in that message and stop.");
+        text.push_str("If you need a decision, ask there and stop.");
     } else {
         text.push_str("If something is unclear, choose and say what you assumed.");
     }

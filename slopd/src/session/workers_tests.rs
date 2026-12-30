@@ -1171,8 +1171,7 @@ async fn spawned_and_directly_started_workers_get_the_same_fixed_first_message()
     let Some(_) = isolated_worker_runtime() else {
         return;
     };
-    let message =
-        "You are a SlopWorld worker. Run `slopctl task accept` and follow what it prints.";
+    let message = "Run `slopctl task accept` and do the task it prints.";
     let (manager, root, workers) = capped_worker_fixture(1).await;
     let request = || worker_request(false, WorkerCheckout::Existing(String::new()));
     let launched = workers.create_worker(request()).await.unwrap();

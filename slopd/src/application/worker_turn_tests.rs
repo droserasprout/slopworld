@@ -478,8 +478,8 @@ async fn prompt_includes_instructions_checkout_and_only_the_declared_finish_comm
         Some(("tree".into(), "feature".into())),
         "Project rules",
     );
-    assert!(text.starts_with("task\n\ncard\n\nProject rules\n\nYou are in the worktree tree on branch feature. If you change files, commit them there."));
-    assert!(text.contains("ask for it in that message and stop."));
+    assert!(text.starts_with("task\n\ncard\n\nProject rules\n\nCommit changes on branch feature (worktree tree). Your last message is the result"));
+    assert!(text.contains("If you need a decision, ask there and stop."));
     assert_eq!(text.matches("slopctl").count(), 1);
     assert!(text.contains(&command(&task)));
     task.worker.as_mut().unwrap().durable = false;
@@ -570,7 +570,7 @@ async fn detached_checkout_names_only_the_worktree() {
         Some(("tree".into(), "HEAD".into())),
         "",
     );
-    assert!(text.contains("You are in the worktree tree. If you change files, commit them there."));
+    assert!(text.contains("Commit changes in worktree tree. Your last message is the result"));
 }
 
 #[tokio::test]

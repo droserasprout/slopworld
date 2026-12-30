@@ -315,18 +315,13 @@ pub(super) async fn undo_reopen(m: &Application, id: &str, reopened: crate::task
 
 /// Plain text only: control characters were checked on the caller's text.
 pub(crate) fn reopened_followup_text(body: &str, id: &str) -> String {
-    format!(
-        "{body}\n\n(This follow-up reopened task {id}. Run `slopctl task accept --id {id}` \
-         and follow what it prints.)"
-    )
+    format!("{body}\n\n(Reopens task {id}: run `slopctl task accept --id {id}`.)")
 }
 
 /// A follow-up about a task other than the recipient's launch task names it, because
 /// the recipient's SLOPWORLD_TASK_ID does not.
 pub(crate) fn other_task_followup_text(body: &str, id: &str) -> String {
-    format!(
-        "{body}\n\n(This follow-up is about task {id}; pass `--id {id}` to slopctl task commands.)"
-    )
+    format!("{body}\n\n(About task {id}; pass `--id {id}`.)")
 }
 
 pub(crate) async fn cancel(

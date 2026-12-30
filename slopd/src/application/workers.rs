@@ -13,8 +13,7 @@ use std::sync::Arc;
 
 /// The first message of a worker whose app has no turn hooks. `task accept` prints the task
 /// and how to end it, so such a worker needs nothing else.
-const WORKER_PROMPT: &str =
-    "You are a SlopWorld worker. Run `slopctl task accept` and follow what it prints.";
+const WORKER_PROMPT: &str = "Run `slopctl task accept` and do the task it prints.";
 
 #[derive(Debug, Clone)]
 pub struct WorkerSpawn {

@@ -38,10 +38,7 @@ pub(crate) const WORKTREES: Rule = Rule {
     text: "Prefer a worktree for changes, since other agents share the main checkout: `slopctl \
         worktree create --name NAME --base BRANCH`, not `git worktree` or your app's tools. Small \
         or requested edits in the main checkout are fine.",
-    without: Some(
-        "Work in the checkout you were started in or the one your task names. You cannot \
-        create or remove worktrees.",
-    ),
+    without: Some("You cannot create worktrees; work in your current checkout."),
 };
 
 pub(crate) const DELEGATION: Rule = Rule {
@@ -52,7 +49,7 @@ pub(crate) const DELEGATION: Rule = Rule {
         `slopctl template list`), not your app's subagents. Then run `slopctl task wait ID` once, \
         without a timeout; do not poll. Exit status 3: it stalled; follow up, or cancel and \
         respawn.",
-    without: Some("You cannot spawn workers. Do the work yourself."),
+    without: Some("You cannot spawn workers."),
 };
 
 pub(crate) const BOARD: Rule = Rule {
@@ -65,10 +62,7 @@ pub(crate) const BOARD: Rule = Rule {
         findings. Search before you file a card (`add-card`). Move cards that wait for a decision \
         to {{ blocked }}.",
     // For read access; an agent that sees no board gets nothing.
-    without: Some(
-        "You can read cards with `slopctl board card KEY` but not change them. Put findings \
-        in your task's result.",
-    ),
+    without: Some("You can read cards (`slopctl board card KEY`) but not change them."),
 };
 
 pub(crate) const FINISHING: Rule = Rule {
