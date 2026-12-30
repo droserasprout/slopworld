@@ -10,7 +10,7 @@ this book.
 
 Open a pull request against `main`. Build and test with just recipes
 ([Build from source](build.md)), and run the [checks](build.md#checks) for the parts
-you changed first.
+you changed first. CI runs on pull requests from forks too, without publishing anything.
 
 Code and documentation describe current behavior; development history stays in Git.
 

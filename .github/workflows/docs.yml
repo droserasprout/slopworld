@@ -21,6 +21,26 @@ on:
       - 'uv.lock'
       - '.github/actions/setup-build-tools/**'
       - '.github/workflows/docs.yml'
+  # For forks only (see `publish`): branches of this repository already run on push.
+  pull_request:
+    paths:
+      - '**/*.md'
+      - 'notes/**'
+      - 'docs/**'
+      - 'site/**'
+      - 'web/**'
+      - 'tools/__init__.py'
+      - 'tools/utils.py'
+      - 'tools/docs/**'
+      - 'tools/host/release_installer.py'
+      - 'tools/version/**'
+      - 'slopd/Cargo.toml'
+      - 'justfile'
+      - 'just/**'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/actions/setup-build-tools/**'
+      - '.github/workflows/docs.yml'
   workflow_dispatch:
   # The Release workflow calls this after publishing a GitHub release, so the site's
   # install.py and book match the tagged commit.
@@ -45,6 +65,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -82,8 +103,8 @@ jobs:
       - name: Publish to Cloudflare Pages
         # Production (the `main` Pages branch) publishes on every push to main, a manual
         # run on main and a release; preview branches publish on push. Each deploy
-        # replaces the whole site.
-        if: inputs.production || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/human-docs' || github.ref == 'refs/heads/road-to-release'
+        # replaces the whole site. Pull requests only build: they have no secrets.
+        if: inputs.production || github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/human-docs' || github.ref == 'refs/heads/road-to-release')
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

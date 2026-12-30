@@ -8,6 +8,12 @@ on:
       - 'docs/**'
       - 'notes/**'
       - '**/*.md'
+  # For forks only (see `revision`): branches of this repository already run on push.
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'notes/**'
+      - '**/*.md'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -25,14 +31,16 @@ permissions:
   contents: read
 
 concurrency:
-  # Called tests and manual runs get their own group; only branch pushes
-  # supersede older runs.
-  group: test-${{ github.event_name == 'push' && inputs.ref == '' && github.ref_type == 'branch' && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'push' && inputs.ref == '' && github.ref_type == 'branch' }}
+  # Called tests and manual runs get their own group; only branch pushes and
+  # pull requests supersede older runs.
+  group: test-${{ (github.event_name == 'push' && inputs.ref == '' && github.ref_type == 'branch' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' && inputs.ref == '' && github.ref_type == 'branch' || github.event_name == 'pull_request' }}
 
 jobs:
   revision:
     name: Resolve tested commit
+    # Every other job needs this one, so skipping it skips the run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     outputs:
       commit: ${{ steps.revision.outputs.commit }}

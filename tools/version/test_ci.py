@@ -123,3 +123,30 @@ def test_release_workflow_owns_tag_tests() -> None:
     release = yaml.load((ROOT / '.github/workflows/release.yml').read_text(), Loader=yaml.BaseLoader)
     assert release['on']['push']['tags'] == [TAG_GLOB]
     assert release['jobs']['test']['uses'] == './.github/workflows/test.yml'
+
+
+@pytest.mark.parametrize('name, first', [('test', 'revision'), ('docs', 'publish'), ('audit', 'advisories')])
+def test_fork_pull_requests_run_once_without_secrets_or_write_access(name: str, first: str) -> None:
+    workflow = yaml.load((ROOT / f'.github/workflows/{name}.yml').read_text(), Loader=yaml.BaseLoader)
+    triggers = workflow['on']
+    filters = {key: value for key, value in triggers['push'].items() if key != 'branches'}
+    assert triggers['pull_request'] == filters, 'a pull request runs for the same paths as a push'
+    # A branch of this repository has run on its push; its pull request skips every job.
+    assert workflow['jobs'][first]['if'] == (
+        "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository"
+    )
+    for job, definition in workflow['jobs'].items():
+        assert job == first or definition['needs'] == first
+        assert 'permissions' not in definition
+        for step in definition['steps']:
+            if 'secrets.' in str(step):
+                assert "github.event_name != 'pull_request' &&" in step['if']
+    assert workflow['permissions'] == {'contents': 'read'}
+
+
+def test_no_workflow_runs_fork_code_with_repository_access() -> None:
+    for path in (ROOT / '.github/workflows').glob('*.yml'):
+        workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        assert 'pull_request_target' not in workflow['on'], path.name
+        if 'pull_request' in workflow['on']:
+            assert path.stem in {'test', 'docs', 'audit'}, path.name

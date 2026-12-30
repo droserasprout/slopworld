@@ -10,6 +10,15 @@ on:
       - 'deny.toml'
       - 'just/dependency-graphs.just'
       - '.github/workflows/audit.yml'
+  # For forks only (see `advisories`): branches of this repository already run on push.
+  pull_request:
+    paths:
+      - 'Cargo.lock'
+      - 'web/src-tauri/Cargo.lock'
+      - 'web/package-lock.json'
+      - 'deny.toml'
+      - 'just/dependency-graphs.just'
+      - '.github/workflows/audit.yml'
   # Advisories are published without code changes; check the default branch daily.
   schedule:
     - cron: '17 5 * * *'
@@ -25,6 +34,7 @@ concurrency:
 jobs:
   advisories:
     name: RustSec and npm advisories
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
