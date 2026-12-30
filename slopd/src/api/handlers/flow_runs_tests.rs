@@ -414,6 +414,43 @@ async fn a_run_list_revision_names_the_callers_scope_and_filters() {
     looping.abort();
 }
 
+#[tokio::test]
+async fn run_replies_name_their_project_and_a_rename_moves_the_revision() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    seed_done_run(&m, OWN, "mine", 1_000).await;
+    seed_done_run(&m, "0000000000000000", "orphan", 2_000).await;
+    let Proto(first) = list(&m, Default::default()).await.unwrap();
+    let names: Vec<_> = first
+        .runs
+        .iter()
+        .map(|run| (run.project.as_str(), run.project_name.as_str()))
+        .collect();
+    assert_eq!(names, [("0000000000000000", ""), (OWN, "own")]);
+
+    let (cap, headers) = host();
+    let Proto(detail) = super::super::flows::one_run(
+        State(m.clone()),
+        Extension(cap),
+        headers,
+        Path("mine".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(detail.run.unwrap().project_name, "own");
+
+    m.config_authority.write().await.projects[0].name = "renamed".into();
+    let since = serde_json::from_value(json!({"since": first.revision})).unwrap();
+    let Proto(renamed) = list(&m, since).await.unwrap();
+    assert!(!renamed.unchanged, "the names are part of the reply");
+    assert_eq!(renamed.runs[1].project_name, "renamed");
+
+    if let Some(engine) = m.services.flow_engine.get() {
+        engine.shutdown().await;
+    }
+    looping.abort();
+}
+
 const STARTABLE: &str = "def main():\n    return 1\n\nflow(name=\"S\", on=start(), main=main)\n";
 
 /// Starts `flow` of project `own` as `session` (`host` or an agent's name).

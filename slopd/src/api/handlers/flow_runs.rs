@@ -19,6 +19,7 @@ use crate::flows::store::{JournalState, Outcome};
 use crate::shared::wire;
 use axum::http::StatusCode;
 use serde_json::Value as Json;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 impl Caller {
@@ -97,6 +98,33 @@ pub(super) async fn project_id(m: &App, project: &str) -> Option<String> {
         .flatten()
 }
 
+/// Project names by ID, for display: flows and runs store only the ID.
+#[derive(Default)]
+pub(super) struct ProjectNames(BTreeMap<String, String>);
+
+impl ProjectNames {
+    pub(super) async fn read(m: &App) -> Self {
+        let config = m.config_authority.read_config().await;
+        Self(
+            config
+                .projects
+                .iter()
+                .map(|project| (project.id.clone(), project.name.clone()))
+                .collect(),
+        )
+    }
+
+    /// The project's name, or empty when it is gone.
+    pub(super) fn of(&self, id: &str) -> String {
+        self.0.get(id).cloned().unwrap_or_default()
+    }
+
+    /// What a conditional read's revision holds of the names.
+    pub(super) fn fingerprint(&self) -> Json {
+        serde_json::json!(self.0)
+    }
+}
+
 pub(super) fn start_error(error: StartError) -> ApiError {
     let status = match &error {
         StartError::NotFound(_) => StatusCode::NOT_FOUND,
@@ -150,12 +178,13 @@ fn link(reference: &Json) -> Option<wire::FlowLink> {
     })
 }
 
-pub(super) fn summary(view: &RunView) -> wire::RunSummary {
+pub(super) fn summary(names: &ProjectNames, view: &RunView) -> wire::RunSummary {
     let row = &view.row;
     let place = view.place.clone().unwrap_or_default();
     wire::RunSummary {
         id: row.id.clone(),
         project: row.project.clone(),
+        project_name: names.of(&row.project),
         flow: row.flow.clone(),
         status: row.status.as_str().to_owned(),
         mode: row.mode.as_str().to_owned(),
@@ -213,9 +242,9 @@ pub(super) fn call_view(entry: &JournalEntry, planned: bool) -> wire::FlowCallVi
     }
 }
 
-pub(super) fn detail(detail: &RunDetailView) -> wire::RunDetail {
+pub(super) fn detail(names: &ProjectNames, detail: &RunDetailView) -> wire::RunDetail {
     wire::RunDetail {
-        run: Some(summary(&detail.view)),
+        run: Some(summary(names, &detail.view)),
         calls: detail
             .journal
             .iter()

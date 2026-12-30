@@ -5,7 +5,7 @@
 //! engine (`flows::engine`, permissions and projection in `flow_runs`). Decisions and the Inbox
 //! (M4) go through `application::inbox`. Callers resolve their task identity first, so
 //! `caller: true` routes keep the same admission.
-use super::flow_runs;
+use super::flow_runs::{self, ProjectNames};
 use super::tasks::task_principal;
 use super::{ApiResult, App, err};
 use crate::api::events;
@@ -93,8 +93,12 @@ pub(crate) async fn list_flows(
         .list(&caller, q.project.as_deref())
         .await
         .map_err(flow_error)?;
+    let names = ProjectNames::read(&m).await;
     let mut reply = wire::FlowsReply {
-        flows: views.iter().map(flow_summary).collect(),
+        flows: views
+            .iter()
+            .map(|view| flow_summary(&names, view))
+            .collect(),
         templates: crate::flows::templates::wire_templates(),
         ..Default::default()
     };
@@ -145,7 +149,7 @@ pub(crate) async fn save_flow(
         )
         .await
         .map_err(flow_error)?;
-    Ok(Proto(flow_source(view)))
+    Ok(Proto(flow_source(&ProjectNames::read(&m).await, view)))
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -176,7 +180,7 @@ pub(crate) async fn one_flow(
         }
     }
     .map_err(flow_error)?;
-    Ok(Proto(flow_source(view)))
+    Ok(Proto(flow_source(&ProjectNames::read(&m).await, view)))
 }
 
 pub(crate) async fn delete_flow(
@@ -221,7 +225,7 @@ pub(crate) async fn set_flow_settings(
         .set_settings_admitted(&caller, &project, &name, change, still)
         .await
         .map_err(flow_error)?;
-    Ok(Proto(flow_summary(&view)))
+    Ok(Proto(flow_summary(&ProjectNames::read(&m).await, &view)))
 }
 
 /// Checks unsaved flow text (the editor's diagnostics as you type, `slopctl flow check`), with
@@ -369,8 +373,9 @@ fn summary(project: &str, name: &str, s: &check::Summary) -> wire::FlowSummary {
 }
 
 /// A saved flow's summary: the checked source with its settings and live runs.
-fn flow_summary(view: &FlowView) -> wire::FlowSummary {
+fn flow_summary(names: &ProjectNames, view: &FlowView) -> wire::FlowSummary {
     wire::FlowSummary {
+        project_name: names.of(&view.project),
         mode: view.settings.mode.as_str().to_owned(),
         approval: view.settings.approval.as_str().to_owned(),
         live_runs: view.live.live,
@@ -381,9 +386,9 @@ fn flow_summary(view: &FlowView) -> wire::FlowSummary {
     }
 }
 
-fn flow_source(view: FlowView) -> wire::FlowSource {
+fn flow_source(names: &ProjectNames, view: FlowView) -> wire::FlowSource {
     wire::FlowSource {
-        summary: Some(flow_summary(&view)),
+        summary: Some(flow_summary(names, &view)),
         diagnostics: view.report.diagnostics.iter().map(diagnostic).collect(),
         diagram: Some(view.report.diagram.clone()),
         loaded: view
@@ -413,7 +418,7 @@ pub(crate) async fn test_flow(
         .await
         .map_err(flow_error)?;
     Ok(Proto(wire::FlowCheckReply {
-        summary: Some(flow_summary(&view)),
+        summary: Some(flow_summary(&ProjectNames::read(&m).await, &view)),
         ..check_reply(&view.project, &view.name, &view.report)
     }))
 }
@@ -521,7 +526,10 @@ pub(crate) async fn start_flow(
         .await
         .map_err(flow_runs::internal)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "The run is gone."))?;
-    Ok(Proto(flow_runs::summary(&view)))
+    Ok(Proto(flow_runs::summary(
+        &ProjectNames::read(&m).await,
+        &view,
+    )))
 }
 
 // ── Runs ──
@@ -565,6 +573,7 @@ pub(crate) async fn list_runs(
     };
     let flow = q.flow.filter(|flow| !flow.is_empty());
     let live = q.live.unwrap_or(false);
+    let names = ProjectNames::read(&m).await;
     // The revision names the authorized query as well as the runs: a caller whose access
     // or project changes, or a filter that resolves differently, reads afresh.
     // The scope named explicitly: every project, one project, or nothing to list, which
@@ -581,6 +590,7 @@ pub(crate) async fn list_runs(
             "scope": scope_key,
             "flow": flow,
             "live": live,
+            "names": names.fingerprint(),
         })
         .to_string(),
     );
@@ -608,7 +618,7 @@ pub(crate) async fn list_runs(
         runs: runs
             .iter()
             .filter(|view| caller.may_read(&view.row.project).is_ok())
-            .map(flow_runs::summary)
+            .map(|view| flow_runs::summary(&names, view))
             .collect(),
         revision,
         unchanged: false,
@@ -630,7 +640,10 @@ pub(crate) async fn one_run(
         .map_err(flow_runs::internal)?
         .filter(|detail| caller.may_read(&detail.view.row.project).is_ok())
         .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
-    Ok(Proto(flow_runs::detail(&detail)))
+    Ok(Proto(flow_runs::detail(
+        &ProjectNames::read(&m).await,
+        &detail,
+    )))
 }
 
 /// `cancel`, `retry` or `skip` an uncertain call, `reassign` fix tasks to `agent`.
@@ -688,7 +701,10 @@ pub(crate) async fn act_on_run(
         .await
         .map_err(flow_runs::internal)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, format!("No run `{id}`.")))?;
-    Ok(Proto(flow_runs::summary(&view)))
+    Ok(Proto(flow_runs::summary(
+        &ProjectNames::read(&m).await,
+        &view,
+    )))
 }
 
 /// Removes ended runs for good, with their timelines, logs and inputs. Administrative

@@ -63,6 +63,11 @@ pub(super) fn templates(templates: &[FlowTemplate]) -> String {
     out.text()
 }
 
+/// A project as the user knows it; its ID when the daemon knows no name (it is gone).
+pub(super) fn project<'a>(name: &'a str, id: &'a str) -> &'a str {
+    if name.is_empty() { id } else { name }
+}
+
 /// One line per flow: project, name, mode, approval, validity and live runs.
 pub(super) fn flow_list(flows: &[FlowSummary]) -> String {
     if flows.is_empty() {
@@ -78,7 +83,7 @@ pub(super) fn flow_list(flows: &[FlowSummary]) -> String {
         };
         out.line(format!(
             "{}/{}  {:<7}{}{invalid}{live}",
-            flow.project,
+            project(&flow.project_name, &flow.project),
             title(flow),
             flow.mode,
             approval(flow)
@@ -109,7 +114,10 @@ fn summary_lines(out: &mut Lines, summary: &FlowSummary) {
             out.line(format!("  {line}"));
         }
     }
-    out.line(format!("project   {}", summary.project));
+    out.line(format!(
+        "project   {}",
+        project(&summary.project_name, &summary.project)
+    ));
     out.line(format!("mode      {}{}", summary.mode, approval(summary)));
     out.line(format!(
         "source    {}",
@@ -254,7 +262,7 @@ pub(super) fn saved(source: &FlowSource, created: bool) -> String {
         out.line(format!(
             "{} {}/{}: mode {}{}{}",
             if created { "Created" } else { "Saved" },
-            summary.project,
+            project(&summary.project_name, &summary.project),
             summary.name,
             summary.mode,
             approval(summary),
@@ -278,7 +286,7 @@ pub(super) fn saved(source: &FlowSource, created: bool) -> String {
 pub(super) fn settings(summary: &FlowSummary) -> String {
     one_line(&format!(
         "{}/{}: mode {}{}",
-        summary.project,
+        project(&summary.project_name, &summary.project),
         summary.name,
         summary.mode,
         approval(summary)
@@ -404,7 +412,7 @@ fn run_head(out: &mut Lines, run: &RunSummary) {
     out.line(format!(
         "run {}  {}/{}  [{}]{}",
         run.id,
-        run.project,
+        project(&run.project_name, &run.project),
         run.flow,
         run.status,
         if run.mode == "dry_run" {

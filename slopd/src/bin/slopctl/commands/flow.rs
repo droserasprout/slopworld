@@ -412,13 +412,12 @@ impl Flows<'_> {
         if let Some(project) = &flow.project {
             return Ok(project.clone());
         }
-        let projects: Vec<String> = list_flows(self.endpoint, self.session, None)?
+        let named: Vec<FlowSummary> = list_flows(self.endpoint, self.session, None)?
             .into_iter()
             .filter(|summary| summary.name == flow.name)
-            .map(|summary| summary.project)
             .collect();
-        match projects.as_slice() {
-            [project] => Ok(project.clone()),
+        match named.as_slice() {
+            [summary] => Ok(summary.project.clone()),
             [] => Err(format!(
                 "No flow named {}; `slopctl flow list` shows the flows you can see.",
                 flow.name
@@ -426,7 +425,11 @@ impl Flows<'_> {
             several => Err(format!(
                 "Flows named {} exist in projects {}; pass --project.",
                 flow.name,
-                several.join(", ")
+                several
+                    .iter()
+                    .map(|summary| text::project(&summary.project_name, &summary.project))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )),
         }
     }

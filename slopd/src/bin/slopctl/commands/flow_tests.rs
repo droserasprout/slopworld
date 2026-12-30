@@ -141,12 +141,12 @@ fn an_unknown_input_is_refused_before_anything_starts() {
 fn a_name_in_several_projects_or_none_needs_the_project() {
     let (endpoint, server) = serve(
         "200 OK",
-        r#"{"flows":[{"project":"p-1","name":"deliver"},{"project":"p-2","name":"deliver"}]}"#,
+        r#"{"flows":[{"project":"p-1","project_name":"hunt","name":"deliver"},{"project":"p-2","name":"deliver"}]}"#,
     );
     let error = run(&endpoint, HOST, false, flow_command("flow show deliver")).unwrap_err();
     assert_eq!(
         error,
-        "Flows named deliver exist in projects p-1, p-2; pass --project."
+        "Flows named deliver exist in projects hunt, p-2; pass --project."
     );
     server.join().unwrap().unwrap();
     let (endpoint, server) = serve("200 OK", LIST);

@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - The agent briefing says where the agent works and how to finish, with a new **Finishing** rule in Settings. It no longer lists flows.
 - `slopctl` prints less: long board columns, old comments, `task wait`, `task delegate` and `worker spawn` are shortened. `board show --json` needs `--full` for descriptions.
 - `slopctl board` commands use the board of the agent's own project when several are visible.
+- `slopctl flow` shows project names instead of IDs.
 - `slopctl worktree list` shows uncommitted files, distance from main and cards.
 
 ### Fixed

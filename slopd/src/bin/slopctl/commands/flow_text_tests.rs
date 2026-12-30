@@ -4,6 +4,7 @@ use crate::shared::wire::{FlowTestResult, FlowTrigger};
 fn summary() -> FlowSummary {
     FlowSummary {
         project: "p-1".into(),
+        project_name: "hunt".into(),
         name: "deliver".into(),
         title: "Deliver".into(),
         mode: "on".into(),
@@ -51,9 +52,11 @@ fn the_list_shows_mode_approval_validity_and_live_runs() {
     pending.valid = false;
     pending.live_runs = 0;
     pending.description = String::new();
+    // A project the daemon has no name for keeps its ID.
+    pending.project_name = String::new();
     assert_eq!(
         flow_list(&[summary(), pending]),
-        "p-1/deliver (Deliver)  on       2 live, 1 need you\n\
+        "hunt/deliver (Deliver)  on       2 live, 1 need you\n\
          \x20 Rebase, check, review and land a worktree.\n\
          p-1/triage  off      approval pending  invalid"
     );
@@ -131,6 +134,7 @@ fn run_summary_value() -> RunSummary {
     RunSummary {
         id: "r9".into(),
         project: "p-1".into(),
+        project_name: "hunt".into(),
         flow: "deliver".into(),
         status: "needs_you".into(),
         mode: "on".into(),
@@ -186,7 +190,9 @@ fn a_run_shows_its_wait_timeline_log_and_created_objects() {
         }],
     });
     assert!(
-        text.starts_with("run r9  p-1/deliver  [needs_you]\nsubject   worktree wt-a (feature x)\n"),
+        text.starts_with(
+            "run r9  hunt/deliver  [needs_you]\nsubject   worktree wt-a (feature x)\n"
+        ),
         "{text}"
     );
     assert!(

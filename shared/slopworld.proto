@@ -1956,6 +1956,8 @@ message FlowSummary {
   string review_hash = 15;
   // sha256 of the saved tests file (`NAME_test.star`); empty when the flow has none.
   string tests_hash = 16;
+  // The name of `project`, for display; empty when unknown, as in a check of unsaved text.
+  string project_name = 17;
 }
 
 message FlowsReply {
@@ -2145,6 +2147,8 @@ message RunSummary {
   // flow's own.
   string path = 20;
   string path_hash = 21;
+  // The name of `project`, for display; empty when the project is gone.
+  string project_name = 22;
 }
 
 message RunsReply {

@@ -750,6 +750,7 @@ async fn flow_lists_are_conditional_on_their_content() {
     assert_eq!(summary.mode, "off");
     assert_eq!(summary.approval, "not_required");
     assert!(summary.valid);
+    assert_eq!(summary.project_name, "own");
     // What an approval names: the source and what it loads, not the entry's hash alone.
     assert_eq!(summary.review_hash.len(), 64);
     assert_ne!(summary.review_hash, summary.hash);
@@ -763,6 +764,7 @@ async fn flow_lists_are_conditional_on_their_content() {
     let changed = list_of(&m, host(), Some(first.revision.clone())).await;
     assert!(!changed.unchanged);
     assert_eq!(changed.flows.len(), 1);
+    assert_eq!(changed.flows[0].project_name, "own");
     assert_ne!(changed.revision, first.revision);
     // Settings move the revision too.
     let (cap, headers) = host();
