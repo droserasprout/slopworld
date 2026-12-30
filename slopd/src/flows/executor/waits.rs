@@ -64,7 +64,7 @@ async fn group<R: ChildRuns>(
     }
     let all = call.name == "wait_all";
     let deadline = deadline(ctx, args.timeout.as_deref())?;
-    if let Checked::Ready(outcome) = settle(app, runs, ctx, &members, all).await? {
+    if let Checked::Ready(outcome) = settle(app, runs, ctx, &members, all, None).await? {
         return Ok(Executed::Done(outcome));
     }
     let mut tasks = Vec::new();
@@ -89,49 +89,58 @@ async fn group<R: ChildRuns>(
 /// Where one member of a group wait stands.
 pub(super) enum Member {
     Open,
-    /// Its final value: `Task` for tasks and workers, `RunOutcome` for runs.
-    Ended(Json),
+    /// Its value: `Task` for tasks and workers, `RunOutcome` for runs. Final, or with the
+    /// timeout as its error when the group ran out of time first.
+    Settled(Json),
     /// It no longer exists, the run may not read it, or the child run failed: the group
     /// ends with this error.
     Failed(String),
 }
 
-/// A member as it stands now. An `Err` failed to read it and is retried.
+/// A member as it stands now, never `Open` with a `timeout`. An `Err` failed to read it and is
+/// retried.
 async fn member<R: ChildRuns>(
     app: &Application,
     runs: &R,
     ctx: &RunContext,
     member: &Waitable,
+    timeout: Option<&str>,
 ) -> Result<Member> {
     match member {
-        Waitable::Task(id) | Waitable::Worker(id) => tasks::group_member(app, ctx, id).await,
+        Waitable::Task(id) | Waitable::Worker(id) => {
+            tasks::group_member(app, ctx, id, timeout).await
+        }
         Waitable::Run(id) => Ok(match runs::ended(runs, ctx, id).await {
-            None => Member::Open,
-            Some(Outcome::Value(value)) => Member::Ended(value),
+            None => match timeout {
+                Some(error) => Member::Settled(runs::unfinished(id, error)?),
+                None => Member::Open,
+            },
+            Some(Outcome::Value(value)) => Member::Settled(value),
             Some(Outcome::Error(error)) => Member::Failed(error),
         }),
     }
 }
 
 /// `wait_any`: the first ended member as `struct(index, value)`; `wait_all`: every value
-/// in order once all ended.
+/// in order once all ended, or once the group ran out of time (`timeout`, its error).
 async fn settle<R: ChildRuns>(
     app: &Application,
     runs: &R,
     ctx: &RunContext,
     members: &[Waitable],
     all: bool,
+    timeout: Option<&str>,
 ) -> Result<Checked> {
     let mut values = Vec::with_capacity(members.len());
     for (index, waitable) in members.iter().enumerate() {
-        match (member(app, runs, ctx, waitable).await?, all) {
+        match (member(app, runs, ctx, waitable, timeout).await?, all) {
             (Member::Failed(error), _) => return Ok(Checked::Ready(Outcome::Error(error))),
-            (Member::Ended(value), false) => {
+            (Member::Settled(value), false) => {
                 return Ok(Checked::Ready(Outcome::Value(
                     json!({"index": index, "value": value}),
                 )));
             }
-            (Member::Ended(value), true) => values.push(value),
+            (Member::Settled(value), true) => values.push(value),
             (Member::Open, true) => return Ok(Checked::Pending),
             (Member::Open, false) => {}
         }
@@ -377,24 +386,14 @@ pub(super) async fn check<R: ChildRuns>(
     event: Option<&WorkspaceEvent>,
 ) -> Result<Checked> {
     match spec {
-        WaitSpec::Task { task, gated } => tasks::check(app, call, task, *gated).await,
+        WaitSpec::Task { task, gated } => tasks::check(app, call, task, *gated, None).await,
         WaitSpec::Group {
             all,
             tasks,
             runs: children,
         } => {
-            // The call's own order; a call that no longer decodes (it always should) falls
-            // back to the spec's: tasks, then runs.
-            let members = match GroupArgs::members(call) {
-                Ok(members) => members,
-                Err(_) => tasks
-                    .iter()
-                    .cloned()
-                    .map(Waitable::Task)
-                    .chain(children.iter().cloned().map(Waitable::Run))
-                    .collect(),
-            };
-            settle(app, runs, ctx, &members, *all).await
+            let members = GroupArgs::members(call, tasks, children);
+            settle(app, runs, ctx, &members, *all, None).await
         }
         WaitSpec::Check { runs: ids } => worktrees::check_runs(app, ctx, ids).await,
         WaitSpec::Decision { decision } => inbox::check(app, decision).await,
@@ -444,10 +443,41 @@ pub(super) async fn check<R: ChildRuns>(
     }
 }
 
+/// A wait that returns on a timeout ran out of time: its task, or every member of its group,
+/// as it stands now. `wait_any` has no value for that, and no other wait takes the option.
+pub(super) async fn expire<R: ChildRuns>(
+    app: &Application,
+    runs: &R,
+    ctx: &RunContext,
+    call: &Call,
+    spec: &WaitSpec,
+    error: &str,
+) -> Result<Checked> {
+    match spec {
+        WaitSpec::Task { task, gated } => tasks::check(app, call, task, *gated, Some(error)).await,
+        WaitSpec::Group {
+            all: true,
+            tasks,
+            runs: children,
+        } => {
+            let members = GroupArgs::members(call, tasks, children);
+            settle(app, runs, ctx, &members, true, Some(error)).await
+        }
+        _ => Ok(Checked::Pending),
+    }
+}
+
 impl GroupArgs {
-    fn members(call: &Call) -> Result<Vec<Waitable>> {
-        let args: Self = decode(call)?;
-        Waitable::list(&args.of)
+    /// The members in the call's own order; a call that no longer decodes (it always should)
+    /// falls back to the spec's: tasks, then runs.
+    fn members(call: &Call, tasks: &[String], runs: &[String]) -> Vec<Waitable> {
+        let listed = decode(call).and_then(|args: Self| Waitable::list(&args.of));
+        listed.unwrap_or_else(|_| {
+            let tasks = tasks.iter().cloned().map(Waitable::Task);
+            tasks
+                .chain(runs.iter().cloned().map(Waitable::Run))
+                .collect()
+        })
     }
 }
 

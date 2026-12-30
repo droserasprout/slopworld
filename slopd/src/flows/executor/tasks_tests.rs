@@ -812,6 +812,54 @@ async fn an_open_task_is_not_ok_and_says_so() {
     );
 }
 
+#[tokio::test]
+async fn a_timed_out_wait_returns_the_open_task_and_leaves_it_open() {
+    let fixture = Fixture::new(&["true"]).await;
+    let ctx = fixture.ctx();
+    let (spec, task) = held(&fixture, "agent").await;
+    let wait = json!({"task": task, "timeout": "1h", "on_timeout": "return"});
+    let Executed::Wait { spec: plain, .. } = fixture.execute(&ctx, "task.wait", wait.clone()).await
+    else {
+        panic!("expected a wait");
+    };
+    let spawn = json!({"template": "reviewer", "task": "Review", "wait": true});
+    let send = json!({"to": "agent", "text": "Fix", "wait": true});
+    for (name, args, spec) in [
+        ("task.wait", &wait, &plain),
+        ("task.send", &send, &spec),
+        ("worker.spawn", &spawn, &spec),
+    ] {
+        let value = ready(fixture.expire(&ctx, name, args.clone(), spec).await);
+        let value = if name == "worker.spawn" {
+            assert_eq!(value["agent"]["template"], "reviewer");
+            &value["task"]
+        } else {
+            &value
+        };
+        assert_eq!(
+            (
+                value["id"].as_str(),
+                value["status"].as_str(),
+                value["ok"].as_bool(),
+                value["error"].as_str()
+            ),
+            (
+                Some(task.as_str()),
+                Some("queued"),
+                Some(false),
+                Some("timeout after 1h")
+            ),
+            "{name}"
+        );
+    }
+    assert_eq!(fixture.task(&task).await.status, Status::Queued);
+
+    // Ended between the check and the timeout: the result wins.
+    end(&fixture, &task, Status::Failed, None, &[]).await;
+    let value = ready(fixture.expire(&ctx, "task.wait", wait, &plain).await);
+    assert_eq!(value["error"], "failed: result");
+}
+
 /// Sends `to` a held task and returns the waiting call's spec and task ID.
 async fn held(fixture: &Fixture, to: &str) -> (WaitSpec, String) {
     let args = json!({"to": to, "text": "Fix", "wait": true});

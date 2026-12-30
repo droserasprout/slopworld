@@ -15,6 +15,7 @@ use serde_json::Value as Json;
 use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
 use starlark::values::Value;
+use starlark::values::none::NoneOr;
 
 use super::decl::FlowDecl;
 use super::values::from_json;
@@ -26,6 +27,44 @@ use super::values::from_json;
 pub(crate) struct Call {
     pub(crate) name: String,
     pub(crate) args: Json,
+}
+
+/// The one `on_timeout=` a wait takes: its timeout is a result, not an error.
+pub(crate) const RETURN: &str = "return";
+
+impl Call {
+    /// How long the call may wait, as the script gave it (`deadline` for `ask.host`).
+    pub(crate) fn timeout(&self) -> Option<&str> {
+        ["timeout", "deadline"]
+            .iter()
+            .find_map(|key| self.args.get(*key).and_then(Json::as_str))
+    }
+
+    /// Whether the call returns what it waited for, still open, when its timeout passes.
+    pub(crate) fn returns_on_timeout(&self) -> bool {
+        self.args.get("on_timeout").and_then(Json::as_str) == Some(RETURN)
+    }
+}
+
+/// What a wait that ran out of time says: raised, or the `error` of the value it returns.
+pub(crate) fn timeout_error(duration: &str) -> String {
+    format!("timeout after {duration}")
+}
+
+/// A wait's arguments with its `on_timeout`, recorded only when the script gives it: replay
+/// compares arguments, and a run from before the option has none in its journal.
+pub(super) fn with_on_timeout(mut args: Json, on_timeout: NoneOr<&str>) -> starlark::Result<Json> {
+    if let Some(choice) = on_timeout.into_option() {
+        if choice != RETURN {
+            return Err(starlark::Error::new_other(anyhow::anyhow!(
+                "on_timeout must be \"{RETURN}\", not {choice:?}; without it a timeout fails the run"
+            )));
+        }
+        if let Some(args) = args.as_object_mut() {
+            args.insert("on_timeout".to_owned(), Json::from(choice));
+        }
+    }
+    Ok(args)
 }
 
 /// What a handler knows about a call: its recorded result, its recorded error (raised again in

@@ -98,8 +98,8 @@ Arguments shown as `name=` must be passed by name: write `card.create(title="Fix
 | Module | Calls |
 | --- | --- |
 | `card` | `get(key)`, `create(title=, column=, description=, labels=, assignee=, link=)`, `update(cards, column=, assignee=, labels=, comment=)`, `comment(cards, text)`, `check_add(card, text)`, `link(cards, target)`, `wait_column(card, column, timeout=)` |
-| `task` | `send(to=, text=, link=, result=, wait=, timeout=)`, `followup(task, text, wait=, timeout=)`, `get(id)`, `cancel(task)`, `wait_finished(task, timeout=)`; a task has `.wait(timeout=)` |
-| `worker` | `spawn(template=, task=, worktree=, one_shot=, result=, wait=, timeout=, name=)`; a worker has `.agent`, `.task`, `.wait()` and `.result(timeout=)` |
+| `task` | `send(to=, text=, link=, result=, wait=, timeout=, on_timeout=)`, `followup(task, text, wait=, timeout=, on_timeout=)`, `get(id)`, `cancel(task)`, `wait_finished(task, timeout=, on_timeout=)`; a task has `.wait(timeout=, on_timeout=)` |
+| `worker` | `spawn(template=, task=, worktree=, one_shot=, result=, wait=, timeout=, on_timeout=, name=)`; a worker has `.agent`, `.task`, `.wait(timeout=, on_timeout=)` and `.result(timeout=)` |
 | `agent` | `get(name)`, `prompt(agent, text)`, `stop(agent)`, `attached(worktree)` |
 | `worktree` | `get(id)`, `create(name=, base=, cards=)`; a worktree has `.name`, `.cards`, `.branch`, `.head`, `.rebase(onto=)`, `.land(expected_head=)` and `.remove()` |
 | `checks` | `run(worktree, timeout=)`, with `.passed` and `.summary` |
@@ -107,7 +107,7 @@ Arguments shown as `name=` must be passed by name: write `card.create(title="Fix
 | `notify` | `host(text, about=)` |
 | `host` | `run(command, args, env=, cwd=, timeout=)`, for allowlisted commands only |
 | `flows` | `start(name, **inputs)`, a child run with `.wait()` and `.result()` |
-| core | `prompt(name, **vars)` renders a Library prompt; `wait_any`, `wait_all`, `wait_event`, `sleep`, `fail`, `print`, `choice`, `item`, `limits` |
+| core | `prompt(name, **vars)` renders a Library prompt; `wait_any(of, timeout=)`, `wait_all(of, timeout=, on_timeout=)`, `wait_event`, `sleep`, `fail`, `print`, `choice`, `item`, `limits` |
 
 `wt.land(expected_head=rebase.head)` refuses to land if the worktree's tip moved since that
 commit, for example during a review. Without `expected_head` it lands the current tip,
@@ -136,6 +136,7 @@ A `Task` has `id`, `status`, `sender`, `recipient`, `note`, `fields`, `ok` and `
 - `checks failed after N attempts`
 - `gate skipped: REASON`
 - `not finished: STATUS`
+- `timeout after D`; see [Timeouts](#timeouts).
 - `task gone`, when the task was removed before the call read it.
 
 A recorded gate verdict is final, even if the project's checks change afterwards.
@@ -152,9 +153,31 @@ An expected failure is a value to check, not an error:
 - A refused land is `land.ok == False`.
 - A task that did not pass is `t.ok == False`, with the reason in `t.error`.
 
-A timeout does fail the run.
+A timeout does fail the run, unless the call says otherwise; see [Timeouts](#timeouts).
 
 Durations are strings: `"30m"`, `"8h"`, `"7d"`.
+
+#### Timeouts
+
+A timeout fails the run. With `on_timeout="return"`, a wait on tasks returns instead, and the
+flow decides what to do:
+
+```python
+def main():
+    w = worker.spawn(template="reviewer", task="Review the branch")
+    t = w.wait(timeout="1h", on_timeout="return")
+    if not t.ok:
+        print(t.error)  # "timeout after 1h", or why the task did not pass
+        task.cancel(t)
+```
+
+- The task comes back with `ok` false and `error` `timeout after D`, where D is the given
+  timeout. It stays open: the worker goes on until it finishes or the flow cancels the task.
+- `wait_all` returns every member in order. Those that finished keep their results; an
+  unfinished run has the status `running`.
+- `task.send`, `task.followup` and `worker.spawn` take it for their own wait, with
+  `wait=True`.
+- `wait_any`, `.result()`, and waits on single runs, cards, checks and events do not take it.
 
 #### Asking with items
 
@@ -228,6 +251,13 @@ def test_rebase_conflict_sends_a_fix():
 - `fake.worktree`, `fake.card`, `fake.agent` and `fake.task` build typed values.
 - `expect(CALL, ...)` gives the result fields of the next call. `expect_error(CALL, TEXT)`
   makes the call raise.
+- A timeout is `expect_error("task.wait", "timeout after 1h")`. With `on_timeout="return"`
+  the call gets the open task instead:
+
+  ```python
+  expect("task.wait", fake.task(ok=False, status="working", error="timeout after 1h"))
+  ```
+
 - `answer(CHOICE, comment=, items=)` answers an `ask.host`. `items` maps row keys to `True`
   (ticked), `False` (cleared), `"text"` (ticked with that text) or `[ticked, "text"]`. Rows
   it does not name keep their defaults.

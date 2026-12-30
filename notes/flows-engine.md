@@ -76,6 +76,11 @@ A waiting call parks the run with a `WaitSpec`.
 - A timeout is the call's error and fails the run. The state is read once more first, so
   whatever happened while no step ran wins. An unavailable read keeps the wait parked, even
   past its deadline.
+- `on_timeout="return"` makes the timeout a value: the executor's `expire` reads what the call
+  waited for as it stands, with the timeout as the error of each unfinished part. Nothing is
+  cancelled.
+- Replay compares arguments, so a new optional argument is recorded only when the script gives
+  it. Otherwise live runs from before it diverge (`with_on_timeout` in `api/call.rs`).
 
 ## Uncertain calls
 

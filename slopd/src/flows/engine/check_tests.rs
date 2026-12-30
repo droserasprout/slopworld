@@ -261,6 +261,12 @@ fn static_workspace_rules() {
             Severity::Error,
         ),
         (
+            "    worker.spawn(template=\"t\", task=\"x\").wait(timeout=\"1h\", on_timeout=\"fail\")",
+            "key=\"wt\", ",
+            "on-timeout",
+            Severity::Error,
+        ),
+        (
             "    sleep(\"soon\")",
             "key=\"wt\", ",
             "duration",

@@ -590,7 +590,7 @@ async fn wait(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execut
     }
     if task.status.is_terminal() {
         return Ok(Executed::Done(
-            shape(app, call, &task, task.hold_gate).await?,
+            shape(app, call, &task, task.hold_gate, None).await?,
         ));
     }
     Ok(Executed::Wait {
@@ -692,9 +692,19 @@ async fn spawn(app: &Application, ctx: &RunContext, call: &Call) -> Result<Execu
 // ── Waits ──────────────────────────────────────────────────────────────
 
 /// The waiting call's result for an ended task: a `Worker` for `worker.spawn`, the fields
-/// for `worker.result` (an error unless done), else the `Task`.
-async fn shape(app: &Application, call: &Call, task: &Task, gated: bool) -> Result<Outcome> {
-    let value = value_of(app, task, gated).await;
+/// for `worker.result` (an error unless done), else the `Task`. `timeout` is the error of one
+/// that is still open.
+async fn shape(
+    app: &Application,
+    call: &Call,
+    task: &Task,
+    gated: bool,
+    timeout: Option<&str>,
+) -> Result<Outcome> {
+    let mut value = value_of(app, task, gated).await;
+    if let Some(error) = timeout {
+        error.clone_into(&mut value.error);
+    }
     Ok(match call.name.as_str() {
         "worker.result" if task.status == Status::Done => Outcome::Value(value.fields),
         "worker.result" => Outcome::Error(format!(
@@ -779,12 +789,14 @@ fn ended(call: &Call, id: &str) -> Result<Outcome> {
     })
 }
 
-/// Re-checks a task wait: pending until the task ends (a held task ends after its gate).
+/// Re-checks a task wait: pending until the task ends (a held task ends after its gate). Once
+/// the wait ran out of time, `timeout` is the error its open task comes back with.
 pub(super) async fn check(
     app: &Application,
     call: &Call,
     id: &str,
     gated: bool,
+    timeout: Option<&str>,
 ) -> Result<Checked> {
     if dry::is_placeholder(id) {
         return Ok(Checked::Ready(
@@ -801,18 +813,27 @@ pub(super) async fn check(
             "task {id} no longer exists"
         ))));
     };
-    if !task.status.is_terminal() {
+    let timeout = timeout.filter(|_| !task.status.is_terminal());
+    if !task.status.is_terminal() && timeout.is_none() {
         return Ok(Checked::Pending);
     }
     let gated = gated || task.hold_gate;
-    Ok(Checked::Ready(shape(app, call, &task, gated).await?))
+    Ok(Checked::Ready(
+        shape(app, call, &task, gated, timeout).await?,
+    ))
 }
 
 /// A task as a group-wait member: its `Task` value once ended, failed when it is gone or
-/// the run may not read it. A failed read is the caller's to retry.
-pub(super) async fn group_member(app: &Application, ctx: &RunContext, id: &str) -> Result<Member> {
+/// the run may not read it. Once the group ran out of time, an open one answers with `timeout`
+/// as its error. A failed read is the caller's to retry.
+pub(super) async fn group_member(
+    app: &Application,
+    ctx: &RunContext,
+    id: &str,
+    timeout: Option<&str>,
+) -> Result<Member> {
     if let Some(task) = dry::finished(id) {
-        return Ok(Member::Ended(serde_json::to_value(task)?));
+        return Ok(Member::Settled(serde_json::to_value(task)?));
     }
     let Some(task) = app
         .sessions
@@ -824,11 +845,14 @@ pub(super) async fn group_member(app: &Application, ctx: &RunContext, id: &str) 
         // One answer for gone and unreadable tasks, as `task.get` gives.
         return Ok(Member::Failed(format!("no task {id}")));
     };
+    let mut value = value_of(app, &task, task.hold_gate).await;
     if !task.status.is_terminal() {
-        return Ok(Member::Open);
+        let Some(error) = timeout else {
+            return Ok(Member::Open);
+        };
+        error.clone_into(&mut value.error);
     }
-    let value = value_of(app, &task, task.hold_gate).await;
-    Ok(Member::Ended(serde_json::to_value(value)?))
+    Ok(Member::Settled(serde_json::to_value(value)?))
 }
 
 /// The open tasks the run sent, cancelled (`Executor::cancel`). Agents and worktrees it

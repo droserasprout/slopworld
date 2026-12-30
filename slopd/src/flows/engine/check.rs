@@ -24,6 +24,7 @@ use super::testing::{TestFileError, TestResult, run_tests};
 use super::{CHECK_TEST_DEADLINE, MAX_VALUE_DEPTH};
 use crate::config::timer_trigger::{Calendar, duration};
 use crate::digest::sha256_hex;
+use crate::flows::api::call::RETURN;
 use crate::flows::api::decl::{FlowDecl, ParamSpec, TriggerSpec};
 use crate::flows::api::dialect;
 use crate::shared::wire::FlowDiagram;
@@ -537,6 +538,14 @@ fn waits(site: &CallSite) -> bool {
     }
 }
 
+/// Calls that take `on_timeout=`; elsewhere the name is a template variable or a type error.
+fn on_timeout(site: &CallSite) -> bool {
+    match site.callee.as_str() {
+        "task.send" | "task.followup" | "task.wait_finished" | "worker.spawn" | "wait_all" => true,
+        callee => callee.contains('.') && site.method() == "wait",
+    }
+}
+
 /// Literal arguments of API parameters that are durations, checked with Timers' parser. Other
 /// keywords are not durations even when named alike (`prompt("p", deadline="Friday")` is a
 /// template variable).
@@ -748,6 +757,20 @@ fn call_rules(site: &CallSite, allowed: &[String], push: &mut impl FnMut(Severit
             "wait-without-timeout",
             format!(
                 "{} waits without timeout=; the run may wait until its wall time",
+                site.callee
+            ),
+        );
+    }
+    if on_timeout(site)
+        && let Some(Some(value)) = site.keyword("on_timeout")
+        && !value.is_null()
+        && value.as_str() != Some(RETURN)
+    {
+        push(
+            Severity::Error,
+            "on-timeout",
+            format!(
+                "{}: on_timeout must be \"{RETURN}\"; without it a timeout fails the run",
                 site.callee
             ),
         );

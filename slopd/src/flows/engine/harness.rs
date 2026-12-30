@@ -594,6 +594,8 @@ pub(crate) struct FakeExecutor {
     pub(crate) check_unavailable: AtomicBool,
     /// What `check` answers for a run's wait (default `Pending`).
     pub(crate) ready: Mutex<HashMap<String, Outcome>>,
+    /// What `expire` answers, in order (default: an open task with the timeout).
+    pub(crate) expired: Mutex<VecDeque<Checked>>,
     /// Calls executed: (run, mode, call).
     pub(crate) executed: Mutex<Vec<(String, FlowMode, Call)>>,
     /// The `host_commands` each executed call's context carried.
@@ -747,6 +749,20 @@ impl Executor for Arc<FakeExecutor> {
             Some(outcome) => Checked::Ready(outcome),
             None => Checked::Pending,
         }
+    }
+
+    async fn expire(
+        &self,
+        _ctx: &RunContext,
+        _call: &Call,
+        _spec: &WaitSpec,
+        error: &str,
+    ) -> Checked {
+        lock(&self.expired).pop_front().unwrap_or_else(|| {
+            let mut open = task("t1", "working");
+            open["error"] = json!(error);
+            Checked::Ready(Outcome::Value(open))
+        })
     }
 
     fn repeatable(&self, call: &Call) -> bool {

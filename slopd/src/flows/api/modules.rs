@@ -20,7 +20,7 @@ use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::type_repr::StarlarkTypeRepr;
 use starlark::values::{UnpackValue, Value, ValueLike};
 
-use super::call::{context, invoke, invoke_as, invoke_unit};
+use super::call::{context, invoke, invoke_as, invoke_unit, with_on_timeout};
 use super::decl::{
     FlowDecl, Limits, LimitsSpec, MAIN, Param, ParamKind, ParamSpec, Trigger, TriggerSpec,
     event_trigger, opt,
@@ -281,14 +281,16 @@ pub(crate) fn core(builder: &mut GlobalsBuilder) {
     }
 
     /// Wait for all of several tasks, workers or child runs; returns their final values in
-    /// order (`Task` for tasks and workers, `RunOutcome` for runs).
+    /// order (`Task` for tasks and workers, `RunOutcome` for runs). With `on_timeout="return"` a
+    /// timeout returns them too, each unfinished one with `ok` False and the timeout in `error`.
     fn wait_all<'v>(
         waitables: WaitableArg<'v>,
         #[starlark(require = named, default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] on_timeout: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let args = json!({"of": waitables.json()?, "timeout": timeout.into_option()});
-        invoke(eval, "wait_all", args)
+        invoke(eval, "wait_all", with_on_timeout(args, on_timeout)?)
     }
 
     /// Wait for a workspace event matching a trigger.
@@ -569,6 +571,7 @@ pub(crate) fn task_module(builder: &mut GlobalsBuilder) {
     /// Send a task. `result` declares structured fields: `{"verdict": ["approve", "changes"],
     /// "notes": "text"}` (a list is an enum, `"text"` free text). `wait=True` blocks until the
     /// task is done on a head that passed the gate; otherwise the project's gate setting applies.
+    /// `on_timeout="return"`: a timeout returns the open task instead of failing the run.
     fn send<'v>(
         #[starlark(require = named)] to: AgentArg<'v>,
         #[starlark(require = named)] text: &str,
@@ -576,6 +579,7 @@ pub(crate) fn task_module(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = NoneOr::None)] result: NoneOr<DictRef<'v>>,
         #[starlark(require = named, default = false)] wait: bool,
         #[starlark(require = named, default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] on_timeout: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Task> {
         let args = json!({
@@ -586,7 +590,7 @@ pub(crate) fn task_module(builder: &mut GlobalsBuilder) {
             "wait": wait,
             "timeout": timeout.into_option(),
         });
-        invoke_as(eval, "task.send", args)
+        invoke_as(eval, "task.send", with_on_timeout(args, on_timeout)?)
     }
 
     /// Follow up on a task (reopens a finished one before returning).
@@ -595,11 +599,12 @@ pub(crate) fn task_module(builder: &mut GlobalsBuilder) {
         text: &str,
         #[starlark(require = named, default = false)] wait: bool,
         #[starlark(require = named, default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] on_timeout: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Task> {
         let args =
             json!({"task": task.id, "text": text, "wait": wait, "timeout": timeout.into_option()});
-        invoke_as(eval, "task.followup", args)
+        invoke_as(eval, "task.followup", with_on_timeout(args, on_timeout)?)
     }
 
     fn cancel<'v>(task: &Task, eval: &mut Evaluator<'v, '_, '_>) -> starlark::Result<NoneType> {
@@ -610,17 +615,17 @@ pub(crate) fn task_module(builder: &mut GlobalsBuilder) {
         invoke_as(eval, "task.get", json!({"task": id}))
     }
 
-    /// Wait until the task is finished; satisfied at once if it already is.
+    /// Wait until the task is finished; satisfied at once if it already is. With
+    /// `on_timeout="return"` a timeout returns the task still open, `ok` False and the timeout
+    /// in `error`; otherwise it fails the run.
     fn wait_finished<'v>(
         task: &Task,
         #[starlark(require = named, default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] on_timeout: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Task> {
-        invoke_as(
-            eval,
-            "task.wait",
-            json!({"task": task.id, "timeout": timeout.into_option()}),
-        )
+        let args = json!({"task": task.id, "timeout": timeout.into_option()});
+        invoke_as(eval, "task.wait", with_on_timeout(args, on_timeout)?)
     }
 
     // Triggers.
@@ -652,6 +657,7 @@ pub(crate) fn worker_module(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = NoneOr::None)] result: NoneOr<DictRef<'v>>,
         #[starlark(require = named, default = false)] wait: bool,
         #[starlark(require = named, default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] on_timeout: NoneOr<&str>,
         #[starlark(require = named, default = NoneOr::None)] name: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Worker> {
@@ -665,7 +671,7 @@ pub(crate) fn worker_module(builder: &mut GlobalsBuilder) {
             "timeout": timeout.into_option(),
             "name": name.into_option(),
         });
-        invoke_as(eval, "worker.spawn", args)
+        invoke_as(eval, "worker.spawn", with_on_timeout(args, on_timeout)?)
     }
 }
 

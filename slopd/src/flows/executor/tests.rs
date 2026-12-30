@@ -243,6 +243,20 @@ impl Fixture {
             .await
     }
 
+    /// The answer of a wait that returns on a timeout, once that has passed.
+    pub(super) async fn expire(
+        &self,
+        ctx: &RunContext,
+        name: &str,
+        args: Json,
+        spec: &WaitSpec,
+    ) -> Checked {
+        let call = call(name, args);
+        self.executor
+            .expire(ctx, &call, spec, "timeout after 1h")
+            .await
+    }
+
     /// A card created by the host on the project board, in `column` (a role).
     pub(super) async fn card(&self, title: &str, column: &str) -> values::Card {
         let mut ctx = self.ctx();

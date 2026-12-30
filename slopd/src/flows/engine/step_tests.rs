@@ -3,6 +3,7 @@ use serde_json::json;
 use super::super::harness::{Harness, PROJECT, WAITER, task};
 use super::super::host::{DecisionStatus, EngineHost, FailedRun, Gone};
 use crate::flows::events::Actor;
+use crate::flows::exec::Checked;
 use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, WaitSpec};
 
 fn task_wait() -> WaitSpec {
@@ -99,6 +100,58 @@ async fn a_wait_past_its_deadline_times_out_and_fails_the_run_at_the_call() {
         Some(Outcome::Error("timeout after 1h".to_owned()))
     );
     assert_eq!(*h.exec().timed_out.lock().unwrap(), [task_wait()]);
+}
+
+/// [`WAITER`] with `on_timeout="return"`, answering how its wait ended.
+async fn parked_returner(h: &Harness) -> String {
+    let flow = WAITER
+        .replace("timeout=\"1h\"", "timeout=\"1h\", on_timeout=\"return\"")
+        .replace(
+            "return done.status",
+            "return [done.status, done.ok, done.error]",
+        );
+    h.host.save("waiter", &flow, FlowMode::On);
+    h.exec()
+        .wait("task.wait", task_wait(), Some(h.host.now_ms() + 3_600_000));
+    h.start("waiter", json!({"wt": "w1"})).await.unwrap().id
+}
+
+#[tokio::test]
+async fn a_timeout_is_a_value_when_the_call_asks_for_it_and_survives_a_restart() {
+    let mut h = Harness::new();
+    let run = parked_returner(&h).await;
+    h.host.advance(3_600_001);
+    // The first read of what to return fails: the wait stays, past its deadline.
+    h.exec()
+        .expired
+        .lock()
+        .unwrap()
+        .push_back(Checked::Unavailable);
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.status, RunStatus::Waiting);
+
+    h.restart().await;
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Done, "{:?}", row.error);
+    assert_eq!(
+        row.result,
+        Some(json!(["working", false, "timeout after 1h"]))
+    );
+}
+
+#[tokio::test]
+async fn a_task_that_ends_as_its_wait_expires_keeps_its_result() {
+    let h = Harness::new();
+    let run = parked_returner(&h).await;
+    h.host.advance(3_600_001);
+    // Open at the check, done by the time the timeout reads it.
+    h.exec()
+        .expired
+        .lock()
+        .unwrap()
+        .push_back(Checked::Ready(Outcome::Value(task("t1", "done"))));
+    h.recheck().await;
+    assert_eq!(h.run(&run).await.result, Some(json!(["done", true, ""])));
 }
 
 #[tokio::test]

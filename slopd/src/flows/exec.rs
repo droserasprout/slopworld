@@ -88,6 +88,18 @@ pub(crate) trait Executor: Send + Sync {
         event: Option<&WorkspaceEvent>,
     ) -> impl Future<Output = Checked> + Send;
 
+    /// The deadline of a wait that returns on a timeout (`Call::returns_on_timeout`) passed:
+    /// what it waited for as it stands now, `error` in each unfinished part. Whatever ended
+    /// since the last check keeps its result. `Pending`: nothing to return, so the timeout is
+    /// the call's error.
+    fn expire(
+        &self,
+        ctx: &RunContext,
+        call: &Call,
+        spec: &WaitSpec,
+        error: &str,
+    ) -> impl Future<Output = Checked> + Send;
+
     /// Whether a recorded-as-started call may be retried automatically after a crash (reads,
     /// idempotent board edits). Others make the run `uncertain`.
     fn repeatable(&self, call: &Call) -> bool;

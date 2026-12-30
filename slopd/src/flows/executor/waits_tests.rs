@@ -132,6 +132,40 @@ async fn a_group_whose_members_already_ended_settles_at_once() {
 }
 
 #[tokio::test]
+async fn a_timed_out_group_returns_finished_and_unfinished_members_in_order() {
+    let fixture = Fixture::new(&[]).await;
+    let ctx = fixture.ctx();
+    let send = json!({"to": agent_ref("agent", AGENT), "text": "Go"});
+    let sent = fixture.value(&ctx, "task.send", send).await;
+    let task = json!({"$ref": "task", "id": sent["id"]});
+    let of = json!({
+        "of": [run("open"), task, run("done")], "timeout": "1h", "on_timeout": "return",
+    });
+    ended(&fixture, "done", Outcome::Value(json!("D")));
+    let (spec, _) = wait(fixture.execute(&ctx, "wait_all", of.clone()).await);
+    let values = ready(fixture.expire(&ctx, "wait_all", of.clone(), &spec).await);
+    let late = "timeout after 1h";
+    assert_eq!(
+        values[0],
+        json!({"$type": "RunOutcome", "id": "open", "status": "running", "ok": false,
+               "value": null, "error": late})
+    );
+    assert_eq!(
+        (&values[1]["id"], &values[1]["ok"], &values[1]["error"]),
+        (&sent["id"], &json!(false), &json!(late))
+    );
+    assert_eq!(values[2], "D");
+
+    // A member that is gone still ends the group with its error.
+    ended(&fixture, "open", Outcome::Error("no such run".into()));
+    let failed = fixture.expire(&ctx, "wait_all", of, &spec).await;
+    assert!(
+        matches!(&failed, Checked::Ready(Outcome::Error(error)) if error.contains("no such run")),
+        "{failed:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_member_that_failed_or_vanished_ends_the_group_with_its_error() {
     let fixture = Fixture::new(&[]).await;
     let ctx = fixture.ctx();

@@ -106,21 +106,12 @@ impl<R: ChildRuns> Executor for DaemonExecutor<R> {
         event: Option<&WorkspaceEvent>,
     ) -> Checked {
         let checking = waits::check(&self.app, &self.runs, &self.scans, ctx, call, spec, event);
-        match Box::pin(checking).await {
-            Ok(checked) => checked,
-            // Definitive answers (a task or decision gone, a member that failed, a refused
-            // scope) come back as `Ready(Error)`. An error here failed to reach the state (a
-            // busy database, a read): the wait stays parked and the next check retries.
-            Err(error) => {
-                tracing::warn!(
-                    run = %ctx.run,
-                    index = ctx.index,
-                    call = %call.name,
-                    "re-checking a flow wait failed; it stays parked: {error:#}"
-                );
-                Checked::Unavailable
-            }
-        }
+        reached(ctx, call, Box::pin(checking).await)
+    }
+
+    async fn expire(&self, ctx: &RunContext, call: &Call, spec: &WaitSpec, error: &str) -> Checked {
+        let expiring = waits::expire(&self.app, &self.runs, ctx, call, spec, error);
+        reached(ctx, call, Box::pin(expiring).await)
     }
 
     fn repeatable(&self, call: &Call) -> bool {
@@ -149,6 +140,21 @@ impl<R: ChildRuns> Executor for DaemonExecutor<R> {
         let tasks = tasks::cancel_sent(&self.app, ctx).await;
         decisions.and(tasks)
     }
+}
+
+/// A read of a wait. Definitive answers (a task or decision gone, a member that failed, a
+/// refused scope) come as `Ready(Error)`. An `Err` failed to reach the state (a busy database,
+/// a read): the wait stays parked and the next check retries.
+fn reached(ctx: &RunContext, call: &Call, checked: Result<Checked>) -> Checked {
+    checked.unwrap_or_else(|error| {
+        tracing::warn!(
+            run = %ctx.run,
+            index = ctx.index,
+            call = %call.name,
+            "re-checking a flow wait failed; it stays parked: {error:#}"
+        );
+        Checked::Unavailable
+    })
 }
 
 /// What a call does to the workspace, which decides dry runs and crash retries.

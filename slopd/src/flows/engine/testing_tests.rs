@@ -526,3 +526,84 @@ fn item_rejects_an_unknown_input_rule() {
         result.message
     );
 }
+
+/// Runs `main` (its body) under one `test_it` with `test` as the body.
+fn timeouts(main: &str, test: &str) -> TestResult {
+    let flow = format!("def main():\n{main}\nflow(name=\"t\", on=start(), main=main)\n");
+    let sources = Sources::from([("t.star".to_owned(), flow)]);
+    let test = format!("def test_it():\n{test}");
+    run_tests(&sources, "t.star", "t_test.star", &test, Limits::default())
+        .expect("test file runs")
+        .remove(0)
+}
+
+#[test]
+fn on_timeout_is_recorded_only_when_the_script_gives_it() {
+    let result = timeouts(
+        r#"
+    t = task.get("t1")
+    w = worker.spawn(template="r", task="x")
+    t.wait(timeout="1h")
+    w.wait(timeout="1h")
+    task.wait_finished(t, timeout="1h", on_timeout=None)
+    wait_all([t, w], timeout="1h")
+    t.wait(timeout="1h", on_timeout="return")
+    wait_all([t], timeout="1h", on_timeout="return")
+"#,
+        r#"
+    t = fake.task()
+    r = run_flow(script=[
+        expect("task.get", t),
+        expect("worker.spawn", agent=fake.agent(), task=t),
+        expect("task.wait", t),
+        expect("task.wait", t),
+        expect("task.wait", t),
+        expect("wait_all", [t, t]),
+        expect("task.wait", t),
+        expect("wait_all", [t]),
+    ])
+    assert_eq(r.status, "done", msg=r.error)
+    # A run from before the option has exactly these arguments in its journal.
+    for i in [2, 3, 4]:
+        assert_eq(r.args[i], {"task": "t1", "timeout": "1h"})
+    assert_eq(sorted(r.args[5].keys()), ["of", "timeout"])
+    assert_true("on_timeout" not in r.args[1])
+    assert_eq(r.args[6], {"task": "t1", "timeout": "1h", "on_timeout": "return"})
+    assert_eq(r.args[7]["on_timeout"], "return")
+"#,
+    );
+    assert!(result.passed, "{} at {:?}", result.message, result.line);
+}
+
+#[test]
+fn a_timeout_is_scripted_as_the_error_or_the_open_task_it_gives() {
+    let result = timeouts(
+        r#"
+    t = task.get("t1")
+    late = t.wait(timeout="1h", on_timeout="return")
+    done, open = wait_all([t, late], timeout="30m", on_timeout="return")
+    print(late.status, late.ok, late.error, done.ok, open.error)
+    late.wait(timeout="5m")
+"#,
+        r#"
+    r = run_flow(script=[
+        expect("task.get", fake.task()),
+        expect("task.wait", fake.task(ok=False, status="queued", error="timeout after 1h")),
+        expect("wait_all", [fake.task(), fake.task(ok=False, status="working", error="timeout after 30m")]),
+        expect_error("task.wait", "timeout after 5m"),
+    ])
+    assert_eq(r.log, ["queued False timeout after 1h True timeout after 30m"], msg=r.error)
+    assert_eq((r.status, r.error), ("failed", "task.wait: timeout after 5m"))
+"#,
+    );
+    assert!(result.passed, "{} at {:?}", result.message, result.line);
+}
+
+#[test]
+fn another_on_timeout_is_refused_when_the_call_runs() {
+    let result = timeouts(
+        "    task.get(\"t1\").wait(timeout=\"1h\", on_timeout=\"fail\")\n",
+        "    r = run_flow(script=[expect(\"task.get\", fake.task())])\n    assert_eq(r.status, \"failed\")\n    assert_true(\"on_timeout must be\" in r.error, r.error)\n",
+    );
+    assert!(result.passed, "{} at {:?}", result.message, result.line);
+}

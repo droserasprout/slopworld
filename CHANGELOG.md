@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - `worker spawn --card` puts the card in the prompt and links the worktree.
 - `task wait` ends with exit status 3 when a worker sits idle without a result or a dialog holds it, and no longer repeats your task text.
 - A Claude worker that stops on a provider error shows the error on its task.
+- Flows: `on_timeout="return"` lets a flow go on when a task wait times out.
 - A Codex worker that ends its turn while its commands still run is asked once to wait for them.
 - Task lists show the first line of a result.
 - Function keys follow the top bar: **F2** Queue, **F3** Board, **F4** Flows, **F5** Code, **F6** Library. **F7** opens Tasks and **F8** searches files.

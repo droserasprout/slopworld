@@ -72,6 +72,17 @@ pub(super) async fn ended<R: ChildRuns>(runs: &R, ctx: &RunContext, run: &str) -
     runs.ended(ctx, run).await
 }
 
+/// A child that is still live when the group that waits for it runs out of time.
+pub(super) fn unfinished(run: &str, error: &str) -> Result<Json> {
+    Ok(serde_json::to_value(RunOutcome {
+        id: run.to_owned(),
+        status: "running".to_owned(),
+        ok: false,
+        value: Json::Null,
+        error: Some(error.to_owned()),
+    })?)
+}
+
 /// `run.result` answers the child's value, or raises unless it ended done; `run.wait` and
 /// group waits answer the `RunOutcome`.
 pub(super) fn shape(call: &Call, outcome: Outcome) -> Outcome {

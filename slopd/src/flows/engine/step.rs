@@ -39,7 +39,7 @@ use super::isolate::EvalUnavailable;
 use super::meta::{self, RunMeta};
 use super::runs::{self, Finish, JournalEntry, RunRow, Settle, UNCERTAIN_EFFECT, Wait};
 use super::service::Engine;
-use crate::flows::api::call::Call;
+use crate::flows::api::call::{Call, timeout_error};
 use crate::flows::api::decl::FlowDecl;
 use crate::flows::events::{Actor, EventKind, WorkspaceEvent};
 use crate::flows::exec::{Checked, Executed, Executor, RunContext};
@@ -263,8 +263,9 @@ impl<X: Executor + 'static> Engine<X> {
     }
 
     /// Re-checks a parked wait: the executor reads the state, with the waking event when there
-    /// is one. Still pending past its deadline, it ends (`timeout after D`): a step may come
-    /// long after what it waits for happened. A sleep and a decision decide by their own times.
+    /// is one. Still pending past its deadline, it ends (`timeout after D`, an error or, for a
+    /// call that returns on a timeout, in its value): a step may come long after what it waits
+    /// for happened. A sleep and a decision decide by their own times.
     async fn recheck(
         &self,
         row: &RunRow,
@@ -305,7 +306,10 @@ impl<X: Executor + 'static> Engine<X> {
                     Checked::Ready(outcome) => outcome,
                     Checked::Pending if expired.is_some() => {
                         timed_out = true;
-                        Outcome::Error(timeout_message(&entry.call, wait))
+                        match self.expire(ctx, entry, wait).await {
+                            Some(outcome) => outcome,
+                            None => return Ok(Resumed::Stopped),
+                        }
                     }
                     Checked::Pending | Checked::Unavailable => return Ok(Resumed::Stopped),
                 }
@@ -325,6 +329,21 @@ impl<X: Executor + 'static> Engine<X> {
         }
         self.changed(vec![row.id.clone()]);
         Ok(Resumed::Ready)
+    }
+
+    /// The outcome of a wait whose deadline passed: its error, unless the call returns on a
+    /// timeout. `None`: what to return could not be read, so the next check tries again.
+    async fn expire(&self, ctx: &RunContext, entry: &JournalEntry, wait: &Wait) -> Option<Outcome> {
+        let error = timeout_message(&entry.call, wait);
+        if !entry.call.returns_on_timeout() {
+            return Some(Outcome::Error(error));
+        }
+        let expired = self.executor.expire(ctx, &entry.call, &wait.spec, &error);
+        match expired.await {
+            Checked::Ready(outcome) => Some(outcome),
+            Checked::Pending => Some(Outcome::Error(error)),
+            Checked::Unavailable => None,
+        }
     }
 
     /// A decision wait past its deadline. The decision carries the deadline, so the Inbox
@@ -1112,11 +1131,7 @@ pub(crate) fn uncertain_wait(wait: &Wait) -> bool {
 /// `timeout after D`: the call's own `timeout` (`deadline` for `ask.host`), else the parked
 /// time.
 fn timeout_message(call: &Call, wait: &Wait) -> String {
-    let given = ["timeout", "deadline"]
-        .iter()
-        .find_map(|key| call.args.get(*key).and_then(Json::as_str))
-        .map(str::to_owned);
-    let duration = given.unwrap_or_else(|| {
+    let duration = call.timeout().map(str::to_owned).unwrap_or_else(|| {
         let seconds = wait
             .deadline_ms
             .unwrap_or(wait.since_ms)
@@ -1124,7 +1139,7 @@ fn timeout_message(call: &Call, wait: &Wait) -> String {
             / 1000;
         format!("{seconds}s")
     });
-    format!("timeout after {duration}")
+    timeout_error(&duration)
 }
 
 #[cfg(test)]

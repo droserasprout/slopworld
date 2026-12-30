@@ -25,7 +25,7 @@ use starlark::values::none::NoneOr;
 use starlark::values::structs::AllocStruct;
 use starlark::values::{Heap, StarlarkValue, Value, ValueLike, starlark_value};
 
-use super::call::{invoke, invoke_as};
+use super::call::{invoke, invoke_as, with_on_timeout};
 
 // ── Field mapping ──────────────────────────────────────────────────────
 
@@ -378,7 +378,7 @@ record! {
     /// A finished child run.
     RunOutcome {
         id: String,
-        /// `done`, `failed`, `cancelled`.
+        /// `done`, `failed`, `cancelled`; `running` when `wait_all` timed out first.
         status: String,
         ok: bool,
         /// The child's `main` return value.
@@ -629,16 +629,15 @@ fn worktree_methods(builder: &mut MethodsBuilder) {
 #[starlark_module]
 fn task_methods(builder: &mut MethodsBuilder) {
     /// Wait until the task is finished (done, failed or canceled); does not change its gate.
+    /// `on_timeout` as for `task.wait_finished`.
     fn wait<'v>(
         this: &Task,
         #[starlark(require = named, default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] on_timeout: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Task> {
-        invoke_as(
-            eval,
-            "task.wait",
-            json!({"task": this.id, "timeout": timeout.into_option()}),
-        )
+        let args = json!({"task": this.id, "timeout": timeout.into_option()});
+        invoke_as(eval, "task.wait", with_on_timeout(args, on_timeout)?)
     }
 }
 
@@ -658,17 +657,16 @@ fn worker_methods(builder: &mut MethodsBuilder) {
         )
     }
 
-    /// Wait for the worker's task to finish and return it, whatever its status.
+    /// Wait for the worker's task to finish and return it, whatever its status. `on_timeout`
+    /// as for `task.wait_finished`.
     fn wait<'v>(
         this: &Worker,
         #[starlark(require = named, default = NoneOr::None)] timeout: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] on_timeout: NoneOr<&str>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Task> {
-        invoke_as(
-            eval,
-            "task.wait",
-            json!({"task": this.task.id, "timeout": timeout.into_option()}),
-        )
+        let args = json!({"task": this.task.id, "timeout": timeout.into_option()});
+        invoke_as(eval, "task.wait", with_on_timeout(args, on_timeout)?)
     }
 }
 
