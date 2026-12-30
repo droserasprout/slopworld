@@ -1037,6 +1037,51 @@ fn task_wait_prints_the_last_report_and_the_reason_of_a_canceled_task() {
 }
 
 #[test]
+fn a_created_task_prints_without_the_text_the_caller_passed() {
+    let task = r#"{"id":"t1","from":"alice","to":"bob","status":"queued",
+        "body":"The long brief.\nIts second line.","created_ms":1,"updated_ms":1,
+        "result":[{"name":"verdict","kind":"text"}],"worker_slot_ahead":2,
+        "worker":{"session":"bob","parent":"alice","durable":true}}"#;
+    let commands = [
+        (
+            "worker spawn --project repo --template agent review",
+            format!(r#"{{"task":{task},"worker":{{"name":"bob","session":"bob"}}}}"#),
+        ),
+        ("task delegate bob review", format!(r#"{{"task":{task}}}"#)),
+    ];
+    let output = printed(
+        "tests::a_created_task_prints_without_the_text_the_caller_passed",
+        || {
+            for ((command, reply), json) in commands.iter().flat_map(|c| [(c, false), (c, true)]) {
+                let Command::Remote(command) = parse_command(&words(command)).unwrap() else {
+                    panic!("expected command")
+                };
+                print_reply(command, json, reply);
+                println!("NEXT");
+            }
+        },
+    );
+    let parts: Vec<&str> = output.split_terminator("NEXT\n").collect();
+    assert_eq!(parts.len(), 4);
+    for (shown, worker) in [(parts[0], "worker   bob\n"), (parts[2], "")] {
+        let (status, rest) = shown.split_once('\n').unwrap();
+        assert!(status.starts_with("t1  alice -> bob  [queued]"), "{status}");
+        assert_eq!(
+            rest,
+            format!(
+                "  waiting for a worker slot (2 ahead)\n{worker}next     slopctl task wait t1\n"
+            )
+        );
+    }
+    for whole in [parts[1], parts[3]] {
+        assert!(
+            whole.contains("The long brief.\\nIts second line."),
+            "{whole}"
+        );
+    }
+}
+
+#[test]
 fn template_lookup_respects_caller_scope_and_encodes_project() {
     for (caller, route) in [
         ("host", "/api/templates"),

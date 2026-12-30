@@ -1,8 +1,7 @@
 //! Worker spawn requests and output; `cli` constructs the owned spawn request.
 
-use super::super::format::{age, emit, print_json};
+use super::super::format::{age, emit_created, print_json};
 use super::super::http::{Endpoint, request};
-use super::task::print_wait_hint;
 use crate::shared::protocol::routes;
 use serde_json::{Value, json};
 
@@ -44,8 +43,7 @@ pub(crate) fn run_spawn(
         fields.insert("result".into(), super::task::ResultSpec::json(&args.result));
     }
     let v = request(endpoint, session, "POST", routes::WORKERS, Some(message))?;
-    emit(&v, json);
-    print_wait_hint(&v, json);
+    emit_created(&v, json);
     super::board_resolve::attach_created(endpoint, session, target, &v)
 }
 

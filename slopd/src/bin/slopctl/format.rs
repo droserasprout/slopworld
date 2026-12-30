@@ -21,15 +21,28 @@ pub(crate) fn print_value(v: &Value) {
         }
     } else if let Some(task) = v.get("task") {
         print_task(task);
-        if let Some(worker) = v.get("worker") {
-            let name = worker["name"]
-                .as_str()
-                .or_else(|| worker["session"].as_str())
-                .unwrap_or("?");
-            outln!("worker   {name}");
-        }
     } else {
         print_json(v);
+    }
+}
+
+/// A task the caller has just created: its status line, its worker and how to wait for it,
+/// without the text the caller wrote.
+pub(crate) fn emit_created(v: &Value, json: bool) {
+    let Some(task) = v.get("task").filter(|_| !json) else {
+        return emit(v, json);
+    };
+    outln!("{}", task_header(task));
+    print_warnings(task);
+    if let Some(worker) = v.get("worker") {
+        let name = worker["name"]
+            .as_str()
+            .or_else(|| worker["session"].as_str())
+            .unwrap_or("?");
+        outln!("worker   {name}");
+    }
+    if let Some(id) = task["id"].as_str() {
+        outln!("next     slopctl task wait {id}");
     }
 }
 

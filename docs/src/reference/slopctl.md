@@ -71,6 +71,9 @@ slopctl task followup --id ID "Please start this task"   # wakes an idle agent
 slopctl task wait ID
 ```
 
+`task delegate` and `worker spawn` print the task's status line and the command to wait for
+it, without your own text (`--json`: the whole task).
+
 Delegating does not wake the agent: without a follow-up, the task stays `queued` until the
 agent next checks its tasks.
 

@@ -2,7 +2,7 @@
 //! `cli` owns task subcommands and task-ID resolution.
 
 use super::super::TASK_WAIT_INTERVAL;
-use super::super::format::{emit, one_line, print_json, print_outcome, task_header};
+use super::super::format::{emit, emit_created, one_line, print_json, print_outcome, task_header};
 use super::super::http::{Endpoint, FailureKind, RequestError, TIMEOUTS, Timeouts, request, send};
 use super::common::encode_component;
 use crate::shared::protocol::{enums::task_status, routes};
@@ -169,22 +169,8 @@ pub(super) fn run_delegate(
     }
     let message = Value::Object(message);
     let v = request(endpoint, session, "POST", routes::TASKS, Some(message))?;
-    emit(&v, json);
-    print_wait_hint(&v, json);
+    emit_created(&v, json);
     super::board_resolve::attach_created(endpoint, session, target, &v)
-}
-
-pub(super) fn print_wait_hint(v: &Value, json: bool) {
-    if json {
-        return;
-    }
-    if let Some(id) = v
-        .get("task")
-        .and_then(|task| task.get("id"))
-        .and_then(Value::as_str)
-    {
-        outln!("next     slopctl task wait {id}");
-    }
 }
 
 pub(super) fn run_inbox(

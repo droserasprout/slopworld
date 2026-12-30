@@ -47,9 +47,9 @@ fn human_and_json_output_preserve_task_and_status_details() {
                 "t1  alice -> bob  [pending]  2d ago, moved 1h ago\n",
                 "  do work\n  next line\n  \n  bob [accepted] at 100\n  bob [working] at 200\n  first\n  bob [working] at 300\n  progress\n  more\n  worker child under alice (durable)\n",
                 "?  ? -> ?  [?]  0s ago\n  \n  worker ? under ? (one-shot)\n",
-                "?  ? -> ?  [?]  0s ago\n  \nworker   named\n",
-                "?  ? -> ?  [?]  0s ago\n  \nworker   fallback\n",
-                "?  ? -> ?  [?]  0s ago\n  \nworker   ?\n",
+                "?  ? -> ?  [?]  0s ago\nworker   named\n",
+                "?  ? -> ?  [?]  0s ago\nworker   fallback\n",
+                "?  ? -> ?  [?]  0s ago\nworker   ?\n",
                 "{\n  \"ok\": true\n}\n",
                 "{\n  \"tasks\": []\n}\n",
                 "session   agent\nendpoint  local\ndaemon    unreachable: offline\n",
@@ -88,7 +88,7 @@ fn human_and_json_output_preserve_task_and_status_details() {
         json!({"session":"fallback"}),
         json!({}),
     ] {
-        emit(&json!({"task":task, "worker":worker}), false);
+        emit_created(&json!({"task":task, "worker":worker}), false);
     }
     emit(&json!({"tasks":[]}), false);
     emit(&json!({"ok":true}), false);
