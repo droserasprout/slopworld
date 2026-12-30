@@ -329,6 +329,25 @@ describe("notification presentation", () => {
     expect(views()).toContain("inbox");
   });
 
+  it("shows a failed run as a failure, and opens it as it opens a flow's notice", () => {
+    const { workspace, emit } = setup();
+    const failed = {
+      kind: "flow_failed",
+      session: "",
+      title: "flow:tidy#r1 failed",
+      body: "line 3: nope",
+      project: "p1",
+      about: [{ kind: "run", id: "r1", label: "flow:tidy#r1" }],
+    };
+    emit("notification", delivery({ ...failed, id: 3n, persistent: false }));
+    expect(notices[0]).toMatchObject({ text: "flow:tidy#r1 failed: line 3: nope", tone: "danger" });
+    notices[0]!.action!.run();
+    expect(findView(workspace.layout.get()!, "run")).toBeTruthy();
+    emit("notification", delivery({ ...failed, id: 4n, persistent: true }));
+    notices[1]!.action!.run();
+    expect(findView(workspace.layout.get()!, "inbox")).toBeTruthy();
+  });
+
   it("offers Open only for a session the client knows", () => {
     const { emit } = setup();
     emit("notification", delivery({ session: "gone", kind: "task_failed", title: "x failed a task" }));

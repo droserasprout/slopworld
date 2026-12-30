@@ -10,7 +10,8 @@ use tokio::sync::Notify;
 
 use super::actions::UNCERTAIN_CHOICES;
 use super::host::{
-    DecisionStatus, EngineHost, FlowEntry, Granted, Held, LiveWorker, RunGrant, UncertainAsk,
+    DecisionStatus, EngineHost, FailedRun, FlowEntry, Granted, Held, LiveWorker, RunGrant,
+    UncertainAsk,
 };
 use super::service::{Engine, Evaluator};
 use crate::application::flows::{Flows, catalog_error};
@@ -298,6 +299,10 @@ impl EngineHost for DaemonHost {
                 .map_err(|error| anyhow::anyhow!("{error}"))?;
             Ok(())
         })
+    }
+
+    fn run_failed(&self, failed: FailedRun) -> BoxFuture<'_, ()> {
+        Box::pin(crate::flows::executor::report_failed_run(&self.app, failed))
     }
 
     fn runs_changed(&self, runs: Vec<String>) {

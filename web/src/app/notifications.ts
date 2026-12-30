@@ -21,7 +21,7 @@ import { openDecision, openFlowLink } from "../views/inbox/links";
 import { findPane } from "../workspace/layout";
 import type { AppContext } from "./context";
 import { DECISION_NOTIFICATION, notifiedDecision } from "./services/inbox";
-import { FLOW_NOTICE, isFailure } from "./services/notifications";
+import { FLOW_NOTICE, isFailure, isFromFlow } from "./services/notifications";
 
 const BODY_CHARS = 160;
 
@@ -130,8 +130,8 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
   const { notifications, preferences } = app.services;
   const known = (name: string) => app.hub.sessions.get().some((session) => session.name === name);
   /**
-   * What a delivery's Open does: its decision or a flow's kept notice in the Inbox, a notice
-   * that was not kept its run, else its session's terminal. A
+   * What a delivery's Open does: its decision or what a flow reported in the Inbox, the
+   * run of a flow's report that was not kept, else its session's terminal. A
    * toast or system notification outlives its moment, so the click checks again: the same
    * daemon is connected, and the session still exists.
    */
@@ -147,7 +147,7 @@ export function bindNotifications(app: AppContext, host: NotificationHost = brow
         if (sameDaemon()) openDecision(app, notifiedDecision(delivery));
       };
     }
-    if (delivery.kind === FLOW_NOTICE) {
+    if (isFromFlow(delivery.kind)) {
       const link = delivery.about[0];
       if (!delivery.persistent && !link) return undefined;
       return () => {

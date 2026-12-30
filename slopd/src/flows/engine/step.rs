@@ -953,7 +953,8 @@ impl<X: Executor + 'static> Engine<X> {
 
     // ── Endings ──
 
-    /// Ends a live run, journals `run.finished` and pushes. False when it had already ended.
+    /// Ends a live run, reports a failure, journals `run.finished` and pushes. False when it
+    /// had already ended, so a failure is reported once.
     /// From the lane, the run's pending cleanup (its open reservations) runs next; a failed
     /// one stays for recovery.
     pub(super) async fn finish(
@@ -968,12 +969,12 @@ impl<X: Executor + 'static> Engine<X> {
             Finish::Cancelled(_) => RunStatus::Cancelled,
         };
         let (id, now) = (row.id.clone(), self.host.now_ms());
-        let ended = self
+        let (ended, failed) = self
             .db(
-                move |db| match runs::finish_run(db, &id, &finish, settle, now) {
-                    Ok(()) => Ok(true),
+                move |db| match runs::end_run(db, &id, &finish, settle, now) {
+                    Ok(failed) => Ok((true, failed)),
                     Err(error) => match runs::load_run(db, &id)? {
-                        Some(run) if !run.status.is_live() => Ok(false),
+                        Some(run) if !run.status.is_live() => Ok((false, None)),
                         _ => Err(error),
                     },
                 },
@@ -981,6 +982,9 @@ impl<X: Executor + 'static> Engine<X> {
             .await?;
         if !ended {
             return Ok(false);
+        }
+        if let Some(failed) = failed {
+            self.host.run_failed(failed).await;
         }
         // Whatever ended it, no question of the run stays open.
         self.withdraw_decisions(&row.id).await;
@@ -1027,8 +1031,12 @@ impl<X: Executor + 'static> Engine<X> {
             Finish::Failed(message.to_owned()),
         );
         let settle = Settle::Lane { unexecuted: None };
-        self.db(move |db| runs::finish_run(db, &id, &finish, settle, now))
+        let failed = self
+            .db(move |db| runs::end_run(db, &id, &finish, settle, now))
             .await?;
+        if let Some(failed) = failed {
+            self.host.run_failed(failed).await;
+        }
         if self.withdraw_decisions(run).await {
             // Its lane cannot read the row, so nothing else would clear what this just did.
             let id = run.to_owned();

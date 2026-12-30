@@ -28,6 +28,8 @@ pub(crate) enum NotificationKind {
     Decision,
     /// A flow told the user something. Nothing clears it but the user's dismissal.
     FlowNotice,
+    /// A flow's run failed. Its error does not go away, so only the user's dismissal clears it.
+    FlowFailed,
 }
 
 crate::wire_enum!(NotificationKind, {
@@ -38,6 +40,7 @@ crate::wire_enum!(NotificationKind, {
     NotificationKind::SessionDied => crate::shared::protocol::enums::notification_kind::SESSION_DIED,
     NotificationKind::Decision => crate::shared::protocol::enums::notification_kind::DECISION,
     NotificationKind::FlowNotice => crate::shared::protocol::enums::notification_kind::FLOW_NOTICE,
+    NotificationKind::FlowFailed => crate::shared::protocol::enums::notification_kind::FLOW_FAILED,
 });
 
 impl NotificationKind {
@@ -50,11 +53,12 @@ impl NotificationKind {
             Self::SessionDied => settings.session_died,
             Self::Decision => settings.decision,
             Self::FlowNotice => settings.flow_notice,
+            Self::FlowFailed => settings.flow_failed,
         }
     }
 
-    /// Events that wait on the user stay until their cause clears, and a flow's notices until
-    /// they are dismissed; completions are only shown.
+    /// Events that wait on the user stay until their cause clears, and what a flow reports
+    /// until it is dismissed; completions are only shown.
     fn persistent(self) -> bool {
         self.is_alert() || self == Self::Decision
     }
@@ -63,14 +67,24 @@ impl NotificationKind {
     pub(crate) fn is_alert(self) -> bool {
         matches!(
             self,
-            Self::NeedsInput | Self::TaskFailed | Self::SessionDied | Self::FlowNotice
+            Self::NeedsInput
+                | Self::TaskFailed
+                | Self::SessionDied
+                | Self::FlowNotice
+                | Self::FlowFailed
         )
+    }
+
+    /// The kinds flows report. Each entry says something of its own, so none replaces another,
+    /// and nothing but the user ever clears one.
+    fn is_from_flow(self) -> bool {
+        matches!(self, Self::FlowNotice | Self::FlowFailed)
     }
 }
 
-/// Flow notices kept at most; the oldest leaves for a new one. A flow can run unattended for
-/// weeks, and unlike the other alerts nothing but the user ever clears its notices.
-const MAX_FLOW_NOTICES: usize = 100;
+/// Entries kept at most of each kind flows report; the oldest leaves for a new one. A flow can
+/// run unattended for weeks, and unlike the other alerts these have no cause that clears.
+const MAX_FROM_FLOWS: usize = 100;
 
 /// What a source reports. Policy decides channels and persistence.
 #[derive(Debug, Clone)]
@@ -82,7 +96,7 @@ pub(crate) struct NotificationDraft {
     pub(crate) task_id: String,
     /// The decision a `Decision` notice announces.
     pub(crate) decision: Option<String>,
-    /// What a `FlowNotice` is about, labelled, and the ID of the project it is in.
+    /// What a flow's notice or failure is about, labelled, and the ID of the project it is in.
     pub(crate) about: Vec<Reference>,
     pub(crate) project: String,
 }
@@ -114,8 +128,7 @@ impl NotificationView {
         old.kind == self.kind
             && match self.kind {
                 NotificationKind::Decision => old.decision == self.decision,
-                // Each says something of its own.
-                NotificationKind::FlowNotice => false,
+                kind if kind.is_from_flow() => false,
                 // Each failed task is its own alert, resolved by its own task.
                 NotificationKind::TaskFailed if !self.task_id.is_empty() => {
                     old.task_id == self.task_id
@@ -125,14 +138,12 @@ impl NotificationView {
     }
 }
 
-fn drop_old_flow_notices(pending: &mut Vec<NotificationView>) {
-    let notices = pending
-        .iter()
-        .filter(|view| view.kind == NotificationKind::FlowNotice)
-        .count();
-    let mut excess = notices.saturating_sub(MAX_FLOW_NOTICES);
+/// Keeps the newest [`MAX_FROM_FLOWS`] entries of `kind`.
+fn drop_oldest(pending: &mut Vec<NotificationView>, kind: NotificationKind) {
+    let kept = pending.iter().filter(|view| view.kind == kind).count();
+    let mut excess = kept.saturating_sub(MAX_FROM_FLOWS);
     pending.retain(|view| {
-        let dropped = excess > 0 && view.kind == NotificationKind::FlowNotice;
+        let dropped = excess > 0 && view.kind == kind;
         excess -= usize::from(dropped);
         !dropped
     });
@@ -281,8 +292,8 @@ impl Notifications {
             // replaces the older.
             state.pending.retain(|old| !view.supersedes(old));
             state.pending.push(view.clone());
-            if view.kind == NotificationKind::FlowNotice {
-                drop_old_flow_notices(&mut state.pending);
+            if view.kind.is_from_flow() {
+                drop_oldest(&mut state.pending, view.kind);
             }
             // Otherwise unbounded: every pending entry is an open Inbox item that leaves when
             // its cause clears (one per session and kind, per failed task or per open

@@ -877,3 +877,27 @@ async fn a_removal_whose_credential_is_rotated_during_its_upload_removes_nothing
         "it stays"
     );
 }
+
+#[tokio::test]
+async fn a_run_the_engine_fails_leaves_an_alert_in_the_inbox() {
+    let m = app();
+    let looping = crate::flows::engine::daemon::spawn(&m);
+    // Its flow does not exist, so the engine fails it.
+    seed_run(&m, "own", "r1", 1).await;
+    let engine = std::sync::Arc::clone(m.services.flow_engine.get().unwrap());
+    engine.resume().await;
+    let notifications = &m.services.notifications;
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while notifications.pending().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the failed run raises an alert");
+    let pending = notifications.pending();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].title, "flow:f#r1 failed");
+    assert_eq!(pending[0].project, "own");
+    engine.shutdown().await;
+    looping.abort();
+}

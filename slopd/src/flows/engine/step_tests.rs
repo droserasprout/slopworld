@@ -1,7 +1,7 @@
 use serde_json::json;
 
-use super::super::harness::{Harness, WAITER, task};
-use super::super::host::{DecisionStatus, EngineHost, Gone};
+use super::super::harness::{Harness, PROJECT, WAITER, task};
+use super::super::host::{DecisionStatus, EngineHost, FailedRun, Gone};
 use crate::flows::events::Actor;
 use crate::flows::store::{FlowMode, JournalState, Outcome, RunStatus, WaitSpec};
 
@@ -441,6 +441,145 @@ flow(name="Broken", on=start(), main=main)
     assert!(error.contains("nope"), "{error}");
 }
 
+/// The runs reported to the user as failed, with their errors.
+fn reported(h: &Harness) -> Vec<(String, String)> {
+    let failed = h.host.failed.lock().unwrap();
+    failed
+        .iter()
+        .map(|failed| (failed.run.clone(), failed.error.clone()))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_failed_run_is_reported_once_with_its_subject_and_not_again_after_a_restart() {
+    let mut h = Harness::new();
+    let run = parked_waiter(&h).await;
+    h.host.advance(3_600_001);
+    h.engine.wake_due(h.host.now_ms()).await.unwrap();
+    h.settle().await;
+
+    let row = h.run(&run).await;
+    assert_eq!(row.status, RunStatus::Failed);
+    let failed = h.host.failed.lock().unwrap().clone();
+    assert_eq!(
+        failed,
+        [FailedRun {
+            project: PROJECT.to_owned(),
+            run: run.clone(),
+            flow: "waiter".to_owned(),
+            subject: Some(json!({"$ref": "worktree", "id": "w1", "label": "w1"})),
+            error: row.error.unwrap(),
+            dry_run: false,
+        }]
+    );
+
+    h.restart().await;
+    h.recheck().await;
+    assert_eq!(reported(&h).len(), 1, "a restart reports nothing again");
+}
+
+#[tokio::test]
+async fn runs_that_are_done_or_cancelled_are_not_reported_as_failed() {
+    let h = Harness::new();
+    let done = parked_waiter(&h).await;
+    h.exec().ready(&done, Outcome::Value(task("t1", "done")));
+    h.recheck().await;
+    assert_eq!(h.run(&done).await.status, RunStatus::Done);
+
+    let cancelled = parked_waiter(&h).await;
+    h.engine
+        .act(
+            &cancelled,
+            super::super::actions::RunAction::Cancel,
+            &Actor::Host,
+        )
+        .await
+        .unwrap();
+    h.settle().await;
+    assert_eq!(h.run(&cancelled).await.status, RunStatus::Cancelled);
+    assert_eq!(reported(&h), []);
+}
+
+#[tokio::test]
+async fn a_failed_child_is_reported_only_when_its_parent_has_ended() {
+    let h = Harness::new();
+    let failing = r#"
+def main():
+    fail("nope")
+
+flow(name="Child", on=start(), main=main)
+"#;
+    h.host.save("child", failing, FlowMode::On);
+    let parent = parked_waiter(&h).await;
+    let parent = h.run(&parent).await;
+    let ctx = super::super::step::context(&parent, Default::default(), h.host.now_ms());
+    let child = async || {
+        let started = h.engine.start_child(&ctx, "child", &json!({})).await;
+        let Outcome::Value(run) = started else {
+            panic!("child refused: {started:?}");
+        };
+        h.settle().await;
+        let id = run["id"].as_str().unwrap().to_owned();
+        let row = h.run(&id).await;
+        assert_eq!(row.status, RunStatus::Failed);
+        assert_eq!(row.parent.as_ref(), Some(&parent.id));
+        id
+    };
+    child().await;
+    assert_eq!(reported(&h), [], "the live parent reads the result");
+
+    // The parent ends while its child is in a call, so nobody reads the child's result.
+    let waiting = r#"
+def main():
+    task.get("t1")
+    fail("nope")
+
+flow(name="Child", on=start(), main=main)
+"#;
+    h.host.save("child", waiting, FlowMode::On);
+    let (entered, release) = h.exec().hold("task.get");
+    let orphan = {
+        let end_parent = async {
+            entered.notified().await;
+            h.engine
+                .act(
+                    &parent.id,
+                    super::super::actions::RunAction::Cancel,
+                    &Actor::Host,
+                )
+                .await
+                .unwrap();
+            release.notify_one();
+        };
+        tokio::join!(child(), end_parent).0
+    };
+    let reported = reported(&h);
+    assert_eq!(reported.len(), 1);
+    assert_eq!(reported[0].0, orphan);
+    assert!(reported[0].1.contains("nope"), "{}", reported[0].1);
+}
+
+#[tokio::test]
+async fn a_run_whose_row_no_longer_decodes_is_reported_when_it_fails() {
+    let mut h = Harness::new();
+    let run = parked_waiter(&h).await;
+    let id = run.clone();
+    h.engine
+        .db(move |db| {
+            db.execute("UPDATE runs SET inputs = '{not json' WHERE id = ?1", [id])?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    h.restart().await;
+    let failed = reported(&h);
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].0, run);
+    assert!(failed[0].1.contains("unreadable"), "{}", failed[0].1);
+    h.restart().await;
+    assert_eq!(reported(&h).len(), 1);
+}
+
 #[tokio::test]
 async fn a_cancel_while_a_call_executes_stops_the_run_and_cleans_up_again() {
     let h = Harness::new();
@@ -481,6 +620,24 @@ async fn a_flow_in_dry_run_starts_dry_runs_whose_calls_execute_dry() {
             .iter()
             .all(|(_, mode, _)| *mode == FlowMode::DryRun)
     );
+}
+
+#[tokio::test]
+async fn a_failed_dry_run_is_reported_as_one() {
+    let h = Harness::new();
+    let failing = r#"
+def main():
+    fail("nope")
+
+flow(name="Broken", on=start(), main=main)
+"#;
+    h.host.save("broken", failing, FlowMode::DryRun);
+    let run = h.start("broken", json!({})).await.unwrap();
+    h.settle().await;
+    assert_eq!(h.run(&run.id).await.status, RunStatus::Failed);
+    let failed = h.host.failed.lock().unwrap().clone();
+    assert_eq!(failed.len(), 1);
+    assert!(failed[0].dry_run);
 }
 
 #[tokio::test]

@@ -39,8 +39,11 @@ Alerts tell you that an agent needs input, that one exited unexpectedly, or that
 sent failed. They go away when the cause does, or when you **Dismiss** them. **Dismiss all**
 clears every alert.
 
-A flow's notices are listed here too, with links to the run and what it is about. They stay
-until you dismiss them; past 100, the oldest go. See [Notifications](../agents/notifications.md) for what raises them.
+A flow's notices and failed runs are listed here too, with links to the run and what it is
+about. A failed run shows the first line of its error. They stay until you dismiss them; past
+100 of each, the oldest go. A failed run that another live run started raises no alert,
+because that run gets the result. See [Notifications](../agents/notifications.md) for what
+raises them.
 
 ## Answer from the command line
 

@@ -35,7 +35,8 @@ Rules: `worktrees`, `delegation`, `board`, `finishing`, `asking`. See
 
 Events: `turn_ended` (turn finished), `needs_input` (terminal bell), `session_died`
 (exit without a stop request), `task_done` and `task_failed` (a task you sent ended),
-`decision` (a new decision waits in the Inbox), `flow_notice` (a flow's `notify.host`).
+`decision` (a new decision waits in the Inbox), `flow_notice` (a flow's `notify.host`),
+`flow_failed` (a flow's run failed).
 Both channels off silences the event. See [Notifications](../agents/notifications.md).
 
 ## `[defaults]`

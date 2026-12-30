@@ -2,10 +2,12 @@
 use serde_json::{Value as Json, json};
 
 use crate::application::inbox::{Inbox, Viewer};
+use crate::application::notifications::NotificationKind;
 use crate::config::BoardAccess;
 use crate::flows::decisions::{AskRequest, MAX_ABOUT, RefKind, Reply};
+use crate::flows::engine::host::FailedRun;
 use crate::flows::exec::{Checked, Executed, Executor};
-use crate::flows::executor::inbox::{NOTICE_TITLE_CHARS, headline};
+use crate::flows::executor::inbox::{NOTICE_TITLE_CHARS, headline, report_failed_run};
 use crate::flows::executor::tests::{Fixture, STRANGER, TREE, ready};
 use crate::flows::store::{
     CommentRule, DecisionChoice, DecisionItemAnswer, DecisionState, Outcome, WaitSpec,
@@ -421,6 +423,57 @@ async fn a_notice_stays_in_the_inbox_linked_to_its_run_and_subject_until_dismiss
     let last = &notifications.pending()[1].about;
     assert_eq!(last.len(), MAX_ABOUT + 1);
     assert_eq!(last[MAX_ABOUT].id, format!("removed-{}", MAX_ABOUT - 1));
+}
+
+#[tokio::test]
+async fn a_failed_run_raises_an_alert_with_its_flow_subject_and_the_errors_first_line() {
+    let fixture = Fixture::new(&["Backlog"]).await;
+    let card = fixture.card("Fix it", "Backlog").await;
+    let project = fixture.ctx().project;
+    let on_card = json!({"$ref": "card", "id": card.id, "label": card.key});
+    for (subject, dry_run) in [
+        (Some(on_card.clone()), false),
+        // Nothing links to an agent.
+        (
+            Some(json!({"$ref": "agent", "id": "id-a", "label": "slop-1"})),
+            false,
+        ),
+        (None, false),
+        (Some(on_card), true),
+    ] {
+        let failed = FailedRun {
+            project: project.clone(),
+            run: "r1".into(),
+            flow: "deliver".into(),
+            subject,
+            error: "line 3: nope\n  in main".into(),
+            dry_run,
+        };
+        report_failed_run(&fixture.app, failed).await;
+    }
+    let notifications = &fixture.app.services.notifications;
+    let pending = notifications.pending();
+    let titles: Vec<_> = pending.iter().map(|view| view.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            format!("flow:deliver#r1 failed for {}", card.key).as_str(),
+            "flow:deliver#r1 failed for slop-1",
+            "flow:deliver#r1 failed",
+            format!("flow:deliver#r1 failed for {} (dry run)", card.key).as_str(),
+        ]
+    );
+    let alert = &pending[0];
+    assert_eq!(alert.kind, NotificationKind::FlowFailed);
+    assert!(alert.persistent && alert.kind.is_alert());
+    assert_eq!(alert.body, "line 3: nope");
+    assert_eq!(alert.project, project);
+    let about: Vec<_> = alert.about.iter().map(|r| (r.kind, &*r.label)).collect();
+    assert_eq!(
+        about,
+        [(RefKind::Run, "flow:deliver#r1"), (RefKind::Card, "Fix it")]
+    );
+    assert_eq!(pending[1].about.len(), 1);
 }
 
 #[test]

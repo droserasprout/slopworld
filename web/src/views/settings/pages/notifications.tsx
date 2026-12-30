@@ -15,6 +15,7 @@ const events: readonly [key: string, label: string][] = [
   ["task_failed", "Task you sent failed"],
   ["decision", "Decision waiting in the Inbox"],
   ["flow_notice", "Notice from a flow"],
+  ["flow_failed", "Flow run failed"],
 ];
 
 const fields: readonly ConfigField[] = [

@@ -250,6 +250,8 @@ diagram marks the step each live run is on. A run keeps the version of the flow 
 on: editing the flow does not change it. Runs still on an earlier version are listed beside
 the diagram instead of marked on it. Cancel and start again to use the new version.
 
+A failed run raises an [Inbox alert](inbox.md#alerts).
+
 The run page shows:
 
 - what it does now: the call it waits on and until when, or the decision it asks you for,

@@ -12,9 +12,14 @@ import type { Notification } from "../../protocol/gen/slopworld_pb";
 /** What a flow told the user (`notify.host`): an alert until dismissed, with links. */
 export const FLOW_NOTICE = "flow_notice";
 
+/** What flows report: about a run rather than a session, kept until dismissed. */
+export function isFromFlow(kind: string): boolean {
+  return kind === FLOW_NOTICE || kind === "flow_failed";
+}
+
 /** Kinds that report a problem rather than progress. */
 export function isFailure(kind: string): boolean {
-  return kind === "task_failed" || kind === "session_died";
+  return kind === "task_failed" || kind === "session_died" || kind === "flow_failed";
 }
 
 export class NotificationsService {

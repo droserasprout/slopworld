@@ -56,6 +56,8 @@ message NotificationSettings {
   NotifyChannels decision = 7;
   // A flow's `notify.host`; it stays pending until dismissed.
   NotifyChannels flow_notice = 8;
+  // A flow's run that failed, unless a live run started it; it stays pending until dismissed.
+  NotifyChannels flow_failed = 9;
 }
 
 message NotifyChannels {
@@ -1493,9 +1495,10 @@ message Notification {
   string task_id = 10;
   // The decision a `decision` notification announces.
   optional string decision = 11;
-  // What a `flow_notice` is about: its run, then what the flow named.
+  // What a `flow_notice` or `flow_failed` is about: its run, then what the flow named or the
+  // run's subject.
   repeated FlowLink about = 12;
-  // The project ID of a `flow_notice`, which its links are in.
+  // The project ID of a `flow_notice` or `flow_failed`, which its links are in.
   string project = 13;
 }
 

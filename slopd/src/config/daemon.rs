@@ -81,6 +81,9 @@ pub struct NotificationSettings {
     /// A flow told the user something (`notify.host`).
     #[serde(default = "NotifyChannels::all")]
     pub flow_notice: NotifyChannels,
+    /// A flow's run failed, unless a live run started it.
+    #[serde(default = "NotifyChannels::all")]
+    pub flow_failed: NotifyChannels,
     /// Shorter turns end silently.
     #[serde(default = "default_notify_min_work_secs")]
     pub min_work_secs: u64,
@@ -100,6 +103,7 @@ impl Default for NotificationSettings {
             session_died: NotifyChannels::all(),
             decision: NotifyChannels::all(),
             flow_notice: NotifyChannels::all(),
+            flow_failed: NotifyChannels::all(),
             min_work_secs: DEFAULT_NOTIFY_MIN_WORK_SECS,
         }
     }

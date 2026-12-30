@@ -13,8 +13,8 @@ use tokio::sync::Notify;
 
 use super::evaluate::{Limits, Sources, declare};
 use super::host::{
-    DecisionStatus, EngineHost, FlowEntry, Gone, Grant, Granted, Held as StoreHold, LiveWorker,
-    RunGrant, UncertainAsk,
+    DecisionStatus, EngineHost, FailedRun, FlowEntry, Gone, Grant, Granted, Held as StoreHold,
+    LiveWorker, RunGrant, UncertainAsk,
 };
 use super::service::{Engine, Evaluator};
 use crate::flows::api::call::Call;
@@ -115,6 +115,8 @@ pub(crate) struct FakeHost {
     pub(crate) decisions: Mutex<HashMap<String, DecisionStatus>>,
     pub(crate) withdrawn: Mutex<Vec<String>>,
     pub(crate) withdrawn_runs: Mutex<Vec<String>>,
+    /// The failed runs the engine reported.
+    pub(crate) failed: Mutex<Vec<FailedRun>>,
     pub(crate) changed: Mutex<Vec<String>>,
     /// What `grant` answers for a saved flow.
     pub(crate) grant: Mutex<Grant>,
@@ -159,6 +161,7 @@ impl Default for FakeHost {
             decisions: Mutex::default(),
             withdrawn: Mutex::default(),
             withdrawn_runs: Mutex::default(),
+            failed: Mutex::default(),
             changed: Mutex::default(),
             grant: Mutex::default(),
             grant_failures: AtomicU32::new(0),
@@ -518,6 +521,11 @@ impl EngineHost for FakeHost {
         }
         lock(&self.withdrawn_runs).push(run.to_owned());
         Box::pin(async { Ok(()) })
+    }
+
+    fn run_failed(&self, failed: FailedRun) -> BoxFuture<'_, ()> {
+        lock(&self.failed).push(failed);
+        Box::pin(async {})
     }
 
     fn runs_changed(&self, runs: Vec<String>) {

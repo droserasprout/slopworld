@@ -798,7 +798,7 @@ fn activity(decision: &Decision) -> Option<(String, String)> {
 }
 
 /// The first non-empty line, cut to `limit` characters.
-fn first_line(text: &str, limit: usize) -> String {
+pub(crate) fn first_line(text: &str, limit: usize) -> String {
     let line = text
         .lines()
         .map(str::trim)

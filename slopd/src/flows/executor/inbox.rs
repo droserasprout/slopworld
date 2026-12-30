@@ -1,4 +1,5 @@
-//! `ask.host` and `notify.host`, and the decision half of a cancelled run, through the Inbox:
+//! `ask.host` and `notify.host`, the decision half of a cancelled run and the alert of a failed
+//! one, through the Inbox:
 //! `application::inbox` (notices, cards, pushes) over `flows::decisions` (the decisions
 //! table, validation, deadlines, threads). A run asks under its call site's thread
 //! ([`thread`]), so a repeated ask of the same step shows the earlier answers; it parks on a
@@ -16,7 +17,7 @@ use super::args::decode;
 use super::refs::Subject;
 use super::{deadline, nothing, tasks};
 use crate::application::Application;
-use crate::application::inbox::{Inbox, Viewer};
+use crate::application::inbox::{Inbox, Viewer, first_line};
 use crate::application::notifications::{NotificationDraft, NotificationKind};
 use crate::config::BoardAccess;
 use crate::flows::api::call::Call;
@@ -24,6 +25,8 @@ use crate::flows::api::values;
 use crate::flows::decisions::{
     AnsweredBy, AskRequest, Decision, MAX_ABOUT, RefKind, Reference, validate_items,
 };
+use crate::flows::engine::host::FailedRun;
+use crate::flows::events::Actor;
 use crate::flows::exec::{Checked, Executed, RunContext};
 use crate::flows::store::{
     CommentRule, DecisionChoice, DecisionItem, DecisionState, Outcome, WaitSpec,
@@ -31,6 +34,9 @@ use crate::flows::store::{
 
 /// Characters of a notice's text in its title.
 const NOTICE_TITLE_CHARS: usize = 120;
+
+/// Characters of a failed run's error in its alert; the run's page has all of it.
+const FAILURE_CHARS: usize = 300;
 
 pub(super) async fn execute(app: &Application, ctx: &RunContext, call: &Call) -> Result<Executed> {
     match call.name.as_str() {
@@ -245,25 +251,23 @@ async fn references(
         if dry && super::dry::is_placeholder(subject.link().1) {
             continue;
         }
-        references.push(match subject {
-            Subject::Worktree(id) => Reference::new(RefKind::Worktree, id),
+        match &subject {
             Subject::Card(card) => {
                 let readable = ctx.permissions.board_access >= BoardAccess::Read
                     && ctx.permissions.sees_board(&ctx.project, Some(&ctx.project));
                 if !readable {
                     bail!("No card `{card}` in this project.");
                 }
-                Reference::new(RefKind::Card, card)
             }
             Subject::Task(id) => {
-                let task = app.sessions.task_store().task_any_async(&id).await?;
+                let task = app.sessions.task_store().task_any_async(id).await?;
                 if !task.is_some_and(|task| tasks::readable(ctx, &task)) {
                     bail!("No task `{id}` in this project.");
                 }
-                Reference::new(RefKind::Task, id)
             }
-            Subject::Run(id) => Reference::new(RefKind::Run, id),
-        });
+            Subject::Worktree(_) | Subject::Run(_) => {}
+        }
+        references.push(reference(subject));
     }
     Ok(references)
 }
@@ -311,6 +315,61 @@ async fn notify(app: &Application, ctx: &RunContext, call: &Call) -> Result<Exec
         },
     );
     nothing()
+}
+
+/// An alert for a failed run until the user dismisses it: its flow and subject, the error's
+/// first line, and links to the run and the subject. The daemon raises it, so the run's own
+/// read scope does not apply; the Inbox is the user's.
+pub(crate) async fn report_failed_run(app: &Application, failed: FailedRun) {
+    let mut about = vec![Reference::new(RefKind::Run, failed.run.clone())];
+    // An agent, or anything else without a link, is named in the title only.
+    let linked = failed.subject.as_ref().map(Subject::list);
+    if let Some(Ok(subjects)) = linked {
+        about.extend(subjects.into_iter().map(reference));
+    }
+    let about = Inbox::new(app).label_notice(&failed.project, about).await;
+    let settings = app
+        .config_authority
+        .read_config()
+        .await
+        .daemon
+        .notifications
+        .clone();
+    let run = Actor::Run {
+        flow: failed.flow,
+        run: failed.run,
+    };
+    let subject = failed
+        .subject
+        .as_ref()
+        .and_then(|subject| subject.get("label"))
+        .and_then(Json::as_str)
+        .map(|label| format!(" for {}", first_line(label, NOTICE_TITLE_CHARS)))
+        .unwrap_or_default();
+    let dry = if failed.dry_run { " (dry run)" } else { "" };
+    app.services.notifications.raise(
+        &settings,
+        NotificationDraft {
+            kind: NotificationKind::FlowFailed,
+            session: String::new(),
+            title: format!("{} failed{subject}{dry}", run.label()),
+            body: first_line(&failed.error, FAILURE_CHARS),
+            task_id: String::new(),
+            decision: None,
+            about,
+            project: failed.project,
+        },
+    );
+}
+
+/// A subject as the Inbox names it, before its label.
+fn reference(subject: Subject) -> Reference {
+    match subject {
+        Subject::Worktree(id) => Reference::new(RefKind::Worktree, id),
+        Subject::Card(card) => Reference::new(RefKind::Card, card),
+        Subject::Task(id) => Reference::new(RefKind::Task, id),
+        Subject::Run(id) => Reference::new(RefKind::Run, id),
+    }
 }
 
 /// A notice's first line, for the title, and the rest; the whole text again when the title

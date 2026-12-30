@@ -16,7 +16,7 @@ use serde_json::Value as Json;
 use super::MAX_VALUE_BYTES;
 use super::capacity::{self, Settled};
 use super::evaluate::{Place, Sources, larger_than, too_large_message};
-use super::host::LiveWorker;
+use super::host::{FailedRun, LiveWorker};
 use crate::digest::sha256_hex;
 use crate::flows::api::call::Call;
 use crate::flows::events::Outbox;
@@ -445,6 +445,47 @@ pub(crate) fn finish_run(
     }
     tx.commit()?;
     Ok(())
+}
+
+/// [`finish_run`], then what the user must hear about it: a failure, unless the run's parent
+/// is live and reads the result itself. Columns only, so a run whose row does not decode is
+/// reported too. The run has ended even when that read fails, so its failure is only logged.
+pub(super) fn end_run(
+    db: &mut Connection,
+    run: &str,
+    finish: &Finish,
+    settle: Settle,
+    now_ms: u64,
+) -> Result<Option<FailedRun>> {
+    finish_run(db, run, finish, settle, now_ms)?;
+    let Finish::Failed(error) = finish else {
+        return Ok(None);
+    };
+    let read = db
+        .query_row(
+            &format!(
+                "SELECT project, flow, subject, mode FROM runs AS ended WHERE id = ?1
+                 AND NOT EXISTS (SELECT 1 FROM runs WHERE id = ended.parent AND {LIVE})"
+            ),
+            [run],
+            |row| {
+                let subject: Option<String> = row.get(2)?;
+                let mode: String = row.get(3)?;
+                Ok(FailedRun {
+                    project: row.get(0)?,
+                    run: run.to_owned(),
+                    flow: row.get(1)?,
+                    subject: subject.and_then(|text| serde_json::from_str(&text).ok()),
+                    error: error.clone(),
+                    dry_run: mode == FlowMode::DryRun.as_str(),
+                })
+            },
+        )
+        .optional();
+    Ok(read.unwrap_or_else(|error| {
+        tracing::warn!(run, "reading a failed run to report it: {error:#}");
+        None
+    }))
 }
 
 /// Why [`remove_runs`] keeps a run, worded to follow the run's name.

@@ -1,4 +1,4 @@
-//! What an Inbox item is about: a decision's links, or a flow notice's.
+//! What an Inbox item is about: a decision's links, or a flow alert's.
 
 import { For, Show } from "solid-js";
 import { useApp } from "../../app/context";

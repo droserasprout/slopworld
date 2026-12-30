@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Task lists show the first line of a result.
 - Function keys follow the top bar: **F2** Queue, **F3** Board, **F4** Flows, **F5** Code, **F6** Library. **F7** opens Tasks and **F8** searches files.
 - What a flow tells you stays in the Inbox until you dismiss it, with links to its run.
+- A failed flow run raises an Inbox alert.
 - Agent names can no longer contain `#` or `\`, which tmux rewrites, and have at most 100 characters.
 - `{{ relative_path }}` in file actions starts with `./`, so a file name never reads as an option.
 - The agent briefing says where the agent works and how to finish, with a new **Finishing** rule in Settings. It no longer lists flows.

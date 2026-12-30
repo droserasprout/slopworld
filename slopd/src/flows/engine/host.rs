@@ -1,6 +1,6 @@
 //! What the engine loop needs from the rest of the daemon, as one trait: the flow store's
 //! read side (saved flows, modes, grants), the decisions an uncertain call raises,
-//! the event outboxes, run pushes and the clock. `flows::engine::daemon` implements it over the
+//! the alert of a failed run, the event outboxes, run pushes and the clock. `flows::engine::daemon` implements it over the
 //! application services; the engine's tests implement it in memory.
 //!
 //! Calls (reads that resolve inputs, effects) are not here: they go through the engine's
@@ -112,6 +112,19 @@ pub(crate) struct UncertainAsk {
     pub(crate) body: String,
 }
 
+/// A run that failed, for the user: nothing else hears about it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct FailedRun {
+    pub(crate) project: String,
+    pub(crate) run: String,
+    pub(crate) flow: String,
+    /// What the run is about, as a reference (`runs.subject`).
+    pub(crate) subject: Option<Json>,
+    pub(crate) error: String,
+    /// Nothing real stopped: the run only planned its effects.
+    pub(crate) dry_run: bool,
+}
+
 /// Where a decision stands, as the engine reads it back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DecisionStatus {
@@ -205,6 +218,12 @@ pub(crate) trait EngineHost: Send + Sync + 'static {
     /// Withdraws an ended run's open decisions. `Err`: not all were; the run's pending
     /// cleanup tries again.
     fn withdraw_run<'a>(&'a self, run: &'a str) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    // ── Alerts ──
+
+    /// Tells the user a run failed. Called once, right after the run ended; never for a run
+    /// whose parent is live, which reads the result itself.
+    fn run_failed(&self, failed: FailedRun) -> BoxFuture<'_, ()>;
 
     // ── Pushes ──
 

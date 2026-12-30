@@ -11,14 +11,19 @@ root-only.
 
 ## Alerts and what resolves them
 
-The pending entries for needs input, task failed, agent exited and flow notices are the
-Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). An alert stays until its cause
-clears or the user dismisses it. Except for flow notices, unresolved entries are never
-evicted.
+The pending entries for needs input, task failed, agent exited, flow notices and failed flow
+runs are the Inbox's alerts (`application/inbox.rs`, `GET /api/inbox`). An alert stays until
+its cause clears or the user dismisses it. Except for what flows report, unresolved entries
+are never evicted.
 
 **Flow notices** (`notify.host`, a refused flow approval) have no cause that could clear, so
 they stay until the user dismisses them, and none replaces another. A flow can run
 unattended for weeks, so their number is capped and the oldest leave first.
+
+**Failed flow runs** follow the same rules under a cap of their own. The engine reports a
+failure only from the call that ended the run (`runs::end_run`), never at recovery, so a
+restart does not repeat it. A daemon that dies between that commit and the saved alert loses
+it. A run whose parent is live is not reported, because the parent reads the result.
 
 **Needs input** resolves when a client's keys, paste or prompt reach the session, when the
 agent prints new output after going idle, or when the session stops. A change of title is

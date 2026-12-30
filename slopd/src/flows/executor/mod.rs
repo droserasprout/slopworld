@@ -29,6 +29,7 @@ mod tasks;
 mod waits;
 mod worktrees;
 
+pub(crate) use inbox::report_failed_run;
 pub(crate) use waits::event_value;
 
 use anyhow::{Result, anyhow, ensure};

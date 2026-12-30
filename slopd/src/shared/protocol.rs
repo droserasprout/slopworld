@@ -173,6 +173,7 @@ pub(crate) mod enums {
         pub(crate) const SESSION_DIED: &str = "session_died";
         pub(crate) const DECISION: &str = "decision";
         pub(crate) const FLOW_NOTICE: &str = "flow_notice";
+        pub(crate) const FLOW_FAILED: &str = "flow_failed";
     }
     pub(crate) mod doctor_level {
         pub(crate) const OK: &str = "ok";
