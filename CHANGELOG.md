@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Questions of a renamed agent show its new name.
 - The agent list keeps every stopped agent under **Stopped**, also one open in a pane.
 - Changing one setting no longer applies other edits made in `config.toml` while the daemon runs.
+- Starting a waiting worker by hand no longer gives it permissions its parent has lost.
 - Saving the whole `config.toml` keeps a new token written there while the daemon runs.
 - Radio stations with an HLS address say that HLS is not supported.
 - Agents could not start in a checkout with `$` in its path.

@@ -51,8 +51,17 @@ Over the cap, the spawn returns with its task `queued`, and `application/worker_
 owns the new checkout until the start.
 
 - The wait has no limit, so dispatch rechecks everything a new spawn would: the parent by
-  identity, the root credential's generation and the current permissions. An edit made in
-  the worker editor during the wait can only narrow the access.
+  identity, the root credential's generation and the current permissions.
+- **A waiting worker has no access.** It is registered with none, and only a passed recheck
+  grants some. A durable worker can leave the queue unstarted (refused, canceled, or the
+  daemon restarted) and be started later, so its record must never hold access that nothing
+  rechecked.
+- What the user saves in the worker editor during the wait stays on the queue entry, as the
+  most the recheck may grant. The editor keeps showing no access until the start.
+- `agent start` skips the queue and the cap, not the recheck. The worker runs even if the
+  recheck refuses it, but without access. The start request settles this before it answers.
+  A flow run's worker gets its access at the next dispatch instead, because the run's grant
+  cannot be read under the boundary.
 - Renaming or removing the project of a queued worker is refused, because the queued request
   names the project.
 - A flow run's grant may wait on an evaluation child, so dispatch reads it before it takes

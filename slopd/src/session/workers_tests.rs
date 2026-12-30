@@ -6,7 +6,7 @@ use crate::application::workers::{
 };
 use crate::application::worktrees::WorktreeRequest;
 use crate::application::worktrees::Worktrees;
-use crate::config::{Config, Daemon, Limits, ProjectCfg, SessionCfg};
+use crate::config::{AgentPermissions, Config, Daemon, Limits, ProjectCfg, SessionCfg};
 use std::path::PathBuf;
 
 #[tokio::test]
@@ -1376,8 +1376,8 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
     assert_eq!(queued.queued_ahead, Some(0));
     let before = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(before.parent_id, "caller-identity");
+    assert_eq!(before.permissions, AgentPermissions::none());
     let denied = crate::config::PermissionScope::Deny;
-    assert_ne!(before.permissions.followup, denied);
 
     // The parent loses follow-up permission while its child waits.
     manager
@@ -1395,7 +1395,298 @@ async fn queued_spawn_starts_with_the_parents_current_permissions() {
 
     assert!(manager.tmux.exists(&queued.session).await);
     let started = manager.session_cfg(&queued.session).await.unwrap();
-    assert_eq!(started.permissions.followup, denied);
+    let expected = AgentPermissions {
+        followup: denied,
+        ..template_access(&manager).await
+    };
+    assert_eq!(started.permissions, expected);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// What the template gives a worker whose parent has at least as much.
+async fn template_access(manager: &Arc<SessionRuntime>) -> AgentPermissions {
+    let store = manager.application.templates.store_for_test().read().await;
+    AgentPermissions {
+        land: crate::config::ProjectScope::Deny,
+        ..store.templates[0].defaults.permissions.clone()
+    }
+}
+
+/// Takes the parent's follow-up permission away.
+async fn narrow_caller(manager: &Arc<SessionRuntime>) {
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .iter_mut()
+        .find(|session| session.name == "caller")
+        .unwrap()
+        .permissions
+        .followup = crate::config::PermissionScope::Deny;
+}
+
+#[tokio::test]
+async fn a_queued_worker_started_by_hand_gets_what_the_recheck_allows() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
+    narrow_caller(&manager).await;
+
+    // The request itself settles the access: the worker never asks before it has it.
+    let app = crate::application::Application::from_runtime(&manager);
+    let path = crate::shared::protocol::routes::SESSION_START.replace(":name", &queued.session);
+    let request = axum::http::Request::post(path)
+        .extension(crate::credentials::Cap::Root)
+        .extension(crate::api::RootGeneration(
+            manager.config_authority.root_generation(),
+        ))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let reply = tower::ServiceExt::oneshot(crate::api::router(app), request)
+        .await
+        .unwrap();
+    let status = reply.status();
+    let body = axum::body::to_bytes(reply.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        status,
+        axum::http::StatusCode::OK,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    assert!(manager.tmux.exists(&queued.session).await);
+    assert!(manager.application.worker_queue.is_empty());
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    let expected = AgentPermissions {
+        followup: crate::config::PermissionScope::Deny,
+        ..template_access(&manager).await
+    };
+    assert_eq!(started.permissions, expected);
+    let saved = persisted_worker(&manager, &started.state_id).await;
+    assert_eq!(saved.permissions, expected);
+
+    manager.stop(&running.session).await.unwrap();
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_queued_worker_started_by_hand_stays_without_access_when_the_recheck_refuses() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
+    // The parent may no longer spawn.
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .iter_mut()
+        .find(|session| session.name == "caller")
+        .unwrap()
+        .permissions
+        .spawn = crate::config::ProjectScope::Deny;
+
+    // Any other way to start it is settled by the next dispatch.
+    manager.start(&queued.session).await.unwrap();
+    workers.dispatch_queued().await;
+    assert!(manager.application.worker_queue.is_empty());
+    assert!(manager.tmux.exists(&queued.session).await);
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(started.permissions, AgentPermissions::none());
+
+    manager.stop(&running.session).await.unwrap();
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A durable worker outlives its place in the queue, and its parent may start it then.
+async fn starts_without_access(manager: &Arc<SessionRuntime>, queued: &WorkerSpawn) {
+    assert!(manager.application.worker_queue.is_empty());
+    let left = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(left.permissions, AgentPermissions::none());
+    let saved = persisted_worker(manager, &left.state_id).await;
+    assert_eq!(saved.permissions, AgentPermissions::none());
+    manager.start(&queued.session).await.unwrap();
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(started.permissions, AgentPermissions::none());
+    manager.stop(&queued.session).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_durable_worker_that_dispatch_refused_keeps_no_access() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
+    workers
+        .set_access(&queued.session, &queued.task.id, AgentPermissions::full())
+        .await
+        .unwrap();
+    manager
+        .config_authority
+        .write()
+        .await
+        .sessions
+        .iter_mut()
+        .find(|session| session.name == "caller")
+        .unwrap()
+        .permissions
+        .spawn = crate::config::ProjectScope::Deny;
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert_eq!(
+        task_status(&manager, &queued.task.id).await,
+        crate::tasks::Status::Failed
+    );
+    starts_without_access(&manager, &queued).await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_durable_worker_whose_queued_task_was_canceled_keeps_no_access() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
+    workers
+        .set_access(&queued.session, &queued.task.id, AgentPermissions::full())
+        .await
+        .unwrap();
+    manager
+        .task_store()
+        .cancel_tasks_async(
+            crate::tasks::HOST,
+            crate::tasks::HOST,
+            std::slice::from_ref(&queued.task.id),
+            true,
+        )
+        .await
+        .unwrap();
+    workers.dispatch_queued().await;
+    starts_without_access(&manager, &queued).await;
+
+    // Out of the queue, the worker editor gives access as for any stopped worker.
+    let read = AgentPermissions {
+        board_access: crate::config::BoardAccess::Read,
+        ..AgentPermissions::none()
+    };
+    workers
+        .set_access(&queued.session, &queued.task.id, read.clone())
+        .await
+        .unwrap();
+    let edited = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(edited.permissions, read);
+    manager.stop(&running.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn access_saved_after_the_queued_task_ended_limits_a_start_before_the_entry_is_dropped() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
+    manager
+        .task_store()
+        .cancel_tasks_async(
+            crate::tasks::HOST,
+            crate::tasks::HOST,
+            std::slice::from_ref(&queued.task.id),
+            true,
+        )
+        .await
+        .unwrap();
+    let read = AgentPermissions {
+        board_access: crate::config::BoardAccess::Read,
+        ..AgentPermissions::none()
+    };
+    workers
+        .set_access(&queued.session, &queued.task.id, read.clone())
+        .await
+        .unwrap();
+    let saved = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(saved.permissions, read);
+
+    // No dispatch has dropped the entry yet, so this start rechecks it.
+    assert_eq!(manager.application.worker_queue.len(), 1);
+    manager.start(&queued.session).await.unwrap();
+    workers.settle_started(&queued.session).await;
+    assert!(manager.application.worker_queue.is_empty());
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(started.permissions, read);
+
+    manager.stop(&running.session).await.unwrap();
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_durable_worker_queued_before_a_restart_keeps_no_access() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
+    workers
+        .set_access(&queued.session, &queued.task.id, AgentPermissions::full())
+        .await
+        .unwrap();
+
+    // The next daemon has the saved configuration and an empty queue.
+    let next = crate::session::test_manager(Config::load(manager.cfg_path()).await.unwrap());
+    next.sync_from_config().await;
+    assert!(next.application.worker_queue.is_empty());
+    let restored = next.session_cfg(&queued.session).await.unwrap();
+    assert!(restored.worker);
+    assert_eq!(restored.permissions, AgentPermissions::none());
+
+    manager.stop(&running.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn access_saved_during_the_wait_never_exceeds_the_recheck() {
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let (running, queued) =
+        queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
+    workers
+        .set_access(&queued.session, &queued.task.id, AgentPermissions::full())
+        .await
+        .unwrap();
+    let waiting = manager.session_cfg(&queued.session).await.unwrap();
+    assert_eq!(waiting.permissions, AgentPermissions::none());
+    narrow_caller(&manager).await;
+    manager.stop(&running.session).await.unwrap();
+    workers.dispatch_queued().await;
+
+    assert!(manager.tmux.exists(&queued.session).await);
+    let started = manager.session_cfg(&queued.session).await.unwrap();
+    let expected = AgentPermissions {
+        followup: crate::config::PermissionScope::Deny,
+        ..template_access(&manager).await
+    };
+    assert_eq!(started.permissions, expected);
     manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -1458,7 +1749,7 @@ async fn persisted_worker(manager: &Arc<SessionRuntime>, state_id: &str) -> Sess
 
 #[tokio::test]
 async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
-    use crate::config::{AgentPermissions, BoardAccess};
+    use crate::config::BoardAccess;
 
     let Some(_) = isolated_worker_runtime() else {
         return;
@@ -1466,15 +1757,15 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
     let (manager, root, workers) = capped_worker_fixture(1).await;
     let (running, queued) =
         queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
-    let before = manager.session_cfg(&queued.session).await.unwrap();
-    assert_eq!(before.permissions.board_access, BoardAccess::Write);
-    assert!(before.permissions.spawn.allowed());
+    let offered = template_access(&manager).await;
+    assert_eq!(offered.board_access, BoardAccess::Write);
+    assert!(offered.spawn.allowed());
 
     // Root restricts the waiting worker; then its parent loses follow-up permission.
     let mut permissions = AgentPermissions {
         board_access: BoardAccess::Read,
         spawn: crate::config::ProjectScope::Deny,
-        ..before.permissions
+        ..offered
     };
     workers
         .set_access(&queued.session, &queued.task.id, permissions.clone())
@@ -1506,7 +1797,7 @@ async fn queued_spawn_keeps_access_edits_within_the_parents_current_access() {
 
 #[tokio::test]
 async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
-    use crate::config::{AgentPermissions, BoardAccess};
+    use crate::config::BoardAccess;
 
     let Some(_) = isolated_worker_runtime() else {
         return;
@@ -1514,14 +1805,14 @@ async fn queued_spawn_edits_do_not_keep_access_the_template_later_narrowed() {
     let (manager, root, workers) = capped_worker_fixture(1).await;
     let (running, queued) =
         queued_behind_running_with_delegation(&manager, &workers, Default::default()).await;
-    let before = manager.session_cfg(&queued.session).await.unwrap();
-    assert_eq!(before.permissions.board_access, BoardAccess::Write);
-    assert!(before.permissions.spawn.allowed());
+    let offered = template_access(&manager).await;
+    assert_eq!(offered.board_access, BoardAccess::Write);
+    assert!(offered.spawn.allowed());
 
     // Root edits settings unrelated to what the template narrows next.
     let mut permissions = AgentPermissions {
         followup: crate::config::PermissionScope::Deny,
-        ..before.permissions
+        ..offered
     };
     workers
         .set_access(&queued.session, &queued.task.id, permissions.clone())
@@ -1930,13 +2221,49 @@ async fn a_queued_run_spawn_starts_within_its_runs_limits() {
     };
     let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers, limits)).await;
     let before = manager.session_cfg(&queued.session).await.unwrap();
-    assert_eq!(before.permissions.board_access, BoardAccess::Write);
+    assert_eq!(before.permissions, AgentPermissions::none());
     manager.stop(&running.session).await.unwrap();
     workers.dispatch_queued().await;
 
     assert!(manager.tmux.exists(&queued.session).await);
     let started = manager.session_cfg(&queued.session).await.unwrap();
     assert_eq!(started.permissions.board_access, BoardAccess::Read);
+    manager.stop(&queued.session).await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn a_run_spawn_started_by_hand_waits_for_its_runs_grant() {
+    use crate::config::BoardAccess;
+
+    let Some(_) = isolated_worker_runtime() else {
+        return;
+    };
+    let (manager, root, workers) = capped_worker_fixture(1).await;
+    let limits = crate::flows::api::decl::LimitsSpec {
+        board: Some("read".into()),
+        ..Default::default()
+    };
+    let (running, queued) = Box::pin(queued_run_spawn(&manager, &workers, limits)).await;
+    let app = crate::application::Application::from_runtime(&manager);
+    let access = async || {
+        let session = manager.session_cfg(&queued.session).await.unwrap();
+        session.permissions
+    };
+    manager.start(&queued.session).await.unwrap();
+    // The start holds the boundary, where the grant cannot be read.
+    workers.settle_started(&queued.session).await;
+    assert_eq!(access().await, AgentPermissions::none());
+    app.services.flows.set_children_unavailable(true);
+    workers.dispatch_queued().await;
+    assert_eq!(manager.application.worker_queue.len(), 1);
+    assert_eq!(access().await, AgentPermissions::none());
+
+    app.services.flows.set_children_unavailable(false);
+    workers.dispatch_queued().await;
+    assert!(manager.application.worker_queue.is_empty());
+    assert_eq!(access().await.board_access, BoardAccess::Read);
+    manager.stop(&running.session).await.unwrap();
     manager.stop(&queued.session).await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }

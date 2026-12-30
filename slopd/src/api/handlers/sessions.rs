@@ -1,5 +1,6 @@
 use crate::api::protobuf::{Proto, domain, reply};
 use crate::application::SessionEdits;
+use crate::application::workers::Workers;
 use crate::shared::wire;
 use axum::Extension;
 use axum::extract::{Path, Query, State};
@@ -126,7 +127,12 @@ macro_rules! session_action {
             if !m.sessions.worker_lifecycle_ok(&cap, &name).await {
                 return Err(err(StatusCode::FORBIDDEN, format!("not allowed: {name}")));
             }
-            super::ack_result(m.sessions.$action(&name).await)
+            let done = m.sessions.$action(&name).await;
+            // A worker started out of the queue gets its access here. No-op for any other.
+            if done.is_ok() {
+                Workers::new(&m).settle_started(&name).await;
+            }
+            super::ack_result(done)
         })+
     };
 }

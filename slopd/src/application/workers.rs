@@ -92,11 +92,12 @@ struct CurrentRun {
     files: Option<crate::flows::library::ProjectFiles>,
 }
 
-/// What dispatch may do with a queued entry under the exclusive boundary.
+/// What dispatch may do with a queued entry under the exclusive boundary. A flow run's spawn
+/// comes with its run's grant, read before the boundary.
 enum Dispatch {
     /// Let it leave the queue if its task ended or its worker runs; never start it.
-    Settle,
-    /// Start it too. A flow run's spawn comes with its run's grant, read before the boundary.
+    Settle(Option<Box<CurrentRun>>),
+    /// Start it too.
     Start(Option<Box<CurrentRun>>),
 }
 
@@ -240,48 +241,6 @@ pub(crate) fn template(
         .find(|template| template.name == requested)
         .cloned()
         .ok_or_else(|| anyhow!("no such agent template: {requested}"))
-}
-
-/// The access a queued worker starts with. `fresh` is what a spawn gets now from the
-/// template and the parent. Each setting the worker editor changed during the wait (it
-/// differs from the queued `granted` access) keeps the saved value, capped by `fresh`, so
-/// an edit can only narrow current policy; every other setting takes `fresh`.
-fn keep_queued_edits(
-    granted: &AgentPermissions,
-    saved: &AgentPermissions,
-    fresh: &AgentPermissions,
-) -> AgentPermissions {
-    fn pick<T: PartialEq + Copy>(saved: T, granted: T, fresh: T) -> T {
-        if saved == granted { fresh } else { saved }
-    }
-    let AgentPermissions {
-        followup,
-        cancel,
-        terminal,
-        lifecycle,
-        delete,
-        board_access,
-        boards,
-        spawn,
-        worktrees,
-        land,
-        flows,
-    } = *saved;
-    let (g, f) = (granted, fresh);
-    AgentPermissions {
-        followup: pick(followup, g.followup, f.followup),
-        cancel: pick(cancel, g.cancel, f.cancel),
-        terminal: pick(terminal, g.terminal, f.terminal),
-        lifecycle: pick(lifecycle, g.lifecycle, f.lifecycle),
-        delete: pick(delete, g.delete, f.delete),
-        board_access: pick(board_access, g.board_access, f.board_access),
-        boards: pick(boards, g.boards, f.boards),
-        spawn: pick(spawn, g.spawn, f.spawn),
-        worktrees: pick(worktrees, g.worktrees, f.worktrees),
-        land: pick(land, g.land, f.land),
-        flows: pick(flows, g.flows, f.flows),
-    }
-    .intersect(fresh)
 }
 
 /// Checks a spawn request against current policy and builds the worker's session from its
@@ -724,6 +683,17 @@ impl Workers {
             .await?;
         session.task_id = task.id.clone();
 
+        // Admission: the worker guard and exclusive boundary keep the count and queue still.
+        let queue = &self.app.services.worker_queue;
+        let max_running = config.daemon.workers.max_running;
+        // No cap: skip the task-store read that counting slots needs.
+        let waits = max_running != 0 && !queue.admits(max_running, self.occupied_slots().await);
+        // The recheck at the start grants the access. Until then the record holds none, so
+        // however the worker leaves the queue, a later start finds nothing unchecked.
+        if waits {
+            session.permissions = AgentPermissions::none();
+        }
+
         if let Err(error) = self.register_task_worker(&session, durable).await {
             sessions
                 .record_worker_failure(
@@ -734,11 +704,7 @@ impl Workers {
             return Err(error);
         }
 
-        // Admission: the worker guard and exclusive boundary keep the count and queue still.
-        let queue = &self.app.services.worker_queue;
-        let max_running = config.daemon.workers.max_running;
-        // No cap: skip the task-store read that counting slots needs.
-        if max_running != 0 && !queue.admits(max_running, self.occupied_slots().await) {
+        if waits {
             let ahead = queue.len();
             sessions.announce_sessions().await;
             let queued = QueuedStart {
@@ -754,7 +720,7 @@ impl Workers {
                 template: request.template.trim().to_owned(),
                 durable,
                 queued_ms: crate::clock::unix_ms(),
-                granted: session.permissions.clone(),
+                ceiling: None,
                 request,
                 worktree: None,
             };
@@ -822,6 +788,8 @@ impl Workers {
         Ok(task)
     }
 
+    /// Save what the user gives a worker. While it waits for a slot that is only a limit: the
+    /// recheck at its start decides, and may grant less.
     pub(crate) async fn set_access(
         &self,
         name: &str,
@@ -834,7 +802,7 @@ impl Workers {
         self.app
             .sessions
             .owned_session_operation(async move {
-                let mut session = owner
+                let session = owner
                     .app
                     .sessions
                     .session_cfg(&name)
@@ -845,38 +813,46 @@ impl Workers {
                     !expected_task.is_empty() && session.task_id == expected_task,
                     "Worker relationship changed. Reload the worker before editing access."
                 );
-                session.permissions.clone_from(&permissions);
-                if owner
-                    .configuration()
-                    .config()
-                    .await
-                    .session(&name)
-                    .is_some()
+                let queue = &owner.app.services.worker_queue;
+                if let Some(key) = queue.key_of(&session.state_id)
+                    && queue.limit_access(&key, &permissions)
+                    // An entry whose task ended no longer waits, so the record takes the access
+                    // too. A start before the entry is dropped still rechecks within the limit.
+                    && !matches!(owner.entry(&key).await, Entry::Gone(_))
                 {
-                    owner
-                        .configuration()
-                        .update_cfg(ConfigMutation::Agents, |cfg| {
-                            let saved = cfg
-                                .sessions
-                                .iter_mut()
-                                .find(|s| s.state_id == session.state_id)
-                                .context("Worker identity changed")?;
-                            saved.permissions = permissions;
-                            Ok(())
-                        })
-                        .await?;
-                    owner.app.sessions.sync_from_config().await;
-                } else {
-                    owner
-                        .app
-                        .sessions
-                        .set_temporary_worker_access(&session)
-                        .await?;
+                    return Ok(());
                 }
-                owner.app.sessions.announce_sessions().await;
-                Ok(())
+                owner.grant(session, permissions).await
             })
             .await
+    }
+
+    /// Write a worker's access: a durable worker's to its record, a one-shot worker's to its
+    /// live row. The caller holds the session boundary.
+    async fn grant(&self, mut session: SessionCfg, permissions: AgentPermissions) -> Result<()> {
+        session.permissions.clone_from(&permissions);
+        let config = self.configuration().config().await;
+        if config.session(&session.name).is_some() {
+            self.configuration()
+                .update_cfg(ConfigMutation::Agents, |cfg| {
+                    let saved = cfg
+                        .sessions
+                        .iter_mut()
+                        .find(|s| s.state_id == session.state_id)
+                        .context("Worker identity changed")?;
+                    saved.permissions = permissions;
+                    Ok(())
+                })
+                .await?;
+            self.app.sessions.sync_from_config().await;
+        } else {
+            self.app
+                .sessions
+                .set_temporary_worker_access(&session)
+                .await?;
+        }
+        self.app.sessions.announce_sessions().await;
+        Ok(())
     }
 
     /// The project `caller` acts in unless it may reach others: its own, or the one the user
@@ -972,29 +948,65 @@ impl Workers {
         // Each check runs without the exclusive boundary first: a full queue must not take
         // it every tick.
         for key in queue.keys() {
-            if matches!(self.entry(&key).await, Entry::Gone(_) | Entry::Started(_)) {
-                self.bounded(key, Dispatch::Settle).await;
+            match self.entry(&key).await {
+                Entry::Gone(_) => {
+                    self.bounded(key, Dispatch::Settle(None)).await;
+                }
+                Entry::Started(_) => {
+                    if let Some(run) = self.current_run(&key).await {
+                        self.bounded(key, Dispatch::Settle(run)).await;
+                    }
+                }
+                Entry::Waiting(_) | Entry::Unknown => {}
             }
         }
         while let Some(key) = queue.front()
             && matches!(self.entry(&key).await, Entry::Waiting(_))
             && self.slot_free().await
         {
-            let run = match queue.run(&key) {
-                None => None,
-                Some(run) => match run.current(&self.app).await {
-                    Ok(current) => Some(current),
-                    // No verdict yet: the entry keeps its place and the next tick tries again.
-                    Err(error) => {
-                        tracing::info!("queued worker {} waits: {error:#}", key.session);
-                        break;
-                    }
-                },
+            let Some(run) = self.current_run(&key).await else {
+                break;
             };
             if !self.bounded(key, Dispatch::Start(run)).await {
                 break;
             }
         }
+    }
+
+    /// The grant of the flow run that spawned this entry, if one did. The outer None is no
+    /// verdict yet: the entry keeps its place and the next tick tries again.
+    async fn current_run(&self, key: &QueuedKey) -> Option<Option<Box<CurrentRun>>> {
+        let Some(run) = self.app.services.worker_queue.run(key) else {
+            return Some(None);
+        };
+        match run.current(&self.app).await {
+            Ok(current) => Some(Some(current)),
+            Err(error) => {
+                tracing::info!("queued worker {} waits: {error:#}", key.session);
+                None
+            }
+        }
+    }
+
+    /// A worker was started by hand: if it was waiting for a slot, recheck it and give it its
+    /// access now, before the request ends, so its first request does not find it without.
+    /// A flow run's worker waits for the next dispatch, since its run's grant cannot be read
+    /// under the boundary, which the caller holds.
+    pub(crate) async fn settle_started(&self, name: &str) {
+        let queue = &self.app.services.worker_queue;
+        let Some(session) = self.app.sessions.session_cfg(name).await else {
+            return;
+        };
+        let Some(key) = queue.key_of(&session.state_id) else {
+            return;
+        };
+        let workers = self.clone();
+        self.app
+            .sessions
+            .owned_session_operation(Box::pin(async move {
+                Box::pin(workers.dispatch_entry(&key, Dispatch::Settle(None))).await
+            }))
+            .await;
     }
 
     /// The workers waiting for a slot in the project with this name, sorted.
@@ -1023,7 +1035,7 @@ impl Workers {
                 self.app
                     .sessions
                     .owned_session_operation(Box::pin(async move {
-                        workers.dispatch_entry(&key, dispatch).await
+                        Box::pin(workers.dispatch_entry(&key, dispatch)).await
                     })),
             )
             .await
@@ -1072,6 +1084,10 @@ impl Workers {
         let sessions = &self.app.sessions;
         let _spawn = sessions.worker_registration_guard().await;
         let queue = &self.app.services.worker_queue;
+        let (start, run) = match dispatch {
+            Dispatch::Settle(run) => (false, run),
+            Dispatch::Start(run) => (true, run),
+        };
         let session = match self.entry(key).await {
             Entry::Unknown => return false,
             Entry::Gone(session) => {
@@ -1081,24 +1097,17 @@ impl Workers {
                 return true;
             }
             Entry::Started(session) => {
+                if !self.grant_stands(key, run.as_deref()).await {
+                    return false;
+                }
                 if let Some(entry) = queue.take(key) {
-                    self.release_started(entry, &session).await;
+                    self.release_started(entry, &session, run).await;
                 }
                 return true;
             }
             Entry::Waiting(session) => *session,
         };
-        let Dispatch::Start(run) = dispatch else {
-            return false;
-        };
-        if !self.slot_free().await {
-            return false;
-        }
-        // The grant was read before the boundary: after a change to the flows, it is read again
-        // on the next tick.
-        if let Some(current) = &run
-            && !self.grant_stands(current).await
-        {
+        if !start || !self.slot_free().await || !self.grant_stands(key, run.as_deref()).await {
             return false;
         }
         let Some(mut entry) = queue.pop_front_if(key) else {
@@ -1134,8 +1143,13 @@ impl Workers {
         true
     }
 
-    /// Whether the flow files that decided a run's grant are still the saved ones.
-    async fn grant_stands(&self, current: &CurrentRun) -> bool {
+    /// Whether an entry can be rechecked now: a flow run's needs its grant, read before the
+    /// boundary, and the flow files that decided it must still be the saved ones. Otherwise
+    /// the next tick reads it again.
+    async fn grant_stands(&self, key: &QueuedKey, run: Option<&CurrentRun>) -> bool {
+        let Some(current) = run else {
+            return self.app.services.worker_queue.run(key).is_none();
+        };
         let Some(files) = &current.files else {
             return true;
         };
@@ -1148,11 +1162,24 @@ impl Workers {
             })
     }
 
-    /// Direct starts already received their launch argument. Only hookless
+    /// A worker started by hand skips the queue but not the recheck: refused, it runs on
+    /// without access. Direct starts already received their launch argument. Only hookless
     /// workers still need the pointer when their queue entry is released.
-    async fn release_started(&self, mut entry: QueuedStart, session: &SessionCfg) {
+    async fn release_started(
+        &self,
+        mut entry: QueuedStart,
+        session: &SessionCfg,
+        run: Option<Box<CurrentRun>>,
+    ) {
         if let Some(mut tree) = entry.worktree.take() {
             tree.keep();
+        }
+        let config = self.configuration().config().await;
+        if let Err(error) = self.queued_access(&config, &entry, session, run).await {
+            tracing::warn!(
+                "worker {} was started from the queue and gets no access: {error:#}",
+                session.name
+            );
         }
         if let Err(error) = self.fallback_prompt(session).await {
             tracing::warn!("queued worker {}: {error:#}", session.name);
@@ -1161,8 +1188,8 @@ impl Workers {
 
     /// The spawn waited without bound, so check its authority again as a new spawn would
     /// (SW-305): the same parent identity, an unrotated root credential, current policy.
-    /// The worker gets the access a spawn would get now, narrowed by settings the worker
-    /// editor changed during the wait.
+    /// The worker gets the access a spawn would get now, within what the user saved in the
+    /// worker editor during the wait.
     async fn recheck_queued(
         &self,
         config: &Config,
@@ -1226,7 +1253,7 @@ impl Workers {
     }
 
     /// Prepares the spawn again as `context` would make it now and gives the worker that
-    /// access, keeping the worker editor's narrowing edits made during the wait.
+    /// access, within the entry's ceiling.
     async fn apply_current(
         &self,
         config: &Config,
@@ -1245,12 +1272,11 @@ impl Workers {
         sessions
             .resolve_worktree(project, &session.worktree)
             .await?;
-        let next = keep_queued_edits(&entry.granted, &session.permissions, &current.permissions);
-        if next != session.permissions {
-            self.set_access(&session.name, &session.task_id, next)
-                .await?;
-        }
-        Ok(())
+        let access = match &entry.ceiling {
+            Some(ceiling) => current.permissions.intersect(ceiling),
+            None => current.permissions,
+        };
+        self.grant(session.clone(), access).await
     }
 
     /// A one-shot worker that never ran leaves no row behind. A durable one stays stopped

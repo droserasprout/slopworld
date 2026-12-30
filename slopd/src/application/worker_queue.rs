@@ -21,8 +21,9 @@ pub(crate) struct QueuedStart {
     pub(super) queued_ms: u64,
     /// The original request, so the start can recheck the caller's current authority.
     pub(super) request: WorkerRequest,
-    /// The worker's own access as queued; a difference at dispatch is an editor change.
-    pub(super) granted: crate::config::AgentPermissions,
+    /// What the user saved in the worker editor during the wait: the most the recheck may
+    /// grant. The waiting worker itself has no access, so it cannot leave the queue with any.
+    pub(super) ceiling: Option<crate::config::AgentPermissions>,
     pub(super) worktree: Option<NewWorktree>,
 }
 
@@ -115,6 +116,29 @@ impl WorkerQueue {
         let mut entries = self.entries();
         let index = entries.iter().position(|entry| &entry.key == key)?;
         entries.remove(index)
+    }
+
+    /// The entry of the worker with this identity.
+    pub(super) fn key_of(&self, identity: &str) -> Option<QueuedKey> {
+        let entries = self.entries();
+        let entry = entries
+            .iter()
+            .find(|entry| entry.key.identity == identity)?;
+        Some(entry.key.clone())
+    }
+
+    /// Keep what the user allows the waiting worker at most. False when it left the queue.
+    pub(super) fn limit_access(
+        &self,
+        key: &QueuedKey,
+        ceiling: &crate::config::AgentPermissions,
+    ) -> bool {
+        let mut entries = self.entries();
+        let Some(entry) = entries.iter_mut().find(|entry| &entry.key == key) else {
+            return false;
+        };
+        entry.ceiling = Some(ceiling.clone());
+        true
     }
 
     /// The flow run that spawned this entry, if one did.

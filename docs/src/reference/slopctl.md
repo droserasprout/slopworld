@@ -364,6 +364,11 @@ permission to spawn, and current access, which the worker gets); otherwise the t
 project's); `task cancel ID` drops one; `agent start` skips queue and cap but still
 sends the worker its first message. A daemon restart clears the queue and fails those tasks.
 
+A waiting worker has no permissions. It gets them when it starts, also with `agent start`,
+if its parent passes the check above; otherwise `agent start` runs it without any.
+Permissions you save for it during the wait are the most it gets. A durable worker that left
+the queue without starting has none until you give it some.
+
 ### Usage and agents
 
 `slopctl usage`, open to any agent, shows quota for pacing workers: per provider

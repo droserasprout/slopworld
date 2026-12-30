@@ -169,6 +169,23 @@ impl AgentPermissions {
         }
     }
 
+    /// No permission at all: a worker that waits for a slot, until the recheck grants it some.
+    pub(crate) fn none() -> Self {
+        Self {
+            followup: PermissionScope::Deny,
+            cancel: PermissionScope::Deny,
+            terminal: PermissionScope::Deny,
+            lifecycle: PermissionScope::Deny,
+            delete: PermissionScope::Deny,
+            board_access: BoardAccess::Off,
+            boards: BoardScope::Project,
+            spawn: ProjectScope::Deny,
+            worktrees: ProjectScope::Deny,
+            land: ProjectScope::Deny,
+            flows: ProjectScope::Deny,
+        }
+    }
+
     /// Every permission at its widest: what an agent with SlopWorld control may do.
     pub(crate) fn full() -> Self {
         Self {

@@ -25,7 +25,7 @@ fn queued(task: &str) -> QueuedStart {
             options: Default::default(),
             run: None,
         },
-        granted: Default::default(),
+        ceiling: None,
         worktree: None,
     }
 }
