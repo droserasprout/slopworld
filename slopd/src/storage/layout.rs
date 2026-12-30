@@ -58,7 +58,7 @@ pub(crate) async fn load(binding: &StorageBinding) -> Result<Loaded> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (String::new(), true),
         Err(error) => return Err(error).context("reading root settings"),
     };
-    let mut cfg = crate::config::settings::document::replace(&Config::default(), &text)
+    let mut cfg = crate::config::settings::document::replace(&Config::default(), "", &text)
         .context("loading machine settings; workspace records belong in separate stores")?
         .candidate;
     // Only first startup provisions a credential. Existing settings must supply

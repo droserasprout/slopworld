@@ -416,7 +416,14 @@ impl Transactions {
                 let current = tokio::fs::read_to_string(&records.binding.settings).await?;
                 crate::config::settings::document::patch(&old, &current, patch)?
             }
-            SettingsEdit::Replace(text) => crate::config::settings::document::replace(&old, &text)?,
+            SettingsEdit::Replace(text) => {
+                // Only a waiting token is read from it; a replacement may also repair a file
+                // that is missing or unreadable.
+                let current = tokio::fs::read_to_string(&records.binding.settings)
+                    .await
+                    .unwrap_or_default();
+                crate::config::settings::document::replace(&old, &current, &text)?
+            }
         };
         runtime.validate(&old, &prepared.candidate).await?;
         let change = prepare_candidate(&old, prepared.candidate)?;

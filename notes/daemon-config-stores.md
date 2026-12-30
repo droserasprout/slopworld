@@ -18,7 +18,8 @@ applies to every format here.
 - A patch keeps the settings it omits. A replacement keeps workspace records.
 - `config.toml` may hold offline edits that the daemon has not accepted. A patch therefore
   applies twice: to the accepted settings, which are published, and to the file, whose other
-  edits wait for the next start. A replacement accepts the whole text.
+  edits wait for the next start. A replacement accepts the whole text, except that the
+  hidden token stands for the one in the file, which also waits if it is new.
 - Unknown keys survive an edit, without bringing back a known field that was cleared.
 - A new bind address takes effect on restart. Token rotation applies at once and updates the
   local endpoint descriptor.

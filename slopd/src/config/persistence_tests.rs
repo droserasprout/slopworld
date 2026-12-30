@@ -468,6 +468,7 @@ async fn inline_workspace_is_rejected_without_rewriting_it() {
 fn extensions_are_not_exposed_in_modeled_config() {
     let cfg = super::super::settings::document::replace(
         &Config::default(),
+        "",
         r#"
 [[extension]]
 value = "custom"

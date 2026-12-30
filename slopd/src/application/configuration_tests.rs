@@ -365,6 +365,31 @@ async fn a_patch_does_not_apply_edits_that_wait_in_the_file() {
 }
 
 #[tokio::test]
+async fn a_document_save_with_the_token_hidden_keeps_a_token_that_waits_in_the_file() {
+    let manager = test_manager(Config::default());
+    let accepted = manager.config().await;
+    let saved = std::fs::read_to_string(manager.cfg_path()).unwrap();
+    let mut waiting: toml::Value = toml::from_str(&saved).unwrap();
+    waiting["daemon"]["token"] = "rotated-offline".into();
+    let waiting = toml::to_string(&waiting).unwrap();
+    std::fs::write(manager.cfg_path(), &waiting).unwrap();
+
+    let shown = crate::config::redact_token_text(&waiting).unwrap();
+    manager
+        .configuration()
+        .replace_config(&format!("# edited\n{shown}"))
+        .await
+        .unwrap();
+
+    assert_eq!(manager.config().await.daemon.token, accepted.daemon.token);
+    assert_eq!(manager.config_authority.auth_generation(), 0);
+    let next = std::fs::read_to_string(manager.cfg_path()).unwrap();
+    assert!(next.starts_with("# edited\n"));
+    let next: toml::Value = toml::from_str(&next).unwrap();
+    assert_eq!(next["daemon"]["token"].as_str(), Some("rotated-offline"));
+}
+
+#[tokio::test]
 async fn document_save_does_not_acknowledge_an_external_library_revision() {
     let manager = test_manager(Config::default());
     let accepted = manager

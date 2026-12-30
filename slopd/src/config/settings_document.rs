@@ -18,10 +18,26 @@ pub(crate) struct PreparedSettings {
 
 /// Replacement owns settings and extensions, never workspace membership. The
 /// caller holds the persistence gate and supplies its accepted workspace view.
-/// The text is stored as given, apart from a redacted token restored in place.
-pub(crate) fn replace(old: &Config, text: &str) -> Result<PreparedSettings> {
-    let document = parse(text)?;
-    prepare(old, document)
+/// The text is stored as given, apart from a redacted token: the token of the `current`
+/// file takes its place, also a new one that waits there for the next start. The candidate
+/// then keeps the accepted token.
+pub(crate) fn replace(old: &Config, current: &str, text: &str) -> Result<PreparedSettings> {
+    let mut document = parse(text)?;
+    reject_workspace(document.as_table().iter().map(|(key, _)| key))?;
+    let stored = stored_token(current);
+    let hidden = restore_redacted_token(
+        stored.as_deref().unwrap_or(&old.daemon.token),
+        &mut document,
+    );
+    let mut candidate = old.clone();
+    candidate.settings = decode(&document)?;
+    if hidden {
+        candidate.daemon.token.clone_from(&old.daemon.token);
+    }
+    Ok(PreparedSettings {
+        candidate,
+        text: document.to_string(),
+    })
 }
 
 /// Apply `patch` to the accepted settings, and to the file on its own: the file may hold
@@ -46,7 +62,7 @@ pub(crate) fn patch(old: &Config, text: &str, patch: toml::Value) -> Result<Prep
         .map_err(|error: toml::de::Error| secret_toml::Error::new(error.message(), None, ""))
         .context("decoding root settings")?;
 
-    restore_redacted_token(old, &mut document);
+    restore_redacted_token(&old.daemon.token, &mut document);
     // Startup clamps oversized stored intervals only in memory; persist the clamp too.
     clamp_stored_usage_intervals(&mut document);
     // What the file leaves out has the value it would start with, not the accepted one.
@@ -65,30 +81,30 @@ fn parse(text: &str) -> Result<DocumentMut> {
         .context("parsing root settings")
 }
 
-fn prepare(old: &Config, mut document: DocumentMut) -> Result<PreparedSettings> {
-    reject_workspace(document.as_table().iter().map(|(key, _)| key))?;
-    restore_redacted_token(old, &mut document);
-    let mut candidate = old.clone();
-    candidate.settings = decode(&document)?;
-    Ok(PreparedSettings {
-        candidate,
-        text: document.to_string(),
-    })
-}
-
 fn decode(document: &DocumentMut) -> Result<Settings> {
     secret_toml::from_str(&document.to_string()).context("decoding root settings")
 }
 
-fn restore_redacted_token(old: &Config, document: &mut DocumentMut) {
-    if let Some(token) = document
+/// The token of a file, if it holds a real one. A replacement may repair a file that does
+/// not parse, so that is no error here.
+fn stored_token(text: &str) -> Option<String> {
+    let document = text.parse::<DocumentMut>().ok()?;
+    let token = document.get("daemon")?.get("token")?.as_str()?;
+    (!token.trim().is_empty() && token != TOKEN_REDACTED).then(|| token.to_owned())
+}
+
+/// Put `token` in place of the redaction marker. False when the document has no marker.
+fn restore_redacted_token(token: &str, document: &mut DocumentMut) -> bool {
+    let Some(marker) = document
         .get_mut("daemon")
         .and_then(Item::as_table_like_mut)
         .and_then(|daemon| daemon.get_mut("token"))
         .filter(|token| token.as_str() == Some(TOKEN_REDACTED))
-    {
-        replace_value(token, toml_edit::value(old.daemon.token.as_str()));
-    }
+    else {
+        return false;
+    };
+    replace_value(marker, toml_edit::value(token));
+    true
 }
 
 fn drop_redacted_token(patch: &mut toml::Table) {

@@ -152,7 +152,7 @@ fn resource_limits_are_agent_owned_and_reject_zero() {
 #[test]
 fn unknown_daemon_settings_load() {
     let text = "[daemon]\nbind = '127.0.0.1:7717'\nfuture = 'kept'\nfuture_limit = 4\n";
-    let back = super::settings::document::replace(&Config::default(), text)
+    let back = super::settings::document::replace(&Config::default(), "", text)
         .unwrap()
         .candidate;
     assert_eq!(back.daemon.bind, "127.0.0.1:7717");
@@ -162,7 +162,7 @@ fn unknown_daemon_settings_load() {
 fn an_old_worker_prompt_loads_and_leaves_the_briefing_rules_at_their_defaults() {
     let text = "[daemon]\nbind = '127.0.0.1:7717'\n\n[daemon.instructions]\n\
                 worker_prompt = 'Old prompt'\n\n[daemon.instructions.board]\ntext = 'Mine'\n";
-    let loaded = super::settings::document::replace(&Config::default(), text)
+    let loaded = super::settings::document::replace(&Config::default(), "", text)
         .unwrap()
         .candidate
         .daemon

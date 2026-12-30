@@ -34,7 +34,7 @@ fn settings_serialization_excludes_workspace_and_runtime_serialization_stays_fla
 #[test]
 fn root_replacement_retains_workspace_and_redacted_secret() {
     let old = workspace();
-    let prepared = document::replace(&old, &format!(
+    let prepared = document::replace(&old, "", &format!(
         "[extension]\nnote = 'kept'\n[daemon]\nbind = '127.0.0.1:7717'\ntoken = '{TOKEN_REDACTED}'\n"
     )).unwrap();
     assert_eq!(prepared.candidate.daemon.token, "secret");
@@ -81,11 +81,11 @@ fn root_edits_reject_inline_sections_even_when_empty_and_malformed_settings() {
     let old = workspace();
     for key in ["project", "session", "host_terminal", "library"] {
         let text = format!("{key} = []");
-        assert!(document::replace(&old, &text).is_err());
+        assert!(document::replace(&old, "", &text).is_err());
         assert!(document::patch(&old, "", toml::from_str(&text).unwrap()).is_err());
         assert!(document::patch(&old, &text, toml::from_str("").unwrap()).is_err());
     }
-    assert!(document::replace(&old, "[daemon]\ntoken = false").is_err());
+    assert!(document::replace(&old, "", "[daemon]\ntoken = false").is_err());
     assert!(document::patch(&old, "", toml::Value::Boolean(false)).is_err());
 }
 
@@ -179,7 +179,7 @@ fn settings_from_before_code_panes_still_load() {
 fn a_settings_parse_error_names_the_position_but_never_quotes_the_line() {
     let old = workspace();
     let text = "[daemon]\ntoken = \"SECRETSECRET\nbind = \"x\"\n";
-    let replaced = document::replace(&old, text)
+    let replaced = document::replace(&old, "", text)
         .err()
         .expect("unterminated string");
     let patched = document::patch(&old, text, toml::from_str("").unwrap())
@@ -199,7 +199,7 @@ fn replace_stores_the_text_as_given_and_restores_a_redacted_token_in_place() {
     let text = format!(
         "# machine settings\n[daemon]\n# where clients connect\nbind   =   '127.0.0.1:7717'\ntoken = '{TOKEN_REDACTED}' # rotate by hand\n\n[extension]\nnote = 'kept'\n"
     );
-    let prepared = document::replace(&old, &text).unwrap();
+    let prepared = document::replace(&old, "", &text).unwrap();
     assert_eq!(prepared.candidate.daemon.token, "secret");
     assert_eq!(
         prepared.text,
@@ -207,7 +207,7 @@ fn replace_stores_the_text_as_given_and_restores_a_redacted_token_in_place() {
     );
     let unredacted = "# kept\n[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'other'\n";
     assert_eq!(
-        document::replace(&old, unredacted).unwrap().text,
+        document::replace(&old, "", unredacted).unwrap().text,
         unredacted
     );
 }
@@ -326,6 +326,29 @@ fn a_redacted_token_in_a_patch_changes_neither_the_token_nor_one_that_waits() {
 }
 
 #[test]
+fn a_hidden_token_in_a_replacement_keeps_the_one_that_waits_in_the_file() {
+    let old = workspace();
+    let text = |token: &str| format!("[daemon]\nbind = '127.0.0.1:7717'\ntoken = {token}\n");
+    let hidden = text(&format!("'{TOKEN_REDACTED}'"));
+
+    let prepared = document::replace(&old, &text("'next'"), &hidden).unwrap();
+    assert_eq!(prepared.text, text("\"next\""));
+    assert_eq!(prepared.candidate.daemon.token, "secret");
+
+    // Nothing usable waits: the accepted token stays in the file.
+    for current in ["", "[daemon", &text("' '"), &text("7"), &hidden] {
+        let prepared = document::replace(&old, current, &hidden).unwrap();
+        assert_eq!(prepared.text, text("\"secret\""), "{current}");
+        assert_eq!(prepared.candidate.daemon.token, "secret");
+    }
+
+    // A token the user typed wins over the waiting one and applies at once.
+    let prepared = document::replace(&old, &text("'next'"), &text("'typed'")).unwrap();
+    assert_eq!(prepared.text, text("'typed'"));
+    assert_eq!(prepared.candidate.daemon.token, "typed");
+}
+
+#[test]
 fn a_waiting_edit_with_a_wrong_value_does_not_block_a_patch() {
     let old = workspace();
     let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 'secret'\nusage_poll_secs = 'often'\n";
@@ -342,7 +365,7 @@ fn a_settings_value_error_names_the_position_but_never_the_value() {
     let text = "[daemon]\nbind = '127.0.0.1:7717'\ntoken = 4242424242\n";
     let message = format!(
         "{:#}",
-        document::replace(&old, text).err().expect("token type")
+        document::replace(&old, "", text).err().expect("token type")
     );
     assert!(message.starts_with("decoding root settings: "), "{message}");
     assert!(!message.contains("4242424242"), "{message}");
