@@ -3,9 +3,8 @@
 //! happened. Tests touch no daemon state: the scripted [`CallHandler`] is the only "daemon".
 //!
 //! The test file sees the flow globals plus `fake.*` (typed values with defaults), `expect`,
-//! `expect_error`, `answer`, `run_flow`, `assert_eq` and `assert_true`
-//! (`priv/notes/flows-contracts.md`, "Flow tests"). The check pipeline (`super::check`) turns a
-//! failing test into a `test` stage diagnostic.
+//! `expect_error`, `answer`, `run_flow`, `assert_eq` and `assert_true`.
+//! The check pipeline (`super::check`) turns a failing test into a `test` stage diagnostic.
 
 use std::cell::{Cell, RefCell};
 use std::fmt;

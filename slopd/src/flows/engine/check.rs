@@ -1,7 +1,7 @@
 //! The save-time check pipeline: the daemon is the only checker, so the editor, `slopctl flow
 //! check` and enabling a flow all read these diagnostics.
 //!
-//! Stages in order (`priv/notes/flows-contracts.md`, "Check pipeline"): `syntax` (the parser;
+//! Stages in order: `syntax` (the parser;
 //! nothing else runs when it fails), `lint` (starlark's linter), `types` (the typechecker
 //! against the flow API), `workspace` (static SlopWorld rules here; live ones through
 //! [`WorkspaceChecks`]) and `test` (the flow's `NAME_test.star`). Any `error` makes the flow

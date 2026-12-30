@@ -163,7 +163,8 @@ enum Effect {
     Wait,
 }
 
-/// The dispatch table (`flows-contracts.md`, "Journal call names").
+/// The dispatch table: what each journal call may do, and so whether it is repeatable
+/// (`notes/flows-engine.md`, "Uncertain calls").
 fn effect(name: &str) -> Option<Effect> {
     Some(match name {
         "card.get" | "task.get" | "agent.get" | "agent.attached" | "worktree.get" | "prompt" => {

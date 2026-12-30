@@ -13,8 +13,8 @@ use super::call::{Answer, Call, CallHandler, FlowContext, Interrupt};
 use super::decl::{MAIN, ParamKind, TriggerSpec};
 use super::{dialect, globals};
 
-/// The spec's worked example (priv/notes/plan-flows.md), adapted only where the spec's names
-/// were provisional: `param.worktree()`, `param.agent(default=)`, `choice(...)`.
+/// The Deliver flow as the worked example, with `param.worktree()`, `param.agent(default=)`
+/// and `choice(...)`.
 pub(crate) const DELIVER: &str = r#"
 def fix(agent: Agent, wt: Worktree, text: str):
     # Done only on a head that passed the checks; the gate sends failures back itself.

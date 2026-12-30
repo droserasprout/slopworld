@@ -1,4 +1,4 @@
-//! Evaluation isolation (`priv/notes/flows-contracts.md`, "Evaluation isolation"): flow text
+//! Evaluation isolation (`notes/flows-engine.md`, "Isolation"): flow text
 //! never runs in the daemon process. Starlark builtins allocate or loop inside one operation
 //! (`[0] * 2000000000`), so no in-process budget bounds them; a child process does.
 //!
