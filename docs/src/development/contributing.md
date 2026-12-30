@@ -2,9 +2,13 @@
 
 ## Repository layout
 
-`slopd/` holds the daemon and host CLIs, `web/` the client and desktop shell,
-`docker/` the sidecar, `tools/` Python tooling, `just/` component recipes and `docs/`
-this book.
+- `slopd/` has the daemon and `slopctl`.
+- `web/` has the client and the desktop shell.
+- `docker/` has the sidecar.
+- `tools/` has the Python tooling, and `just/` the recipes for each component.
+- `docs/` has this book.
+
+See [Architecture](architecture.md) for how they fit together.
 
 ## Development workflow
 
@@ -16,20 +20,27 @@ Code and documentation describe current behavior; development history stays in G
 
 ## Documentation
 
-Install the mdBook version CI uses:
+The book needs the mdBook version that CI uses:
 `cargo install mdbook --version 0.5.4 --locked`.
 
-- `just docs-build` builds `docs/book/`, checks links, anchors and `SUMMARY.md`,
-  and assembles `docs/site/` with the landing demo (run `just client-install` first).
-- `just docs-check` rechecks a built book; `just tools-test tools/docs` tests the checker.
-- `just docs-serve` serves the book.
-- `just docs-images [QUALITY]` writes a JPEG beside each PNG in `docs/src/`
-  (default quality 15). Point links at the JPEGs yourself.
+- `just docs-serve` serves the book while you write.
+- `just docs-build` builds it into `docs/book/` and checks links, anchors and `SUMMARY.md`.
+  It also puts together the whole site, with the landing page's demo, in `docs/site/`. Run
+  `just client-install` once before.
+- `just docs-check` checks a built book again.
+- `just tools-test tools/docs` tests the checker.
+- `just docs-images [QUALITY]` writes a JPEG next to each PNG in `docs/src/`, with quality
+  15 by default. Point links at the JPEGs yourself.
 
-List new pages in `SUMMARY.md` and keep incoming anchors. Link files outside the
-book by repository URL. The Introduction includes `README.md`. Regenerate API
-inventories instead of editing them. Explain behavior rather than listing menus, and
-keep implementation details beside the code.
+When you write for the book:
 
-Every docs push is built and checked. `human-docs` and `road-to-release` publish
-previews; pushes and manual runs on `main`, and releases, publish production.
+- Explain behavior instead of listing menus. Implementation details belong beside the code.
+- Add new pages to `SUMMARY.md`. If you rename a heading that other pages link to, keep its
+  old anchor.
+- Link to files outside the book by their URL in the repository.
+- The Introduction is `README.md`, so edit it there.
+- The API routes page is generated. Run `just generate-api-docs` instead of editing it.
+
+Every push that changes the docs is built and checked. Pushes to `main`, manual runs on it
+and releases publish the site. Pushes to `human-docs` and `road-to-release` publish a
+preview.

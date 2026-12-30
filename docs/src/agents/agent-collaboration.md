@@ -26,15 +26,16 @@ Open** in the command palette shows it to you.
 Workers that change files should get their own
 [worktree](../workspace/project-worktrees.md#create-and-use-a-worktree).
 
-With the Claude Code or Codex `briefing` feature on, the worker starts with your task
-and the project's instructions. Its last message becomes the result. If it asks a
-question, answer with a follow-up and wait on the same task ID for the new answer.
-One-shot workers make a choice and tell you what they assumed.
+With the Claude Code or Codex `briefing` feature on, the worker starts with your task and
+the project's instructions, and its last message becomes the result. That also holds if you
+steer it in the terminal. If it asks a question, answer with a follow-up and wait on the
+same task ID for the new answer. A one-shot worker does not ask: it makes a choice and tells
+you what it assumed.
 
-While the task is open, a turn you steer in the terminal can also supply the result.
-Once the task ends, chatting leaves the answer alone. Interrupting a turn or an API
-error leaves the task open. Claude can pause for background work. After ten idle
-minutes the last message it left becomes the answer.
+Once the task has ended, chatting with the worker does not change the answer. If you
+interrupt a turn, or it ends with an API error, the task stays open. Claude can pause while
+it waits for background work. If it then stays idle for ten minutes, its last message
+becomes the answer.
 
 Other workers and agents receiving delegated tasks use `slopctl task accept` and
 [report explicitly](../reference/slopctl.md#task-commands). You can

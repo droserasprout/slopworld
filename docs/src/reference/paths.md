@@ -1,6 +1,7 @@
 # Paths and files
 
-[Environment variables](environment.md) says which process reads each.
+SlopWorld keeps its files under three directories. A variable can move each of them;
+[Environment variables](environment.md) says which process reads it.
 
 | Root | Override | Default |
 | --- | --- | --- |
@@ -8,8 +9,9 @@
 | `<CONFIG>` | `SLOPD_CONFIG_ROOT` | `~/.config/slopworld` |
 | `<CACHE>` | `SLOPD_CACHE` | `~/.cache/slopworld` |
 
-Defaults follow absolute `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_CACHE_HOME`.
-Directories the daemon creates here get mode `0700`; existing ones keep theirs.
+If `XDG_DATA_HOME`, `XDG_CONFIG_HOME` or `XDG_CACHE_HOME` is set to an absolute path, the
+default is under it. The daemon creates these directories with mode `0700` and does not
+change the mode of existing ones.
 
 ## Daemon configuration
 
@@ -52,13 +54,13 @@ Directories the daemon creates here get mode `0700`; existing ones keep theirs.
 | `host/avatar` | Uploaded host avatar. |
 | `jukebox.toml` | Jukebox likes (`[[like]]`). `0600`. |
 
-Managed checkouts default to `<project_path>/.worktrees/<worktree-name>/`, or
-`<root>/<project-name>/<worktree-name>/` with `project.worktree_root`. Backup scope:
-[Backup and recovery](../maintenance/backup-and-recovery.md).
+Worktrees that SlopWorld creates are in `<project_path>/.worktrees/<worktree-name>/`. If the
+project sets `worktree_root`, they are in `<root>/<project-name>/<worktree-name>/`. For what
+to back up, see [Backup and recovery](../maintenance/backup-and-recovery.md).
 
 ## Cache
 
-Disposable: the daemon rebuilds it.
+You can delete the cache. The daemon builds it again.
 
 | Under `<CACHE>` | Description |
 | --- | --- |
@@ -70,26 +72,28 @@ Disposable: the daemon rebuilds it.
 
 ## Logs
 
-The systemd user service logs to the journal: `journalctl --user -u slopd`, or
-`slopctl logs` (`SLOPWORLD_DAEMON_UNIT` names another unit).
+The systemd user service logs to the journal. Read it with `slopctl logs` or
+`journalctl --user -u slopd`. If your unit has another name, set `SLOPWORLD_DAEMON_UNIT` for
+`slopctl`.
 
 ## tmux
 
-Socket `slopworld`; `SLOPD_TMUX_SOCKET` renames it, `TMUX_TMPDIR` moves it. See [Attaching to tmux](../terminals/terminal.md).
+The daemon's tmux server uses a socket named `slopworld`. `SLOPD_TMUX_SOCKET` changes the
+name, and `TMUX_TMPDIR` the directory it is in. See [Attaching to
+tmux](../terminals/terminal.md).
 
 ## Sidecar host storage
 
-Only `slopctl --sidecar` uses these; an endpoint override does not.
+Only `slopctl --sidecar` uses these paths. Commands with an endpoint override do not.
 
 | Path | Description |
 | --- | --- |
 | `<CONFIG>/sidecar/` | Configuration, catalogs, and `endpoints/local.toml` written by the container (`SLOPD_ENDPOINT` overrides it in either mode). |
 | `<DATA>/sidecar/daemon/` | Persistent container daemon state. |
 
-`slopctl --sidecar paths endpoint`, `paths config` and `paths data` print them
-without starting Docker or creating directories.
+`slopctl --sidecar paths endpoint`, `paths config` and `paths data` print them, without
+starting Docker or creating directories.
 
-`docker/compose.yaml` mounts the default host config and data at
-`/home/slop/.config/slopworld` and `/home/slop/.local/share/slopworld`; if
-`slopctl` uses `SLOPD_CONFIG_ROOT` or `SLOPD_DATA`, change both volumes. Container
-cache dies with the container.
+`docker/compose.yaml` mounts the default host directories at `/home/slop/.config/slopworld`
+and `/home/slop/.local/share/slopworld`. If you set `SLOPD_CONFIG_ROOT` or `SLOPD_DATA` for
+`slopctl`, change both volumes to match. The container's cache is lost with the container.

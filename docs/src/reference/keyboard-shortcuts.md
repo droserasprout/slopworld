@@ -1,9 +1,9 @@
 # Keyboard and mouse shortcuts
 
-Rebind defaults, except built-in navigation and terminal keys, in **Settings >
-Keyboard**; **?** shows the current set. Unbound commands (**Toggle Sidebar**,
-**Next tab**, **Previous tab**, **Close pane**, terminal font size) run from the
-palette or take a binding there.
+Press **?** to see the current shortcuts. You can change the default ones in **Settings >
+Keyboard**, but not the built-in navigation and terminal keys. Some commands have no
+shortcut until you give them one there: **Toggle Sidebar**, **Next tab**, **Previous tab**,
+**Close pane** and the terminal's font size. Until then, run them from the command palette.
 
 ## Interface
 
@@ -38,9 +38,9 @@ palette or take a binding there.
 | Alt+A / Alt+S | Previous/next open file (view, editor, search reader or diff) |
 | Alt+1..9, Alt+0 | Show the Nth agent list session (0 is tenth) in the focused terminal pane; workers under another row have no number |
 
-A shown screen takes focus (its list, or the search query). The Alt switches go to the
-group's last active item, then cycle; if it is gone, they start at the first (next)
-or last (previous) item.
+A screen you open takes the keyboard focus, in its list or its search field. The Alt
+switches first go to the last active item of their kind, then through the others. If the
+last active one is gone, they start at the first item (next) or the last one (previous).
 
 ## Built-in navigation
 
@@ -89,7 +89,10 @@ or last (previous) item.
 | Right-click | Terminal context menu. |
 | Double-click / Triple-click | Select a word / line into PRIMARY. |
 
-With mouse reporting on, left-click selection on the live screen goes to the
-application; hold Shift to select locally. In scrollback, selection and the wheel
-stay local. At the live screen the wheel goes to a mouse-reporting application, else
-scrolls history (primary screen) or sends Up/Down (alternate screen).
+When a program uses the mouse itself, selecting with the left button on the live screen goes
+to the program. Hold Shift to select text yourself. In the scrollback, selection and the
+wheel always stay with SlopWorld.
+
+On the live screen, the wheel goes to a program that uses the mouse. Otherwise it scrolls
+the history, or sends Up and Down if the program uses the alternate screen, as editors and
+pagers do.

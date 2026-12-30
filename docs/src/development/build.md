@@ -1,29 +1,33 @@
 # Build from source
 
-For packages see [Linux installation](../installation/linux.md); for a container,
-[Sidecar mode](../installation/sidecar.md).
+Most people should [install the packages](../installation/linux.md) or run the
+[container](../installation/sidecar.md). Build from source to change SlopWorld or to run it
+on a distribution without packages.
 
 ## Prerequisites
 
-- Rust through rustup, as pinned in `rust-toolchain.toml`.
-- A C compiler, libc headers and `make` (Debian/Ubuntu: `build-essential`).
-- `lld`, used by the daemon on x86_64 Linux.
-- pkg-config, ALSA and D-Bus headers. Debian/Ubuntu: `pkg-config libasound2-dev libdbus-1-dev`;
-  Fedora: `pkgconf-pkg-config alsa-lib-devel dbus-devel`; Arch: `pkgconf alsa-lib dbus`.
+- Rust through rustup, in the version pinned in `rust-toolchain.toml`.
+- A C compiler, the libc headers and `make`. On Debian and Ubuntu, that is
+  `build-essential`.
+- `lld`, which links the daemon on x86_64.
+- pkg-config and the ALSA and D-Bus headers. On Debian and Ubuntu:
+  `pkg-config libasound2-dev libdbus-1-dev`. On Fedora:
+  `pkgconf-pkg-config alsa-lib-devel dbus-devel`. On Arch: `pkgconf alsa-lib dbus`.
 - Node.js and npm.
-- `protoc` 36.1; if your distribution lacks it, put the `bin` of the
-  [v36.1 release](https://github.com/protocolbuffers/protobuf/releases/tag/v36.1) on `PATH`.
-- just 1.58+ (`cargo install just --locked` works).
-- Python 3.12+ and uv.
-- tmux 3.7+ (CI and the sidecar use Debian Forky's).
+- `protoc` 36.1. If your distribution does not have it, put the `bin` directory of the
+  [v36.1 release](https://github.com/protocolbuffers/protobuf/releases/tag/v36.1) on your
+  `PATH`.
+- just 1.58 or later. `cargo install just --locked` works.
+- Python 3.12 or later, and uv.
+- tmux 3.7 or later. CI and the sidecar use the one from Debian Forky.
 - Fontconfig (`libfontconfig.so.1`) and at least one font, for terminal font fallback.
-- For the book and releases, the pinned [mdBook setup](contributing.md#documentation).
+- For the book and for releases, [mdBook](contributing.md#documentation).
 
 ## Build and install
 
-Install the [runtime dependencies](../installation/linux.md#requirements) first.
-Then build and install the daemon, with the browser client inside, the CLI and the
-systemd user service:
+Install the [runtime dependencies](../installation/linux.md#requirements) first. Then build
+and install the daemon, which contains the browser client, `slopctl` and the systemd user
+service:
 
 ```sh
 git clone https://github.com/droserasprout/slopworld.git
@@ -33,9 +37,11 @@ just client-install
 just BUILD=release install
 ```
 
-The service is now running: [open the client](../installation/linux.md#open-the-client). Before
-you switch to packages, run `just uninstall`, because files installed from source take
-precedence over them.
+The service is now running, and you can [open the
+client](../installation/linux.md#open-the-client). If you switch to packages later, run
+`just uninstall` first, because files installed from source take precedence over them.
+
+These recipes build single parts:
 
 | Command | Builds |
 | --- | --- |
@@ -46,12 +52,20 @@ precedence over them.
 | `just client-package` | Desktop app packages in `dist/client` (run on Debian 13) |
 | `just docker-image` | Sidecar image `slopworld:local` (`CONTAINER`, default `podman`) |
 
-The block above installs a Release build. Without `BUILD=release`, recipes build Debug,
-and a Debug `slopd` serves `web/dist` from disk: run `just client-build` first, or the
-page is a 404. Release `slopd` embeds `SLOPWORLD_DIST` (failing without its
-`index.html`), else `web/dist` with a staleness warning. `just BUILD=release install`
-embeds a fresh bundle from `target/release/web` unless `SLOPWORLD_DIST` is set. Run
-`just client-install` once before any client build.
+### Debug and release builds
+
+Recipes make a debug build unless you set `BUILD=release`. The two find the browser client
+in different places:
+
+- A debug `slopd` serves `web/dist` from disk. Run `just client-build` first, or the page is
+  a 404.
+- A release `slopd` has the client embedded. It takes the bundle from `SLOPWORLD_DIST` and
+  fails if there is no `index.html` in it. Without `SLOPWORLD_DIST` it takes `web/dist`, and
+  warns if that is out of date.
+- `just BUILD=release install` builds a fresh bundle in `target/release/web` and embeds it,
+  unless `SLOPWORLD_DIST` is set.
+
+Run `just client-install` once before you build the client.
 
 `just clean` removes build and coverage output.
 
@@ -64,7 +78,8 @@ embeds a fresh bundle from `target/release/web` unless `SLOPWORLD_DIST` is set. 
 | `just test` | Unit tests, benchmark helpers included. Needs `tmux`. |
 | `just ci` | CI unit checks, with Rust coverage and generated-file validation. |
 
-Aggregate `lint` and `test` skip the desktop shell. Per component, `just RECIPE`:
+`just lint` and `just test` skip the desktop shell. To check one component, run its own
+recipe:
 
 | Scope | Format | Lint | Test |
 | --- | --- | --- | --- |
@@ -73,17 +88,19 @@ Aggregate `lint` and `test` skip the desktop shell. Per component, `just RECIPE`
 | Desktop shell | `desktop-format` | `desktop-lint` | `desktop-test` |
 | Python tools and container entrypoint | `tools-format` | `tools-lint` | `tools-test` |
 
-Trailing arguments go to the test runner; run a filtered test alone:
-`just tools-test tools/recipes -k failure`. Recipes without arguments combine:
+Arguments at the end go to the test runner, as in
+`just tools-test tools/recipes -k failure`. Recipes without arguments can be combined, as in
 `just format lint`. For the book, see [Contributing](contributing.md#documentation).
 
 ### Coverage
 
-`just ci` and the coverage recipes need `cargo install cargo-llvm-cov --locked`. It
-uses the pinned toolchain's `llvm-tools-preview`; with a system Rust, set `LLVM_COV`
-and `LLVM_PROFDATA`. `just coverage` writes reports to `coverage/`; `tools-coverage`
-and `daemon-coverage` cover one component; `just coverage-summary` summarizes them.
-Daemon coverage clears workspace artifacts and profile data, not compiled dependencies.
+`just ci` and the coverage recipes need `cargo install cargo-llvm-cov --locked`. It uses
+`llvm-tools-preview` from the pinned toolchain. If you use your system's Rust, set
+`LLVM_COV` and `LLVM_PROFDATA`.
+
+`just coverage` writes reports to `coverage/`, and `just coverage-summary` summarizes them.
+`just tools-coverage` and `just daemon-coverage` cover one component. Daemon coverage
+deletes the workspace's build artifacts and profile data, but not compiled dependencies.
 
 <a id="dependency-maintenance"></a>
 <a id="benchmarks"></a>

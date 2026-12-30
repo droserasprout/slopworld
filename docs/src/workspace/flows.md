@@ -1,42 +1,42 @@
 # Flows
 
-A flow is a small program that runs your process: rebase a worktree, run the checks, send
-a review, ask you, land. Flows handle the mechanics; agents handle the judgment. A flow
-reacts to workspace events or starts when you start it, waits for agents and for you,
-and survives daemon restarts.
+A flow is a small program that runs a process for you: rebase a worktree, run the checks,
+send a review, ask you, land. It runs when you start it or when something happens in the
+workspace. It can wait for agents and for you, and it survives daemon restarts.
 
-**F4** opens Flows. It lists the runs that need you first, then the running and the recent
-ones, each named after its subject, beside each project's flows with their mode,
+**F4** opens Flows. It lists runs by their subject: first those that need you, then the
+running ones, then recent ones. Beside them are each project's flows with their mode,
 approval and live runs. Select a flow to open its page:
 
 - **Overview**: its steps as a diagram, and its runs.
 - **Source** and **Tests**: the flow's two files in the editor.
 
-Right-click a flow, or hold it on a touch screen, to open its page or source, start or try it,
-change its mode, [clear its runs](#removing-runs) or [delete it](#deleting-a-flow).
+Right-click a flow, or hold it on a touch screen, to start or try it, change its mode, open
+its page or source, [clear its runs](#removing-runs) or [delete it](#deleting-a-flow).
 
-The diagram shows one function at a time, the main one first; a main function that only calls
-another opens on that one. Functions from files the flow loads are drawn too; those that only
-prepare text or values are left out. A step marked **›** opens the function it calls; any other
-opens its source, in the loaded file where the step is there. On a phone the diagram is a list of
-steps.
+The diagram shows one function at a time, starting with the main one. If that only calls
+another function, the diagram opens on the other one. Functions from files the flow loads
+are drawn too. Functions that only prepare text or values are left out.
+
+Click a step marked **›** to open the function it calls. Any other step opens its source, in
+the loaded file if the step is there. On a phone the diagram is a list of steps.
 
 ## Modes
 
 | Mode | What the flow does |
 | --- | --- |
 | **Off** | Nothing. Live runs carry on. |
-| **Dry run** | Handles real events and starts, reads for real, and records what it would change without changing it. |
+| **Dry run** | Reacts to real events and starts, and reads real data. It records the changes it would make without making them. |
 | **On** | Runs. |
 
-A flow with errors or failing tests cannot be turned on or dry-run. A flow an agent wrote or changed
-stays Off until you [approve](#approval) it.
+You cannot turn a flow on, or to Dry run, while it has errors or failing tests. A flow that
+an agent wrote or changed stays Off until you [approve](#approval) it.
 
 ## Write a flow
 
 A flow is a [Starlark](https://github.com/bazelbuild/starlark) file, `NAME.star`, in a
 project. Starlark reads like Python but has no clock, randomness, file access, `while` or
-recursion. Each `for` is bounded.
+recursion, and every `for` loop is bounded.
 
 Create one with **New flow** in Flows, from a [template](#templates), or with
 `slopctl flow apply NAME.star`. The editor checks the text as you type and on Save.
@@ -56,14 +56,13 @@ flow(
 
 `flow(...)` declares the flow once, at the top level:
 
-- `name` and `description` show in Flows.
-- `on` takes one trigger or a list: `start()` for explicit starts, `schedule(at=` or
-  `every=)`, or an event such as `card.moved(to="review")`.
-- `inputs` maps names to typed parameters, which the start dialog and
-  `slopctl flow start` ask for.
+- `name` and `description` are shown in Flows.
+- `on` takes one [trigger](#triggers) or a list of them.
+- `inputs` maps names to typed parameters. The start dialog and `slopctl flow start` ask for
+  them.
 - `key` names the input that identifies a run's subject. See [Keys](#keys).
 - `limits` narrows what runs may do. See [Limits and safety](#limits-and-safety).
-- `main` is the function a run calls with its inputs, and with `event` when it takes one.
+- `main` is the function a run calls. It gets the inputs, and `event` if it takes one.
 
 ### Triggers
 
@@ -77,22 +76,23 @@ flow(
 | `worktree.created()`, `worktree.removed()`, `worktree.landed()` | A worktree changes. |
 | `checks.finished(passed=)` | A check run ends. |
 
-Filters are optional. Columns match by role (`backlog`, `ready`, `in_progress`, `review`,
-`blocked`, `done`) or by name. A role wins over a column that is only named like it. A flow
-does not trigger on its own changes unless it sets `self_trigger=True`.
+The filters in parentheses are optional. Columns match by role (`backlog`, `ready`,
+`in_progress`, `review`, `blocked`, `done`) or by name. If a column has the name of a role
+that another column holds, the role wins. A flow does not trigger on its own changes unless
+it sets `self_trigger=True`.
 
 ### Inputs
 
-`param.worktree()`, `param.agent()`, `param.card()`, `param.string()`, `param.int()`,
-`param.boolean()` and `param.choice(["a", "b"])` take `description=`. All but
-`param.worktree()` and `param.card()` take `default=`.
+Declare an input with `param.worktree()`, `param.agent()`, `param.card()`, `param.string()`,
+`param.int()`, `param.boolean()` or `param.choice(["a", "b"])`. All of them take
+`description=`, and all but `param.worktree()` and `param.card()` take `default=`.
 `param.agent(default="attached")` picks an agent attached to the worktree.
 
 ### API by module
 
 Every call that touches the workspace is recorded in the run's journal.
 
-Arguments shown as `name=` are keyword-only, so `card.create(title="Fix it")`, not
+Arguments shown as `name=` must be passed by name: write `card.create(title="Fix it")`, not
 `card.create("Fix it")`.
 
 | Module | Calls |
@@ -113,49 +113,64 @@ Arguments shown as `name=` are keyword-only, so `card.create(title="Fix it")`, n
 commit, for example during a review. Without `expected_head` it lands the current tip,
 subject to the usual checks.
 
-A worker's `name=` gets a number when it is taken (`hunter`, `hunter-2`), so a flow can run
-again while an earlier worker remains. Without a name, workers are called after the flow
-and the template: `feature-implementer`.
+If a worker's `name=` is taken, it gets a number (`hunter`, `hunter-2`), so a flow can run
+again while an earlier worker remains. Without a name, a worker is called after the flow and
+the template, as in `feature-implementer`.
 
-`wait=True` on `task.send` and `worker.spawn` blocks until the task is done on a head that
-passed the project's [finish gate](../reference/slopctl.md#finish-gate). Failures go back
-to the agent within the gate's retries first. A task that ends any other way (failed,
-cancelled, or its checks still failing after the retries) returns with `ok` false.
+With `wait=True`, `task.send` and `worker.spawn` block until the task has ended. A task is
+done when its work passes the project's [finish gate](../reference/slopctl.md#finish-gate).
+If the checks fail, the agent first gets the failures to fix, as often as the gate's retries
+allow. A task that ends in any other way returns with `ok` false: it failed, it was
+cancelled, or its checks still fail after the retries.
 
-A Claude or Codex worker can end a turn with a question or give up. Its last message
-still counts as a result, so `wait=True` can return `ok` in either case. Declare
-`result={"verdict": ["approve", "changes"]}` and check the verdict when a decision matters.
+A Claude or Codex worker can end its turn with a question, or give up. Its last message
+still counts as the result, so `ok` can be true in both cases. When a decision depends on
+the result, declare `result={"verdict": ["approve", "changes"]}` and check the verdict.
 
-A `Task` has `id`, `status`, `sender`, `recipient`, `note`, `fields`, `ok` and `error`.
-`error` is empty when `ok` is true. Otherwise it is one line saying why: `failed: NOTE`,
-`cancelled`, `checks failed after N attempts`, `gate skipped: REASON`,
-`not finished: STATUS`, or `task gone` when the task was removed before the call read it. A
-task the finish gate failed says the gate's reason (`failed: Checks did not run: ...`) rather
-than the worker's note. A recorded gate verdict is final, even if the project's checks change
-afterwards.
+A `Task` has `id`, `status`, `sender`, `recipient`, `note`, `fields`, `ok` and `error`. When
+`ok` is true, `error` is empty. Otherwise it is one line with the reason:
 
-`result={"verdict": ["approve", "changes"], "notes": "text"}` declares a task's
-**structured result**: each field is `"text"`, `"int"`, `"bool"` or a list of choices. The
-recipient finishes with `slopctl task finish --field verdict=approve --field notes=...`,
-and the daemon refuses a finish that does not match. `worker.result()` returns the fields.
+- `failed: NOTE`, with the worker's note. If the finish gate failed the task, the note is
+  the gate's reason, as in `failed: Checks did not run: ...`.
+- `cancelled`
+- `checks failed after N attempts`
+- `gate skipped: REASON`
+- `not finished: STATUS`
+- `task gone`, when the task was removed before the call read it.
 
-Expected failures are values, not errors: a rebase conflict is `rebase.ok == False`, failed
-checks are `c.passed == False`, a refused land is `land.ok == False`, a task that did not
-pass is `t.ok == False` with `t.error`. A timeout fails the run.
+A recorded gate verdict is final, even if the project's checks change afterwards.
+
+`result=` asks for a **structured result**. In `result={"verdict": ["approve", "changes"],
+"notes": "text"}`, each field is `"text"`, `"int"`, `"bool"` or a list of choices. The
+recipient finishes with `slopctl task finish --field verdict=approve --field notes=...`, and
+the daemon refuses a finish that does not match. `worker.result()` returns the fields.
+
+An expected failure is a value to check, not an error:
+
+- A rebase conflict is `rebase.ok == False`.
+- Failed checks are `c.passed == False`.
+- A refused land is `land.ok == False`.
+- A task that did not pass is `t.ok == False`, with the reason in `t.error`.
+
+A timeout does fail the run.
 
 Durations are strings: `"30m"`, `"8h"`, `"7d"`.
 
 #### Asking with items
 
-`ask.host(items=[...])` adds rows to the question. Each row has a checkbox and, unless it
-takes none, a line of text. Build rows with `item(key, label, description, checked,
-input)`: `description` defaults to empty, `checked` (ticked at first) to `True`, and
-`input` to `"optional"`. `input` is `"none"` (no text field), `"optional"` or
-`"required"`; a required row needs text only while it is ticked. An ask has at most 200
-rows with unique keys; labels are at most 200 characters and descriptions 2000.
+`ask.host(items=[...])` adds rows to the question, each with a checkbox and, usually, a text
+field. Build a row with `item(key, label, description, checked, input)`:
 
-The choices still answer the question; the rows come back with whichever choice the user
-picks. `Answer.items` lists every row in the order asked, each an `ItemAnswer` with `key`,
+- `description` is empty by default.
+- `checked` says whether the row starts ticked. The default is `True`.
+- `input` is `"none"` for no text field, `"optional"` (the default) or `"required"`. A
+  required row needs text only while it is ticked.
+
+An ask has at most 200 rows, and their keys must be unique. A label has at most 200
+characters and a description 2000.
+
+The user still answers with a choice, and the rows come back whichever one it is.
+`Answer.items` lists every row in the order asked, each an `ItemAnswer` with `key`,
 `checked` and `text`:
 
 ```python
@@ -171,12 +186,13 @@ def main():
                 print("remove", row.key, row.text)
 ```
 
-A deadline's default answer and a dry run leave every row as asked, with no text.
+When a deadline's default answers, and in a dry run, every row comes back as it was asked,
+without text.
 
 ### Types and checks
 
-Annotations are optional, and the API is fully typed. The daemon checks every save in
-stages, and the editor and `slopctl flow check` show the same diagnostics:
+Type annotations are optional. The daemon checks every save in stages, and the editor and
+`slopctl flow check` show the same diagnostics:
 
 1. **Syntax**.
 2. **Lint**: unused names, unreachable code, missing returns.
@@ -190,9 +206,9 @@ Diagnostics never block saving. Errors block turning a flow on.
 
 ### Tests
 
-Tests live beside the flow in `NAME_test.star`, on its page's **Tests** tab. Each `test_*`
-function runs the flow against a script of call results, in order, and touches nothing.
-Tests run on save and with **Run tests**.
+Tests live beside the flow in `NAME_test.star`, on the **Tests** tab of its page. Each
+`test_*` function runs the flow against a script, a list of call results used in order, and
+touches nothing real. Tests run when you save and with **Run tests**.
 
 ```python
 WT = fake.worktree(name="flows", cards=[fake.card(key="SW-1")])
@@ -210,37 +226,41 @@ def test_rebase_conflict_sends_a_fix():
 ```
 
 - `fake.worktree`, `fake.card`, `fake.agent` and `fake.task` build typed values.
-- `expect(CALL, ...)` gives the next call's result fields; `expect_error(CALL, TEXT)`
-  makes it raise; `answer(CHOICE, comment=, items=)` answers an `ask.host`. `items` maps
-  row keys to `True` (ticked), `False` (cleared), `"text"` (ticked with that text) or
-  `[ticked, "text"]`; rows it does not name keep their defaults. A key the ask has no row
-  for, a ticked required row without text, or text on a row that takes none diverges, as
-  the Inbox would refuse it.
-- `run_flow(inputs=, script=, event=)` returns `status` (`done`, `failed`, `waiting` when
-  the script ran out, or `diverged` when a call differs from the script), `value`,
-  `error`, `calls`, `args` and `log`.
+- `expect(CALL, ...)` gives the result fields of the next call. `expect_error(CALL, TEXT)`
+  makes the call raise.
+- `answer(CHOICE, comment=, items=)` answers an `ask.host`. `items` maps row keys to `True`
+  (ticked), `False` (cleared), `"text"` (ticked with that text) or `[ticked, "text"]`. Rows
+  it does not name keep their defaults.
+- `run_flow(inputs=, script=, event=)` returns `status`, `value`, `error`, `calls`, `args`
+  and `log`. The status is `done`, `failed`, `waiting` when the script ran out, or
+  `diverged` when a call differs from the script.
 - `assert_eq(a, b, msg=)` and `assert_true(x, msg=)` check them.
+
+A run also diverges on an answer the Inbox would refuse: a key the ask has no row for, a
+ticked required row without text, or text on a row that takes none.
 
 ### Dry run
 
-**Try** runs the saved flow once with the inputs you give, optionally replaying a recorded
-event as its trigger (the event supplies no inputs: fill them in as for Start), with no side
-effects: reads are real, writes answer placeholders, and waits on placeholders end at once.
-The transcript lists every call it would make. `slopctl flow dry-run NAME` does the same.
+**Try** runs the saved flow once without side effects. Fill in its inputs as for **Start**.
+You can also pick a recorded event to replay as the trigger, but the event does not fill in
+the inputs.
+
+Reads are real. Writes return placeholders, and waiting on a placeholder ends at once. The
+transcript lists every call the flow would make. `slopctl flow dry-run NAME` does the same.
 
 ## Start a flow
 
-**Start** on a flow's page opens a dialog built from its inputs. The agent input lists the
-worktree's attached agents first. A worktree input can also create a worktree: name it and
-its base revision, or leave both empty. Without a name it is called after the flow:
+**Start** on a flow's page opens a dialog with its inputs. For an agent, it lists the ones
+attached to the worktree first. For a worktree, it can also create one: enter a name and a
+base revision, or leave both empty. Without a name the worktree is called after the flow:
 `bughunt`, then `bughunt-2`. From a shell:
 
 ```sh
 slopctl flow start deliver --worktree sandbox-docs
 ```
 
-An agent that starts a flow is its default `agent` input. Flows with event or schedule
-triggers start on their own while On or in Dry run.
+When an agent starts a flow, the `agent` input defaults to that agent. Flows with event or
+schedule triggers start on their own while they are On or in Dry run.
 
 ## Runs
 
@@ -258,50 +278,59 @@ The run page shows:
   which you can answer there;
 - the timeline of calls, newest first, a line for each. Select one for its arguments,
   result and links to tasks, agents, worktrees, cards and decisions;
-- the diagram with the way the run took, and the source of the version it started on;
+- the diagram with the path the run took, and the source of the version it started on;
 - its inputs and its log (`print` output).
 
-The **⋯** menu acts on the run. **Cancel run** withdraws a live run's decisions and cancels
-open tasks it sent and checks it started. Agents, worktrees and tasks it created stay.
-**Send fixes to** picks the agent that gets its fix tasks from now on. An ended run has [**Remove run**](#removing-runs)
-instead. Right-click a run in a list, or hold it on a touch screen, for the same actions and
-to open the run or, in Flows, its flow.
+The **⋯** menu acts on the run:
+
+- **Cancel run** withdraws the decisions of a live run and cancels the open tasks it sent
+  and the checks it started. Agents, worktrees and tasks it created stay.
+- **Send fixes to** picks the agent that gets the run's fix tasks from now on.
+- [**Remove run**](#removing-runs) replaces these once the run has ended.
+
+Right-click a run in a list, or hold it on a touch screen, for the same actions and to open
+the run or, in Flows, its flow.
 
 ### Removing runs
 
 Ended runs stay until you remove them:
 
-- **Remove run**, in the menu of an ended run, removes that one.
-- **Clear**, beside **Recent**, removes every done and cancelled run of the list, those behind
-  **Show older** included: all flows' in Flows, one flow's on its page. **Clear done and
-  cancelled runs** in a flow's menu does the same for that flow. Failed runs stay until you
-  remove each from its own menu.
+- **Remove run** in the menu of an ended run removes that one.
+- **Clear** beside **Recent** removes every done and cancelled run of the list, including
+  those behind **Show older**. In Flows that covers all flows, on a flow's page only that
+  one. **Clear done and cancelled runs** in a flow's menu does the same for that flow.
+
+Clearing leaves failed runs. Remove each from its own menu.
 
 A list holds the newest 500 runs, live and failed ones included. If clearing reveals older
 done or cancelled runs, choose **Clear** again.
 
-A removed run's timeline, log and inputs are deleted for good. The tasks, worktrees, agents
-and runs it created stay, and so do its answered decisions. Links to it then say that there is
-no such run. Removing runs does not reset the [limits](#limits-and-safety) that count starts
-and workers.
+Removing a run deletes its timeline, log and inputs for good. The tasks, worktrees, agents
+and runs it created stay, and so do its answered decisions. Links to the run then say that
+there is no such run. Its starts and workers still count towards the
+[limits](#limits-and-safety).
 
-A run that is still cleaning up, or that was started by a run that is still live, is kept; a
-notice says why. Agents cannot remove runs.
+You cannot remove a run that is still cleaning up, or one started by a run that is still
+live. A notice says why. Agents cannot remove runs.
 
 ### Waits
 
-A wait checks state, not a single event: waiting for a task that already finished ends at
-once. While a run waits it holds no memory; it is rows on disk until the task, check,
-decision, card move or event arrives. Every wait has a timeout. `wait_any` and `wait_all`
-wait on several tasks, workers or runs at once.
+A wait checks the current state, so waiting for a task that has already finished ends at
+once. A waiting run uses no memory: it stays on disk until the task, check, decision, card
+move or event arrives. Every wait has a timeout. `wait_any` and `wait_all` wait on several
+tasks, workers or runs at once.
 
 ### Uncertain calls
 
 Each call runs at most once. If the daemon stops in the middle of a call, the run cannot
-know whether it happened and becomes **uncertain**. It then needs you: answer on its page or
-in the Inbox with **Retry the call** (run it again), **Skip it** (record it as not done and
-go on) or **Cancel the run**. Reads and board edits retry on their
-own.
+know whether the call took effect, and becomes **uncertain**. You then decide, on the run's
+page or in the Inbox:
+
+- **Retry the call** runs it again.
+- **Skip it** records it as not done and goes on.
+- **Cancel the run** ends the run.
+
+Reads and board edits retry on their own.
 
 ## Keys
 
@@ -320,60 +349,73 @@ refused and names the live run.
 | `wall_time` | How long a run may live (7 days by default). |
 | `board` | Board access: `"off"`, `"read"` or `"write"`; full by default. Any other value gives none. |
 
-The daemon also stops a chain of runs started by each other's changes at depth 5, caps a
-run at 1000 calls, and bounds the work of each evaluation. Flow code runs in a separate
-process with memory and time limits.
+Some limits always apply. The daemon stops a chain of runs that start each other through
+their changes at depth 5, caps a run at 1000 calls and bounds the work of each evaluation.
+Flow code runs in a separate process with memory and time limits.
 
-`host.run` runs a program outside the sandbox, by exact name, without a shell. Values
-reach it only as arguments and environment variables. Variables that make a shell, an
-interpreter or Git run other code (`PATH`, `HOME`, `BASH*`, `PYTHON*`, `GIT_*` and the like)
-are refused. Card text is written by anyone with
-board access: treat it as untrusted when a flow puts it in a prompt or a command.
+`host.run` runs a program outside the sandbox, by exact name and without a shell. Values
+reach it only as arguments and environment variables. It refuses variables that make a
+shell, an interpreter or Git run other code, such as `PATH`, `HOME`, `BASH*`, `PYTHON*` and
+`GIT_*`.
+
+Anyone with board access can write card text. Treat it as untrusted when a flow puts it in a
+prompt or a command.
 
 ## Permissions
 
 A flow belongs to its project, whoever wrote it. A run acts as `flow:NAME#RUN` with full
-permissions in that project, narrowed by the flow's `limits()`: `board=` lowers its board
-access, and `host.run` may execute only the programs `host_commands=` lists, none by default.
-A run reads its own tasks and the project's. Board activity, task senders and worker parents
-show the run's name, and the agent tree shows a run's workers under it.
+permissions in that project, unless the flow's `limits()` narrow them: `board=` lowers its
+board access, and `host.run` may run only the programs that `host_commands=` lists, none by
+default.
 
-**Edit agent > Permissions > Manage flows** says whose flows the agent may write, change, start and
-cancel: **Deny** none, **Project** (default) every flow of its project, **All** those of every
-project. A flow can do more than the agent that
-wrote it, so read what you approve, its `limits()` first.
+A run can read its own tasks and the project's. Its name appears in board activity, as the
+sender of its tasks and as the parent of its workers, and the agent list shows those workers
+under it.
+
+**Edit agent > Permissions > Manage flows** says which flows an agent may write, change,
+start and cancel: none with **Deny**, every flow of its project with **Project** (the
+default), and those of every project with **All**.
+
+A flow can do more than the agent that wrote it. Read it before you approve it, starting
+with its `limits()`.
 
 ### Approval
 
-A flow you write needs no approval, unless it loads a file an agent changed that you have not
-approved. When an agent changes a flow or a file it loads, or your own save adds such a load,
-the flow turns Off until you read it and select **Approve** beside its source, or run
-`slopctl flow approve NAME --hash HASH` with the `review` hash `flow show` prints. Approval
-covers the version you saw and every file it loads, and approves those too: if any of them changed since you read it,
-nothing is approved. Until then only you may dry-run the flow. While the flow or a file it
-loads cannot be parsed, what it loads is unknown: approval is refused and names the file to fix.
-An approval in the Inbox that is refused shows a notice with the reason.
+A flow you write needs no approval, unless it loads a file with an agent's changes that you
+have not approved. The flow turns Off and awaits your approval when:
 
-A flow that is On stops starting runs, and shows as awaiting approval, while a file it loads
-awaits yours, even if you approved the flow before. Earlier versions approved the flow alone,
-so after an upgrade such a flow needs one more approval; it stays On and starts runs again as
-soon as you approve it.
+- an agent changes the flow or a file it loads;
+- you save it with a load of such an unapproved file.
 
-An agent turns on, or to Dry run, only a flow you approved. For any other the Inbox asks you,
-naming the version's review hash. **Approve** approves that version and applies the mode the agent asked for;
-**Reject** leaves the flow as it was. A change to the flow or a file it loads withdraws the
-question.
+To approve it, read the flow and select **Approve** beside its source, or run
+`slopctl flow approve NAME --hash HASH` with the `review` hash that `slopctl flow show`
+prints. You approve the version you saw together with every file it loads. If any of them
+changed since you read it, nothing is approved. Until then only you may dry-run the flow.
+
+If the flow or a file it loads cannot be parsed, SlopWorld does not know what else it loads.
+It then refuses the approval and names the file to fix. When an approval in the Inbox is
+refused, a notice says why.
+
+A flow can also be held while it stays On, even if you approved it before: it starts no runs
+while a file it loads awaits your approval. It shows as awaiting approval, and starts runs
+again as soon as you approve it.
+
+An agent can turn on, or to Dry run, only a flow you approved. For any other, the Inbox asks
+you and names the version's review hash. **Approve** approves that version and applies the
+mode the agent asked for. **Reject** leaves the flow as it was. The question is withdrawn if
+the flow or a file it loads changes.
 
 ## Deleting a flow
 
-**Delete flow** in a flow's menu in Flows deletes the flow and its tests; this cannot be undone.
-Cancel its live runs first. Flows that load its file stop working. Its past runs stay in the
-list until you [remove them](#removing-runs), and a page with an unsaved draft of it stays open.
+**Delete flow** in a flow's menu in Flows deletes the flow and its tests. This cannot be
+undone. Cancel its live runs first. Flows that load its file stop working. Its past runs
+stay in the list until you [remove them](#removing-runs), and a page with an unsaved draft
+of the flow stays open.
 
 ## Templates
 
-Templates are built-in flows to copy into a project. The copy is yours to edit; later
-template changes do not reach it. **New from template** in Flows, or:
+Templates are built-in flows that you copy into a project. The copy is yours to edit, and
+later changes to the template do not reach it. Use **New from template** in Flows, or:
 
 ```sh
 slopctl flow templates
@@ -406,8 +448,9 @@ Then each run goes through these steps:
    reason and raising an Inbox alert, when a fix ends without passing (`t.error`), a
    `vm-live` call fails or times out, the land is refused, or after 6 rounds.
 
-Land removes a worktree SlopWorld created, so it is refused while an agent still uses it:
-detach or remove the agent before you choose **Land**, or Deliver stops with the refusal.
+Landing removes a worktree that SlopWorld created, so it is refused while an agent still
+uses it. Detach or remove the agent before you choose **Land**, or Deliver stops with the
+refusal.
 
 ## slopctl flow
 

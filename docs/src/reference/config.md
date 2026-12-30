@@ -1,14 +1,17 @@
 # Settings file
 
-`<CONFIG>/config.toml` holds machine settings; the daemon creates it on first run, and
-an absent key takes its default. Workspace records live elsewhere ([Paths and files](paths.md)).
+`<CONFIG>/config.toml` holds the settings of the daemon's machine. The daemon creates it on
+its first start, and a key that is not in it has its default. Projects, agents and other
+records are stored elsewhere; see [Paths and files](paths.md).
 
-Edit settings in **Settings** (**General > Configuration** shows the whole file) or with
-`slopctl config set KEY VALUE` ([Configuration](slopctl.md#configuration)). Changes apply
-at once; `daemon.bind` needs a daemon restart. Stop the daemon before editing the file
-by hand: it reads it only at startup. Edits made while it runs stay in the file and wait
-for the next start, also when you change another setting meanwhile. Saving the whole file
-from **Settings** applies them at once, except a new token that you leave hidden.
+Edit them in **Settings**, where **General > Configuration** shows the whole file, or with
+[`slopctl config set KEY VALUE`](slopctl.md#configuration). Changes apply at once, except
+`daemon.bind`, which needs a daemon restart.
+
+The daemon reads the file only when it starts, so stop it before you edit the file by hand.
+Edits made while it runs stay in the file and wait for the next start, even if you change
+another setting meanwhile. Saving the whole file from **Settings** applies them at once,
+except a new token that you leave hidden.
 
 ## `[daemon]`
 
@@ -48,9 +51,9 @@ Both channels off silences the event. See [Notifications](../agents/notification
 | `shell` | `bash` | Commands > Defaults | Shell preset for shell errands. |
 | `allow.<switch>` | `false` | Sandbox | Sandbox switch for all agents; each can override it. |
 
-Switches: `ssh`, `gpg`, `forges`, `cloud`, `secrets`, `browsers`, `startup`,
-`containers`, `desktop`, `x11`, `wayland`, `audio`, `devices`, `slopworld`. See
-[Sandbox presets](../sandbox/sandbox-presets.md).
+The switches are `ssh`, `gpg`, `forges`, `cloud`, `secrets`, `browsers`, `startup`,
+`containers`, `desktop`, `x11`, `wayland`, `audio`, `devices` and `slopworld`. See [Sandbox
+presets](../sandbox/sandbox-presets.md).
 
 ## Example
 

@@ -1,9 +1,11 @@
 # Environment variables
 
-A variable takes effect when its process starts; for systemd, set it in the service
-environment and restart. Command-line options win. Defaults are for a
-non-sidecar install; `<CONFIG>`, `<DATA>` and `<CACHE>` are in [Paths and files](paths.md).
-Build recipe variables are in [Build from source](../development/build.md).
+A variable takes effect when its process starts. For the systemd service, set it in the
+service's environment and restart the service. Command-line options win over variables.
+
+The defaults here are for an installed daemon, not a sidecar. `<CONFIG>`, `<DATA>` and
+`<CACHE>` are explained in [Paths and files](paths.md), and the variables of build recipes
+in [Build from source](../development/build.md).
 
 ## Daemon and slopctl
 
@@ -47,22 +49,22 @@ Build recipe variables are in [Build from source](../development/build.md).
 
 The app also follows `SLOPD_ENDPOINT` and `SLOPD_CONFIG_ROOT`, but not `SLOPD_URL`.
 
-The sidecar's `.env` has its own variables (`PUID`, `PGID`, `SLOPD_PORT`, `SLOPD_MEMORY`,
-`SLOPD_CPUS`, `SLOPD_PIDS_LIMIT`, `SLOPD_VERSION`); see
-[Sidecar mode](../installation/sidecar.md#lifecycle).
+The sidecar's `.env` file has variables of its own. See [Sidecar
+mode](../installation/sidecar.md#settings).
 
-[^paths]: Use absolute paths, and the same roots for every process sharing an
-    installation. The sidecar compose file mounts the default roots.
+[^paths]: Use absolute paths, and the same directories for every process of one
+installation. The sidecar's compose file mounts the default ones.
 
 [^connection]: `--endpoint NAME` overrides the environment for one command. Otherwise
-    `SLOPD_URL` and `SLOPD_TOKEN` together override the CLI connection; they do not
-    configure the daemon listener, and `slopctl --sidecar` refuses `SLOPD_URL`. Workers
-    get a scoped URL and token; see [Agent collaboration](../agents/agent-collaboration.md).
+`SLOPD_URL` and `SLOPD_TOKEN`, set together, decide which daemon `slopctl` talks to. They do
+not change where the daemon listens, and `slopctl --sidecar` refuses `SLOPD_URL`. Agents get
+both from the daemon; see [Agent
+collaboration](../agents/agent-collaboration.md#credentials-and-connectivity).
 
-The daemon's `PATH` decides which tools it finds. Desktop and audio use the host
-session's `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`
-and `PULSE_SERVER`.
+The daemon's `PATH` decides which tools it finds. To open desktop applications and play
+audio, it uses `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`
+and `PULSE_SERVER` of your login session.
 
-Sandboxed agents inherit the daemon's environment minus what presets hide, plus
-terminal settings and the configured `SHELL`; see
-[Sandbox environment](../sandbox/sandbox-presets.md#environment).
+Agents inherit the daemon's environment, except what presets hide. They also get terminal
+settings and the `SHELL` you configured. See [Sandbox
+environment](../sandbox/sandbox-presets.md#environment).

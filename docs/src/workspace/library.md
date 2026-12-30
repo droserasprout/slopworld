@@ -44,15 +44,16 @@ daemon and do not resume.
 
 A file action adds your own command to the right-click menu of files. For example,
 `wc -l {{ absolute_path }}` counts the lines of the file you click. The other placeholder is
-`{{ relative_path }}`, which starts with `./`. The command runs on the daemon's host, outside the sandbox.
+`{{ relative_path }}`, which starts with `./`. The command runs on the daemon's host,
+outside the sandbox.
 
 **After choosing the file action** decides what you see: **Nothing**, **Show result** when
 the command ends, **Open terminal** for interactive programs, or **Ask every time**, which
 is the default.
 
-SlopWorld quotes the path, and a file name never reads as an option. Do not put a placeholder inside quoted shell code, `$(…)` or
-backquotes, or after `ssh`, `eval` or `watch`. Such commands are refused. Pass the path to
-an inner shell as an argument instead:
+SlopWorld quotes the path, and a file name never reads as an option. A command is refused if
+it has a placeholder inside quoted shell code, `$(…)` or backquotes, or after `ssh`, `eval`
+or `watch`. Pass the path to an inner shell as an argument instead:
 
 ```sh
 kitty -e sh -c 'nvim "$1"' sh {{ absolute_path }}
