@@ -243,6 +243,12 @@ fn static_workspace_rules() {
             Severity::Error,
         ),
         (
+            "    ask.host(text=\"go?\", choices={\"go\": \"Go\"}, comment=\"optional\")",
+            "key=\"wt\", ",
+            "ask-comment",
+            Severity::Error,
+        ),
+        (
             "    task.send(to=agent, text=\"x\", wait=True)",
             "key=\"wt\", ",
             "wait-without-timeout",

@@ -221,8 +221,9 @@ Type annotations are optional. The daemon checks every save in stages, and the e
 2. **Lint**: unused names, unreachable code, missing returns.
 3. **Types** against the API, so a misspelled attribute fails before any side effect.
 4. **Workspace**: unknown agent templates, agents, columns and Library prompts; a wait
-   without a timeout; an `ask.host` without choices; an explicit start without `key`;
-   `host.run` without `limits(host_commands=)`.
+   without a timeout; an `ask.host` without choices, or with choices and its own
+   `comment=`, which belongs on a `choice(label, comment=)`; an explicit start without
+   `key`; `host.run` without `limits(host_commands=)`.
 5. **Tests**.
 
 Diagnostics never block saving. Errors block turning a flow on.

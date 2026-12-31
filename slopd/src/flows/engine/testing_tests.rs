@@ -527,6 +527,26 @@ fn item_rejects_an_unknown_input_rule() {
     );
 }
 
+#[test]
+fn an_ask_the_inbox_would_refuse_for_its_comment_fails_the_test() {
+    let ask = |choices: &str, comment: &str| {
+        timeouts(
+            &format!(
+                "    choices = {choices}\n    ask.host(text=\"Go?\", choices=choices, comment=\"{comment}\")"
+            ),
+            "    r = run_flow(script=[answer(\"go\")])\n    assert_eq(r.status, \"done\", msg=r.error)\n",
+        )
+    };
+    let refused = ask(r#"{"go": "Go"}"#, "optional");
+    assert!(
+        !refused.passed && refused.message.contains("give it on a choice"),
+        "{}",
+        refused.message
+    );
+    let on_choice = ask(r#"{"go": choice("Go", comment="optional")}"#, "none");
+    assert!(on_choice.passed, "{}", on_choice.message);
+}
+
 /// Runs `main` (its body) under one `test_it` with `test` as the body.
 fn timeouts(main: &str, test: &str) -> TestResult {
     let flow = format!("def main():\n{main}\nflow(name=\"t\", on=start(), main=main)\n");

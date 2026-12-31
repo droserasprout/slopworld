@@ -800,6 +800,7 @@ pub(crate) fn checks_module(builder: &mut GlobalsBuilder) {
 pub(crate) fn ask_module(builder: &mut GlobalsBuilder) {
     /// Ask the user in the Inbox and wait for the answer. `choices` maps keys to labels or
     /// `choice(...)`; without choices it is an open question and `comment` must not be `none`.
+    /// With choices, give `comment` on each `choice(...)`, not here.
     /// `deadline` with `default`: the default choice answers when the deadline passes.
     /// `items` are rows of `item(...)` answered with the choice: `Answer.items` holds each
     /// row's tick and text in the asked order.
@@ -831,6 +832,12 @@ pub(crate) fn ask_module(builder: &mut GlobalsBuilder) {
                 };
                 options.push(json!({"key": key, "label": label, "comment": comment}));
             }
+        }
+        // The Inbox refuses this too; failing here lets flow tests and dry runs show it.
+        if !options.is_empty() && comment != "none" {
+            return Err(starlark::Error::new_other(anyhow::anyhow!(
+                "ask.host with choices takes no comment=: give it on a choice, choice(\"...\", comment={comment:?})"
+            )));
         }
         let args = json!({
             "text": text,

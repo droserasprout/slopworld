@@ -783,6 +783,14 @@ fn call_rules(site: &CallSite, allowed: &[String], push: &mut impl FnMut(Severit
                 .to_owned(),
         );
     }
+    if site.callee == "ask.host" && choices_with_shared_comment(site) {
+        push(
+            Severity::Error,
+            "ask-comment",
+            "ask.host with choices takes no comment=: give it on a choice, choice(\"...\", comment=\"optional\")"
+                .to_owned(),
+        );
+    }
     if site.callee == "host.run" {
         host_run(site, allowed, push);
     }
@@ -811,6 +819,15 @@ fn open_question_without_comment(site: &CallSite) -> bool {
         Some(_) => false,
     };
     no_choices && no_comment
+}
+
+/// Literal choices beside a call-wide comment rule; computed ones are refused when the call runs.
+fn choices_with_shared_comment(site: &CallSite) -> bool {
+    let choices =
+        matches!(site.keyword("choices"), Some(Some(Json::Object(choices))) if !choices.is_empty());
+    let comment =
+        matches!(site.keyword("comment"), Some(Some(Json::String(comment))) if comment != "none");
+    choices && comment
 }
 
 fn host_run(site: &CallSite, allowed: &[String], push: &mut impl FnMut(Severity, &str, String)) {
